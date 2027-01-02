@@ -34,7 +34,6 @@ import type {
 const FIRST_TASK_POLL_MS = 2_000;
 const BOSS_CODE_POLL_MS = 1_500;
 const BOSS_LINE_POLL_MS = 15_000;
-const MAC_FOLDERS_POLL_MS = 3_000;
 const PROPOSAL_MESSAGE_POLL_MS = 5_000;
 const WRAPPED_POLL_MS = 2_000;
 const WRAPPED_SIGN_IN_POLL_MS = 30_000;
@@ -72,13 +71,6 @@ export const queries = {
     ...jsonQuery<{ machine: import("../../../server/machines/contracts").MachineRemovalView | null }>(
       ["machine-removal", machineId], `/api/machines/${encodeURIComponent(machineId)}/removal`),
     retry: false, refetchInterval: MACHINE_REMOVAL_POLL_MS}),
-  // The person allows a folder on the Mac, and its line must change by itself.
-  macFolders: (machineId: string) => ({
-    ...jsonQuery<{ folders: import("../../../server/shared/connections").MacFolder[] }>(
-      ["mac-folders", machineId], `/api/connections/mac-folders/${encodeURIComponent(machineId)}`),
-    retry: false,
-    refetchInterval: ({state}: {state: {data?: {body: {folders: import("../../../server/shared/connections").MacFolder[]}}}}) =>
-      state.data?.body.folders.some(folder => !folder.allowed) ? MAC_FOLDERS_POLL_MS : false as const}),
   schedules: () => jsonQuery<import("../../../server/schedules/contracts").ScheduleGroup[]>(["schedules"], "/api/schedules"),
   watches: () => jsonQuery<import("../../../server/watches/contracts").WatchList>(["watches"], "/api/watches"),
   // Only a new month or a running page changes it, so it does not follow the change stream.

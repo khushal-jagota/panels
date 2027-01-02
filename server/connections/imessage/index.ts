@@ -4,17 +4,10 @@ import { FILE_ACCEPTED, IMESSAGE, WRITE_ANSWER } from '../../shared/message_repl
 import { failed, NO_ANSWER, NO_ANSWER_MESSAGE, type ActionResult } from '../contracts.ts';
 import type { AccountRow } from '../accounts/data.ts';
 import type { FieldsEntered, NewLogin, WaysToSignIn } from '../accounts/ways/contracts.ts';
-import type { ConnectedMac, MacFolder } from '../../shared/connections.ts';
+import type { ConnectedMac } from '../../shared/connections.ts';
 import type { ServiceFiles } from '../files/index.ts';
 import { attachment, invalid, message_tools, type Input, type Owner } from '../messages/tools.ts';
-import {
-  AWAY,
-  REFUSED_FOLDERS,
-  SEND_MS,
-  SHOW_FOLDERS,
-  type Macs,
-  type Request,
-} from '../../executor/imessage/channel.ts';
+import { AWAY, SEND_MS, type Macs, type Request } from '../../executor/imessage/channel.ts';
 
 const no_quote =
   'iMessage cannot reply to a particular message. Include the context in your own words.';
@@ -126,18 +119,6 @@ export class IMessages implements WaysToSignIn {
       }
     if (before?.disk !== disk || before.contacts !== contacts) this.runtime.changed();
     return body;
-  }
-  /** The folders that macOS refused to the agents of one Mac. An earlier Mac does not know this question. */
-  async folders(machine_id: string): Promise<MacFolder[]> {
-    const mac = this.list().find((m) => m.machine_id === machine_id);
-    if (!this.macs || !mac || mac.is_away) return [];
-    return (await this.macs.ask(machine_id, { action: REFUSED_FOLDERS })).body.folders ?? [];
-  }
-  async open_folder_settings(machine_id: string): Promise<void> {
-    const { body } = (await this.macs?.ask(machine_id, { action: SHOW_FOLDERS })) ?? {
-      body: { error: AWAY },
-    };
-    if (body.error) throw invalid(body.error);
   }
   /** One state for every page. */
   mac(row: AccountRow): ConnectedMac | undefined {

@@ -2,16 +2,7 @@ import type { Database } from '../../core/database/contracts.ts';
 import type { HomeExecutorRegistry } from '../registry.ts';
 import { UpdateProviderUnavailable } from '../../environments/updates/contracts.ts';
 import { list_machines } from '../../machines/data.ts';
-import {
-  AWAY,
-  exchange,
-  INSTALL_HELPER,
-  REFUSED_FOLDERS,
-  SHOW_FOLDERS,
-  type Macs,
-  type Packet,
-  type Request,
-} from './channel.ts';
+import { AWAY, exchange, INSTALL_HELPER, type Macs, type Packet, type Request } from './channel.ts';
 
 /** The page waits 60 seconds for the whole step. */
 const DOWNLOAD_MS = 40_000;
@@ -66,8 +57,7 @@ export function joined_macs(
         return [{ machine_id, name, is_away: false, ...(is_missing && { needs_helper: true }) }];
       }),
     async ask(id, request, bytes) {
-      const is_for_helper = ![REFUSED_FOLDERS, SHOW_FOLDERS].includes(request.action);
-      if (is_for_helper && needs_helper(id)) {
+      if (needs_helper(id)) {
         let gift = giving.get(id);
         if (!gift) {
           gift = give_helper(id).finally(() => giving.delete(id));

@@ -8,12 +8,10 @@ import {
   AWAY,
   exchange,
   INSTALL_HELPER,
-  REFUSED_FOLDERS,
   type Answer,
   type Macs,
   type Request,
 } from '../../executor/imessage/channel.ts';
-import type { MacFolder } from '../../shared/connections.ts';
 import { answer_messages } from '../../executor/imessage/machine.ts';
 
 // Run the helper's actual reader against invented tables. Only the Mac APIs are stand-ins.
@@ -54,8 +52,6 @@ export async function invented_mac() {
   let away = false;
   let expire = false;
   const access = { automation: false, disk: false, contacts: false };
-  /** The folders that macOS refused to the agents. */
-  const folders: MacFolder[] = [];
   let sender = 'mac@example.test';
   /** The helpers that the home sent. A wrong signature is not installed. */
   const helpers: string[] = [];
@@ -73,7 +69,6 @@ export async function invented_mac() {
                 : { error: 'The signature is not right.' },
           };
         }
-        if (request.action === REFUSED_FOLDERS) return { body: { folders } };
         for (const key of ['automation', 'disk', 'contacts'] as const)
           if (request.action === key) access[key] = true;
         if (['status', 'automation', 'disk', 'contacts'].includes(request.action))
@@ -139,7 +134,6 @@ export async function invented_mac() {
     token,
     db,
     access,
-    folders,
     asked,
     switchAccount(value: string) {
       sender = value;

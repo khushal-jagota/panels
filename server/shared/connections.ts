@@ -37,11 +37,6 @@ export interface DisabledGoogleApi {
   name: string;
   address: string | null;
 }
-/** A folder that macOS refused to the agents after Regular Staff got its new name on this Mac. */
-export interface MacFolder {
-  name: string;
-  allowed: boolean;
-}
 /** What the Mac of an iMessage account allows. Every page shows this one state. */
 export interface ConnectedMac {
   machine_id: string;

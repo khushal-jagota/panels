@@ -90,6 +90,11 @@ test('managed Mac starts deliver a shared cache through the backend without shar
                 'check that origin holds your commits',
               );
             }
+            const folder_help = expect(start.role_materials?.role_text);
+            const on_mac = mode !== 'linux';
+            (on_mac ? folder_help : folder_help.not).toContain(
+              'If macOS refuses Desktop, Documents or Downloads',
+            );
             if (mode.startsWith('mac-')) {
               expect(start.role_materials?.role_text).toContain(
                 'shut down and delete each by UDID',

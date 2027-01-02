@@ -28,8 +28,6 @@ import {
 } from '../../../conversation/contracts.ts';
 import type { ChildReference, StartRun } from '../../wire.generated.ts';
 import { safe_component } from '../files.ts';
-import { open_working_folder } from '../protected_folders.ts';
-import { MAC_FOLDER_REFUSED_REASON } from '../../../conversation/backends/safe_failures.ts';
 import {
   EXECUTOR_ROOT_ENV,
   EXECUTOR_CHILD_ID_ENV,
@@ -120,16 +118,12 @@ async function mapped_workspace(
     }
     if (!(await stat(workspace)).isDirectory())
       throw new Error('mapped workspace is not a directory');
-    await open_working_folder(workspace, options.workspace_home);
     if (resolved.workspace_path_policy === WorkspacePathPolicy.executor_default)
       within(resolve_path_sync(options.paths.root, { strict: true }), workspace);
     return workspace;
   } catch (error) {
     if (error instanceof ServerLifecycleError) throw error;
-    const reason = workspace_failure(error);
-    throw new BackendSpawnFailed(
-      reason === MAC_FOLDER_REFUSED_REASON ? reason : `Workspace unavailable: ${reason}`,
-    );
+    throw new BackendSpawnFailed(`Workspace unavailable: ${workspace_failure(error)}`);
   }
 }
 type LocalizationOptions = MachineNativeChildrenOptions &
@@ -323,6 +317,9 @@ export async function localize_start(
   const folder = await child_folder(input, child_owner(resolved), identity, options);
   for (const name of removed_environment) identity.delete(name);
   let role_text = (resolved.role_materials?.role_text ?? '') + folder.role_text;
+  if (platform() === 'darwin')
+    role_text +=
+      '\nIf macOS refuses Desktop, Documents or Downloads, tell the person, and ask them to turn the folder on for Regular Staff Computer in System Settings, under Privacy & Security, Files and Folders. Go on with what you can do without it.';
   if (folder.managed_ticket_folder !== null && platform() === 'darwin') {
     role_text +=
       `\nFor a disposable simulator, use \`${options.staff_command ? 'staff' : 'panels'} simulator clone <SOURCE_UDID>\`. Record the exact UDID of every simulator you create, including direct simctl devices. ` +

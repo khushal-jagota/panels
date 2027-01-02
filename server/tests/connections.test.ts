@@ -2363,12 +2363,6 @@ async function check_imessage(
   ).toBeGreaterThanOrEqual(400);
   expect((await call('POST', '/keys', fields)).statusCode).toBeGreaterThanOrEqual(400);
   expect(await permit('automation')).toEqual({ automation: true, disk: false, contacts: false });
-  // The page of a Mac without an iMessage account lists the folders that macOS refused to its agents.
-  const folders = async () => (await call('GET', '/mac-folders/mac')).json().folders;
-  expect(await folders()).toEqual([]);
-  mac.folders.push({ name: 'Documents', allowed: false });
-  expect(await folders()).toEqual([{ name: 'Documents', allowed: false }]);
-  expect((await agent('/mac-folders/mac', {})).statusCode).toBeGreaterThanOrEqual(400);
   const linked = (await call('POST', '/keys', fields)).json();
   let account = linked.account_id;
   expect(account, linked.error?.message).toBeTruthy();

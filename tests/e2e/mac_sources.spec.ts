@@ -1,5 +1,4 @@
 import type { ConnectionAccount } from '../../server/shared/connections.ts';
-import type { MachineRemovalView } from '../../server/machines/contracts.ts';
 import type { MemoryAccount } from '../../server/memory_sources/contracts.ts';
 import type { MemoryPage } from '../../server/memory/contracts.ts';
 import { captureSuccess, expect, openPage, test } from './support/fixtures.ts';
@@ -104,21 +103,4 @@ test('a person connects iMessage once, and both pages show the same Mac', async 
     await expect(connection).toContainText(words);
     await expect(connection.getByRole('button', { name: 'iMessage, no access. Allow' })).toHaveCount(state === 'no access' ? 1 : 0);
   }
-
-  // The new name lost the permission for a folder. The page of the Mac says so until the person allows it there.
-  const folders = [{ name: 'Documents', allowed: false }, { name: 'Desktop', allowed: false }];
-  await context.route('**/api/machines/mac/removal', (route) => route.fulfill({ json: { machine: {
-    machine_id: 'mac', name: MAC.name, platform: 'darwin', is_home: false, joined: true, available: true, last_seen_at_ms: Date.now(), works_alone: null, logins: [], had_server: false, work: [], destinations: [], check: null,
-  } satisfies MachineRemovalView } }));
-  await context.route('**/api/connections/mac-folders/mac', (route) => route.fulfill({ json: route.request().method() === 'POST' ? {} : { folders } }));
-  await page.goto(`${page.url().split('#')[0]}#/settings/machines/mac`);
-  const documents = page.locator('[data-settings-row="allow-folder:Documents"]');
-  await documents.getByRole('button', { name: 'Open settings' }).click();
-  await expect(documents).toContainText('Look at Mira’s MacBook now.');
-  await captureSuccess(page, 'mac-folders.png');
-  // The person allows it on the Mac, and nobody presses anything here.
-  folders[0]!.allowed = true;
-  await expect(documents).toContainText('✓ Allowed');
-  folders[1]!.allowed = true;
-  await expect(documents).toHaveCount(0);
 });

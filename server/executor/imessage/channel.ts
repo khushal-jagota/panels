@@ -1,6 +1,5 @@
 import type { Duplex } from 'node:stream';
 import type { MachineRelay } from '../relay.ts';
-import type { MacFolder } from '../../shared/connections.ts';
 import { MAXIMUM_FILE_BYTES } from '../../connections/configuration.ts';
 
 export const AWAY = 'The Mac is asleep or away. Wake it and try again.';
@@ -12,9 +11,6 @@ const MEMORY_MS = 28000;
 export const INSTALL_HELPER = 'install';
 /** Opens the page of System Settings. The machine does this itself. */
 export const SHOW_FULL_DISK_ACCESS = 'full_disk_access';
-/** The machine itself answers these two. Neither needs the helper. */
-export const REFUSED_FOLDERS = 'folders';
-export const SHOW_FOLDERS = 'open_folders';
 const INSTALL_MS = 20000;
 export type Mac = {
   machine_id: string;
@@ -45,8 +41,6 @@ export type Answer = {
   helper?: string;
   /** The name of the other entry under Full Disk Access, while it is on. iMessage does not need it. */
   turn_off_full_disk_access?: string;
-  /** The answer to `folders` and `open_folders`. */
-  folders?: MacFolder[];
   account?: string;
   result?: Record<string, unknown>;
   file?: string;
