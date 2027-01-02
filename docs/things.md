@@ -22,6 +22,7 @@ A thing is something that a link can open: an event, a Ticket, and later a page,
 ## What a part hands in
 
 - A **kind** says what a thing is: its name, one line about each thing, and who can see it.
+- A **setting** can be a kind too, such as a label or a field of a list. It has no address, so it is not in `THING_KINDS`, and its part hands in the same kind and writer as for any thing.
 - A **writer** says how a change is made. `check` changes nothing and can take its time. `write` is short and runs inside an open database write. It gives back the lines for the record, and it never writes them itself. One kind of thing can have several writers.
 - If changes go to an outside service, the writer also gives `send` and `is_it_there`.
 

@@ -285,8 +285,13 @@ export function createAreasRuntime(
 export interface AreaLoopOptions {
   measureSources?: boolean;
 }
-/** Each part hands in its kinds and writers here. The calendar hands in `event`. */
-const thing_kinds: Record<Exclude<ThingKind, 'event'>, Kind> = { ticket: ticket_kind };
+/**
+ * Each part hands in its kinds and writers here, also a kind without an address, such as a label.
+ * The calendar hands in `event`.
+ */
+const thing_kinds: Record<Exclude<ThingKind, 'event'>, Kind> & Record<string, Kind> = {
+  ticket: ticket_kind,
+};
 const thing_writers: Record<string, Writer> = {};
 export const create_things = (database: Database, clock: Clock): Things =>
   new Things(database, clock, { kinds: thing_kinds, writers: thing_writers });
