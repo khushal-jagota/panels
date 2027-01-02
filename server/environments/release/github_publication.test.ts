@@ -364,7 +364,7 @@ test('a changed ZIP or stale TestFlight reading keeps the release in draft', asy
   }
 });
 
-test('staging runs fast suites, and only the main release path takes a Mac for each merge', async () => {
+test('staging checks installation before merge and runs suites after merge', async () => {
   async function workflow(name: string) {
     return parse(
       await readFile(new URL(`../../../.github/workflows/${name}.yml`, import.meta.url), 'utf8'),
@@ -377,12 +377,15 @@ test('staging runs fast suites, and only the main release path takes a Mac for e
   const staging = await workflow('typescript-backend');
   for (const event of ['pull_request', 'push']) {
     expect(release.on[event].branches).toEqual(['main']);
-    expect(staging.on[event].branches).toContain('staging');
   }
+  const install = await workflow('first-install-check');
+  expect(install.on.pull_request.branches).toEqual(['staging']);
+  expect(install.jobs.result.needs).toEqual(expect.arrayContaining(['select', 'linux', 'mac']));
+  expect(staging.on.pull_request.branches).not.toContain('staging');
+  expect(staging.on.push.branches).toContain('staging');
   expect(staging.jobs['server-suite'].uses).toEqual(release.jobs['server-suite'].uses);
   expect(staging.jobs['web-tests'].uses).toEqual(release.jobs['web-suite'].uses);
-  expect(staging.jobs['web-suite'].name).toBe('web-suite / development tools (ubuntu-24.04)');
-  expect(staging.jobs['web-suite'].needs).toEqual(expect.arrayContaining(['web-tests', 'browser']));
+  expect(staging.jobs.browser.if).toBe("github.event_name != 'pull_request'");
   expect(release.on.pull_request.types).toContain('edited');
   const choices = [
     'linux-upgrade',
@@ -418,7 +421,7 @@ test('staging runs fast suites, and only the main release path takes a Mac for e
   // GitHub has few free Macs, and a release waits for the same ones.
   const desktop = await workflow('desktop');
   const nightly = await workflow('desktop-staging');
-  expect(staging.jobs.desktop.uses).toEqual(desktop.jobs['app-checks'].uses);
+  expect(staging.jobs.desktop).toBeUndefined();
   expect(desktop.on.pull_request.branches).not.toContain('staging');
   // A close run would replace the latest qualification that publication must verify.
   expect(release.on.pull_request.types).not.toContain('closed');
