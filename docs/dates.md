@@ -5,7 +5,7 @@ Every part that needs a date uses the same small month, the same reader of typed
 ## On a screen
 
 - `SmallMonth.svelte` shows one month. Its place says which days have a mark, which day has a ring and which days stand on a band, and gets back the day that a person pressed. The arrow keys move over days and weeks, Home and End go to the ends of the week, and Page Up and Page Down move a month, or a year with Shift.
-- `DateField.svelte` is a field for a typed date with the small month under it. If its place takes a time, a line says which date and time it understood and which words it leaves out. Without a time, the month and its ring show the date. Enter takes the date. Escape goes from the month to the field, and from there to the place, which closes the popover that it put around the field.
+- `DateField.svelte` is a field for a typed date with the small month under it. If its place takes a time, a line says which date and time it understood and which words it leaves out. Without a time, the month and its ring show the date, and the line comes only if words are left out. Enter takes the date. Escape goes from the month to the field, and from there to the place, which closes the popover that it put around the field.
 - `createDateSettings` gives the settings of the person, the zone that counts on this screen and the time now in it. `saveDateSettings` changes them.
 
 ## The reader

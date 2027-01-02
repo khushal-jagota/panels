@@ -22,7 +22,7 @@ function read(
   ].join(' | ');
 }
 
-test.each([
+const DAYS: [string, string | null][] = [
   ['friday', '2027-01-15'],
   ['next friday', '2027-01-22'],
   ['3 may', '2027-05-03'],
@@ -45,9 +45,9 @@ test.each([
   ['Buy sun cream', null],
   ['release 2.1', null],
   ['friday at 1', '2027-01-15 | at 1'],
-])('a day: %s', (words, expected) => expect(read(words, 'day')).toBe(expected));
-
-test.each([
+  ['april 2027', '2027-04-01'],
+];
+const MOMENTS: [string, string | null][] = [
   ['lunch with Sam Friday at 1', '2027-01-15 13:00 | lunch with Sam'],
   ['friday at 1:30', '2027-01-15 13:30'],
   ['friday at 01:30', '2027-01-15 01:30'],
@@ -60,9 +60,9 @@ test.each([
   ['Review the March report on Friday', '2027-01-15 | Review the March report'],
   ['buy 3/4 cup flour tomorrow', '2027-01-13 | buy 3/4 cup flour'],
   ['chapters 9-10', null],
-])('a day and a time: %s', (words, expected) => expect(read(words, 'moment')).toBe(expected));
-
-test.each([
+  ['28 March 2:30', '2027-03-28 14:30'],
+];
+const SPANS: [string, string | null][] = [
   ['standup friday 9-9:15', '2027-01-15 09:00 to 2027-01-15 09:15 | standup'],
   ['lunch friday 1-2pm', '2027-01-15 13:00 to 2027-01-15 14:00 | lunch'],
   ['party friday 22:00-2:00', '2027-01-15 22:00 to 2027-01-16 02:00 | party'],
@@ -70,9 +70,10 @@ test.each([
   ['holiday 3-5 may', '2027-05-03 to 2027-05-05 | holiday'],
   ['trade fair monday to wednesday', '2027-01-18 to 2027-01-20 | trade fair'],
   ['out until friday', '2027-01-12 to 2027-01-15 | out'],
-])('with an end: %s', (words, expected) => expect(read(words, 'span')).toBe(expected));
-
-test.each([
+  ['april 2027 - may 2027', '2027-04-01 to 2027-05-01'],
+];
+/** No part of one counts, in any place. */
+const IMPOSSIBLE = [
   '31 April 2027',
   '29 February 2027',
   'April 31, 2027',
@@ -85,8 +86,20 @@ test.each([
   '29-31 april',
   '30 april to 31 april',
   '3 may 2',
-])('no part of an impossible date counts: %s', (words) => {
-  for (const wanted of ['day', 'moment', 'span'] as const) expect(read(words, wanted)).toBe(null);
+  '3 - May 2027',
+  '31 , April 2027',
+  '31st, April 2027',
+];
+test.each([
+  ...DAYS.map(([words, expected]) => ['day', words, expected] as const),
+  ...MOMENTS.map(([words, expected]) => ['moment', words, expected] as const),
+  ...SPANS.map(([words, expected]) => ['span', words, expected] as const),
+  ...IMPOSSIBLE.flatMap((words) =>
+    (['day', 'moment', 'span'] as const).map((wanted) => [wanted, words, null] as const),
+  ),
+])('a %s, with any spaces: %s', (wanted, words, expected) => {
+  const forms = [words, ...['  ', '\t', '\u00a0'].map((space) => words.replaceAll(' ', space))];
+  for (const form of [...forms, `  ${words}  `]) expect(read(form, wanted), form).toBe(expected);
 });
 
 test.each([

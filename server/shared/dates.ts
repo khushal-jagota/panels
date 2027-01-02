@@ -138,6 +138,8 @@ const COUNT = `(\\d{1,3}|an?|${any(COUNTS.slice(1))})`;
 /** "3 may 2" is a year that is not finished, so it must not become 3 May of this year. */
 const YEAR = '(\\d{4}|\\d{1,3}(?=\\s*(?:$|[,;!?])))';
 const TH = '(?:st|nd|rd|th)';
+/** A number that is no year, with only spaces or signs after it. */
+const DAY_BEFORE = new RegExp(`(?<!\\d)\\d{1,3}${TH}?[^\\p{L}\\p{N}]*$`, 'iu');
 const PART = '(morning|afternoon|evening|night)';
 const PART_TIMES: Readonly<Record<string, number>> = {
   morning: 9 * 60,
@@ -246,7 +248,10 @@ const FORMS: readonly Form[] = [
     `(?:${WEEKDAY},? )?${MONTH}\\.? (?:the )?(\\d{1,2})${TH}?(?!\\s?[ap]\\.?m\\b)(?:,? ${YEAR})?`,
     ([, , month, d, year], today) => in_year(today, month_of(month!), Number(d), year),
   ),
-  form(`${MONTH} (\\d{4})`, ([, month, year]) => real(Number(year), month_of(month!), 1)),
+  // "31, April 2027" means a day, so its month alone must not count. "April 2027 - May 2027" is fine.
+  form(`${MONTH} (\\d{4})`, ({ 1: month, 2: year, index, input }) =>
+    DAY_BEFORE.test(input.slice(0, index)) ? null : real(Number(year), month_of(month!), 1),
+  ),
   form(MONTH, ([, month], today) => in_year(today, month_of(month!), 1, undefined), {
     alone: true,
   }),
@@ -449,7 +454,8 @@ export function readDate(
 ): ReadDate | null {
   const today = number_of(now.day);
   const minute = Number(now.time.slice(0, 2)) * 60 + Number(now.time.slice(3));
-  const text = words.trim();
+  // All patterns expect one plain space. `\s` is also a tab and a space that does not break.
+  const text = words.replace(/\s+/g, ' ').trim();
   const timed = wanted !== 'day';
   const result = (
     start: { day: Day; time: Time | null },
