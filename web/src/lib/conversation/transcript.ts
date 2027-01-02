@@ -194,6 +194,7 @@ export type TranscriptRow =
   | { key: string; kind: "system_notice"; sequence: number; createdAt: number; noticeText: string }
   | { key: string; kind: "ticket_created"; sequence: number; createdAt: number; ticketId: string; title: string }
   | { key: string; kind: "manager_created"; sequence: number; createdAt: number; managerId: string; title: string }
+  | { key: string; kind: "manager_setup"; sequence: number; createdAt: number; managerId: string; title: string }
   | { key: string; kind: "package_drafted"; sequence: number; createdAt: number; managerId: string; title: string }
   | { key: string; kind: "proposal_filed"; sequence: number; createdAt: number; ticketId: string; ticketTitle: string; fieldLabel: string; text: string | null }
   | { key: string; kind: "proposal_decided"; sequence: number; createdAt: number; ticketId: string; ticketTitle: string; fieldLabel: string; decision: "approve" | "send_back" }

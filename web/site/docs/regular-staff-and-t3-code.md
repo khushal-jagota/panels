@@ -7,7 +7,7 @@ One agent is easy to steer. With five, you must remember where each one is, judg
 
 ## A button that copies a link
 
-You hire the [[Managers to hire|Coding Manager]], and write to the [[Managers|Manager]] of your app:
+You hire the [[Hire a Manager|Coding Manager]], and write to the [[Managers|Manager]] of your app:
 
 > Add a button that copies the link of a page. Show me the plan, and show me the finished change before you merge it.
 

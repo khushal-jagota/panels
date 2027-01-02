@@ -45,12 +45,12 @@ The Manager can edit its own page directly. A captured document revision protect
 
 <a id="packages"></a>
 
-## Managers to hire
+## Hire a Manager
 
-A ready Manager comes with a name, a look, instructions, its questions for a new person, and its [types of Ticket](worker-types.md). It is text only.
+A ready Manager comes with a name, a look, instructions, its questions for a new person, and its [types of Ticket](worker-types.md). It can also bring connections and [scheduled scripts](watches.md). The User sees each job, the services that can do it and the full source before Hire. Hire works with missing connections. The home asks about missing required jobs and scripts after the first message. Scripts start off. The User can read and switch them on in the chat or on the page. A script can open files and use the internet.
 
 - **Hire** saves the types, creates the Manager without a project and writes its instructions in its home. Its two sentences, how it works and what it is responsible for, become what the new Manager is for. The new Manager speaks first, through the [mover](needs.md). Then it is an ordinary Manager and gets no updates. A person's own type keeps its name, and the new one gets another. The model is a suggestion. A ready Manager cannot hold a [command stage](worker-steps.md#command-stages).
-- **Share a Manager** starts when the User tells a Manager to prepare a draft for others to hire. `staff manager ready guide` tells it how. The first draft puts its card in the chat, and the card and its page then show each later draft. The User publishes the draft on that page. The Boss can also publish it, with `staff manager ready publish`.
+- **Let others hire your Manager** starts when the User tells a Manager to prepare a draft for others to hire. `staff manager ready guide` tells it how. The first draft puts its card in the chat, and the card and its page then show each later draft. The User publishes the draft on that page. The Boss can also publish it, with `staff manager ready publish`.
 
 ```
  official ready Managers (in the release) ─────┐
@@ -62,7 +62,7 @@ A home reads the public list and allows publishing by default. To use only offic
 
 The list service at `packages.regularstaff.com` holds ready Managers published by other people. An author needs no account. The official ready Managers also ship in each release, so a home can hire them when the service is away. Only that shipped list gives the official mark. Coding is the first one (`server/packages/coding/`). The key that lets a home publish again is in the database. After the User removes a listing, its author cannot publish it again.
 
-Settings → Managers to hire shows the official ready Managers first, then the search and all others. The page of a ready Manager holds all its text, so a person can read it before Hire. Text that Markdown would hide, and each picture, shows there as its source (`web/src/lib/packages/wholeText.ts`). A ready Manager cannot hold a character that nobody can see. Hire on that page installs only the text that the page showed. For a stage with proposal parts, Proposal shows a read-only sample card. Open Worker instructions to see the exact filing instructions and all part and layout labels. The public website shows the same text. Hire checks the ready Manager again after it renames a type. The list is read again when that page opens. `PackageCard.svelte` in `web/src/components/packages/` works alone, so other places can show it too.
+Settings → Hire a Manager shows the official ready Managers first, then the search and all others. The page of a ready Manager holds all its text, so a person can read it before Hire. Text that Markdown would hide, and each picture, shows there as its source (`web/src/lib/packages/wholeText.ts`). A ready Manager cannot hold a character that nobody can see. Hire on that page installs only the text that the page showed. For a stage with proposal parts, Proposal shows a read-only sample card. Open Worker instructions to see the exact filing instructions and all part and layout labels. The public website shows the same text. Hire checks the ready Manager again after it renames a type. The list is read again when that page opens. `PackageCard.svelte` in `web/src/components/packages/` works alone, so other places can show it too.
 
 ## Schedules
 

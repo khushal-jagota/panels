@@ -67,7 +67,9 @@ export async function run_package_command(inv: Invocation): Promise<CommandResul
       return emit(data, v.as_json, json(data, { indent: 2 }));
     }
     case 'hire': {
-      const data = await send(inv, 'POST', `${listed}/add`, { json_body: {} });
+      const data = await send(inv, 'POST', `${listed}/add`, {
+        json_body: { zone: Intl.DateTimeFormat().resolvedOptions().timeZone },
+      });
       return emit(data, v.as_json, `Hired · ${data.manager.title} · ${data.manager.id}`);
     }
     default: {

@@ -123,6 +123,8 @@ export function event_effect(payload: ConversationEventPayload, subagent = false
       return effect('ticket_created', true);
     case 'manager_created':
       return effect('manager_created', true);
+    case 'manager_setup':
+      return effect('manager_setup', true);
     case 'package_drafted':
       return effect('package_drafted', true);
     case 'proposal_filed':

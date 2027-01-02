@@ -41,7 +41,7 @@ npx wrangler deploy
 
 If Wrangler asks to replace an existing record, stop. The deploy creates the address, certificate and daily cleanup.
 
-4. Run the check below. Start a private home with `REGULAR_STAFF_PACKAGE_LIST_URL=https://packages.regularstaff.com`. Open Settings → Managers to hire and check that the list has no error.
+4. Run the check below. Start a private home with `REGULAR_STAFF_PACKAGE_LIST_URL=https://packages.regularstaff.com`. Open Settings → Hire a Manager and check that the list has no error.
 
 ## Check the list
 
@@ -101,3 +101,16 @@ npx wrangler dev --port PORT
 ```
 
 Start Panels with `REGULAR_STAFF_PACKAGE_LIST_URL=http://127.0.0.1:PORT`.
+
+## Connections and scripts
+
+The list accepts two optional parts. Each connection names a job, its purpose,
+whether it is optional and the catalog services that can do it. Each script
+includes its full source, description, schedule and the services it can read
+for each job. The list checks every offered choice before it saves a copy.
+It never runs code. The 256 KB total includes the code. Each script must fit
+the existing 64 KB schedule limit. Account choices and time zones belong to
+the hiring home.
+
+Deploy this reader before a release that publishes these parts. Older homes
+reject the unfamiliar parts and keep the original listing intact.

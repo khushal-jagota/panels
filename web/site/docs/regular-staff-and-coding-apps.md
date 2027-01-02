@@ -19,7 +19,7 @@ Meanwhile, three other Workers did three other things. You saw one page and wrot
 
 ## What you get
 
-- **The steps are ready.** With the [[Managers to hire|Coding Manager]], a change has its plan, its build and its checks from the first job. The [[Stages|steps]] that matter to you come to you, and a Manager or another agent takes the others.
+- **The steps are ready.** With the [[Hire a Manager|Coding Manager]], a change has its plan, its build and its checks from the first job. The [[Stages|steps]] that matter to you come to you, and a Manager or another agent takes the others.
 - **The best agent for each job.** Let Codex build, let Claude design, and let one check the other. You use [[AI accounts|the accounts that you have]].
 - **It learns.** Say one time that buttons go on the right. The Manager writes it down and [[How Regular Staff becomes more autonomous without you losing control|needs you less over time]].
 - **More than code.** The same staff answers your users, writes the news of the release and plans the launch.

@@ -7,7 +7,7 @@ To get much done with agents, you can sit next to each one and say what comes ne
 
 ## A button for your expenses
 
-You have an app for your expenses. You hire the [[Managers to hire|Coding Manager]], and write to its [[Managers|Manager]]:
+You have an app for your expenses. You hire the [[Hire a Manager|Coding Manager]], and write to its [[Managers|Manager]]:
 
 > Add a button that downloads my expenses as a file. Show me the plan, and show me the finished change before you merge it.
 

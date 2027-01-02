@@ -25,6 +25,11 @@ export function first_message(source: Package): string {
     `The User hired you as "${source.title}". You are new here, and you speak first.`,
     'Your instructions are in this home. Read every file in `rules/` now. Read a file in `howto/` when the work needs it.',
     ...(types.length ? [`These Worker types came with you:\n\n${types.join('\n')}`] : []),
+    ...(source.connections?.length || source.scripts?.length
+      ? [
+          'Regular Staff shows setup cards after your first message. Leave account choices and the first script switch to the User. If a test fails, repair the script and leave it off.',
+        ]
+      : []),
     source.questions.length
       ? `Then send the User one short message with \`staff send-message --owner\`. Say in two or three sentences how you work. Then ask the questions in \`${SETUP_FILE}\`. That file says what to do with the answers.`
       : 'Then send the User one short message with `staff send-message --owner`. Say in two or three sentences how you work, and ask what to start with.',

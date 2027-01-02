@@ -65,6 +65,9 @@ function with_names(source: Package, names: NewNames): Package {
   const result = JSON.parse(
     JSON.stringify(source).replace(MENTION, (_mention, name: string) => `\`${mentioned(name)}\``),
   ) as Package;
+  // Backticks inside JavaScript are source, even when they contain a Worker type name.
+  if (source.scripts) result.scripts = source.scripts;
+  if (source.connections) result.connections = source.connections;
   for (const { definition } of result.ticket_types) {
     const { worker_type: name, profile } = definition;
     const next = names.types.get(name) ?? name;

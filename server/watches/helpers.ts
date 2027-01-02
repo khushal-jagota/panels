@@ -30,6 +30,11 @@ export default function watch_helpers({ context, call }: ChildKit): ChildHelpers
   const helpers = {
     memory: parse_runtime_json(given.memory),
     last_ticket: given.last_ticket,
+    service_of: (name: string) => {
+      if (!given.services || !Object.hasOwn(given.services, name))
+        throw wrong_use('Choose a connected job.');
+      return given.services[name];
+    },
     read: (account: string, tool: string, input: Record<string, unknown> = {}) =>
       ask('read', { account, tool, input }),
     idle_agents: (options: { minutes: number }) =>

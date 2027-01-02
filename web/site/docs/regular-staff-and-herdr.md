@@ -7,7 +7,7 @@ When an agent stops in a terminal, you go there, scroll up, and work out what it
 
 ## A dark look for your website
 
-You hire the [[Managers to hire|Coding Manager]], and tell the [[Managers|Manager]] of your website: "Give the site a dark look. Show me the plan and the finished pages."
+You hire the [[Hire a Manager|Coding Manager]], and tell the [[Managers|Manager]] of your website: "Give the site a dark look. Show me the plan and the finished pages."
 
 1. A card comes to you with the plan of the [[Workers|Worker]]: a light and dark switch in the menu. You send it back: "Follow the phone's setting. Add no switch." Nothing is built yet.
 2. The Worker builds it. The Manager looks at each page, finds that the price table is still white, and sends it back.

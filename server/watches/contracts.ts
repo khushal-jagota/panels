@@ -37,6 +37,11 @@ export type WatchUsage = {
   cost_usd: number | null;
 };
 export interface WatchSummary {
+  hired?: {
+    description: string;
+    state: 'off' | 'waiting' | 'testing' | 'on' | 'failed';
+    missing: string | null;
+  };
   completed_at?: number | null;
   timing?: Timing | null;
   usage?: WatchUsage | null;
@@ -119,6 +124,7 @@ export interface LastTicket {
 }
 /** What the script reads at its start. */
 export interface LookContext {
+  services?: Record<string, string>;
   /** JSON, so that a long number stays whole. */
   memory: string;
   last_ticket: LastTicket | null;

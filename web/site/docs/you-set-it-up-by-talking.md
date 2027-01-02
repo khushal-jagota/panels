@@ -44,4 +44,4 @@ Tell The Boss what you need. Your Manager can work out the steps with you.
 
 For code, good work follows much the same steps for everybody: read the code, make a plan, build, check. So those steps are ready from the start, in the Coding Manager. How you answer a customer or plan a trip is your own way, and your Manager learns it from what you did before and from what you tell it.
 
-Once you hire a Manager, it learns from what you tell it. [[Managers to hire]] shows what Coding brings.
+Once you hire a Manager, it learns from what you tell it. [[Hire a Manager]] shows what Coding brings.

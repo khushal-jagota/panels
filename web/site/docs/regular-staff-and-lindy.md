@@ -13,7 +13,7 @@ Regular Staff takes care of the rest. Every agent starts with the permissions th
 
 ## You choose who checks each step
 
-Your business closes for the holidays. You hire the [[Managers to hire|Coding Manager]] and write to the [[Managers|Manager]] of your website:
+Your business closes for the holidays. You hire the [[Hire a Manager|Coding Manager]] and write to the [[Managers|Manager]] of your website:
 
 > Put a notice on our website that we are closed for the holidays, and open again on 2 January. Show me the plan, and show me the finished change.
 

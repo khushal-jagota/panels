@@ -1,3 +1,4 @@
+import { hired_setup_step } from './ts_20270319_hired_setup.ts';
 import { hot_partial_indexes_step } from './ts_20270318_hot_partial_indexes.ts';
 import { wrapped_writer_step } from './ts_20270317_wrapped_writer.ts';
 import { watch_accounts_step } from './ts_20270316_watch_accounts.ts';
@@ -335,6 +336,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   watch_accounts_step,
   wrapped_writer_step,
   hot_partial_indexes_step,
+  hired_setup_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

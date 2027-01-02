@@ -7,7 +7,7 @@ You want the work done. Running the ones who do it can become a job of its own, 
 
 ## From one sentence to finished work
 
-You have a shop on the web, and people order things that are gone. On a Mac, you download the app, sign in with the AI account that you have, and hire the [[Managers to hire|Coding Manager]]. Then you write to [[The Boss]]:
+You have a shop on the web, and people order things that are gone. On a Mac, you download the app, sign in with the AI account that you have, and hire the [[Hire a Manager|Coding Manager]]. Then you write to [[The Boss]]:
 
 > People order things that are sold out. Fix that. Show me the plan, and show me the finished change.
 

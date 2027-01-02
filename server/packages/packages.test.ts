@@ -1,3 +1,6 @@
+import { CODING_PACKAGE } from './coding/package.ts';
+import { publish_to_list, read_listed } from './list_client.ts';
+import { parse_package } from './logic/package.ts';
 import { seed_card } from '../conversation/account_readings/fixture.ts';
 import { chmodSync, existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -521,5 +524,45 @@ test('a Manager becomes a package, and another person gets it beside their own t
   } finally {
     await app.close();
     service.sqlite.close();
+  }
+});
+
+test('the list keeps portable scripts and rejects unsupported choices before replacing a copy', async () => {
+  const { sqlite } = list_service();
+  try {
+    const id = 'a'.repeat(24);
+    const job = {
+      name: 'Mail',
+      purpose: 'Read questions',
+      optional: false,
+      services: ['gmail', 'outlook'],
+    };
+    const script = {
+      name: 'Questions',
+      description: 'Report new questions',
+      source: 'export default async () => ({});\n',
+      schedule: { every_minutes: 5 },
+      reads: [{ connection: 'Mail', services: job.services }],
+    };
+    const copy = { ...CODING_PACKAGE, ticket_types: [], connections: [job], scripts: [script] };
+    const publish = (changes: Partial<typeof copy>) =>
+      publish_to_list(LIST, id, 'b'.repeat(64), { ...copy, ...changes });
+    await publish({});
+    await expect(publish({ connections: [{ ...job, services: ['zoho_mail'] }] })).rejects.toThrow(
+      /cannot read zoho_mail/,
+    );
+    await expect(
+      publish({ connections: [{ ...job, services: ['fictional-mail'] }] }),
+    ).rejects.toThrow(/catalog/);
+    const privateJob = { ...job, account: 'private@example.test' };
+    await expect(publish({ connections: [privateJob] })).rejects.toThrow(/account/);
+    await expect(
+      publish({ scripts: [{ ...script, source: 'x'.repeat(PACKAGE_MAX_BYTES) }] }),
+    ).rejects.toThrow(/256 KB/);
+    const listed = await read_listed(LIST, id);
+    expect(listed.package).toEqual(copy);
+    expect(() => parse_package(listed.package)).toThrow(/newer version/);
+  } finally {
+    sqlite.close();
   }
 });

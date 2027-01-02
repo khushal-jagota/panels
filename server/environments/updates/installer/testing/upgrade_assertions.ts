@@ -2503,6 +2503,20 @@ const assertions: Record<string, UpgradeAssertion> = {
       ],
     };
   },
+  ts_20270319_hired_setup(tx) {
+    const exists = !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='watch_scripts'");
+    if (exists)
+      tx.run(
+        "INSERT INTO watch_scripts(id,actor_kind,actor_id,name,text,every_seconds,created_at) VALUES('before-hire','chief','chief','Before hire','export default () => ({})',300,10)",
+      );
+    return {
+      read: (sql) => ({
+        previous: sql.all("SELECT name,hired FROM watch_scripts WHERE id='before-hire'"),
+        setups: sql.all('SELECT manager_id FROM manager_packages WHERE setup IS NOT NULL'),
+      }),
+      expected: { previous: exists ? [{ name: 'Before hire', hired: null }] : [], setups: [] },
+    };
+  },
   ts_20270318_hot_partial_indexes() {
     // Hot partial and secondary indexes keep queries off full-table scans without changing data.
     const plan = (sql: ReadSql, query: string, params: readonly (string | number)[] = []) =>
