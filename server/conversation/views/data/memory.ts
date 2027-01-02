@@ -2,6 +2,7 @@ import type { ReadSql } from '../../../core/database/contracts.ts';
 import { message_content_text } from '../../message_content.ts';
 import { shell_command } from '../../recognized_tool_calls.ts';
 import { conversation_event_payload_from_canonical_json as decode } from '../../record/codec.ts';
+import { read_payload } from '../../record/data/tool_results.ts';
 import type { Source } from '../logic/layout.ts';
 import { supplied, summarize, commands, activity_steps } from '../logic/memory.ts';
 
@@ -27,10 +28,19 @@ export function add_memory(sql: ReadSql, id: string, row: Source, latest: number
     if (tool.kind !== 'tool_call_started') continue;
     const calls = commands(shell_command(tool));
     if (!calls.length) continue;
-    const result = sql.get<{ sequence: number; detail: string | null; status: string }>(
-      `SELECT sequence,json_extract(payload,'$.detail') AS detail,json_extract(payload,'$.tool_call_status') AS status FROM conversation_events WHERE conversation_id=? AND kind='tool_call_finished' AND sequence>? AND json_extract(payload,'$.tool_call_id')=? ORDER BY sequence LIMIT 1`,
+    const result = sql.get<{ sequence: number; payload: string }>(
+      `SELECT sequence,payload FROM conversation_events WHERE conversation_id=? AND kind='tool_call_finished' AND sequence>? AND json_extract(payload,'$.tool_call_id')=? ORDER BY sequence LIMIT 1`,
       [id, start.sequence, tool.tool_call_id],
     );
+    const finished =
+      result &&
+      read_payload(
+        sql,
+        { conversation_id: id, sequence: result.sequence },
+        'tool_call_finished',
+        result.payload,
+      );
+    if (finished && finished.kind !== 'tool_call_finished') continue;
     const end = result
       ? undefined
       : sql.get<{ sequence: number }>(
@@ -39,8 +49,8 @@ export function add_memory(sql: ReadSql, id: string, row: Source, latest: number
         );
     const actions = activity_steps(
       calls,
-      result?.detail ?? '',
-      result?.status ?? (end ? 'failed' : 'running'),
+      finished?.detail ?? '',
+      finished?.tool_call_status ?? (end ? 'failed' : 'running'),
     );
     if (!actions.length) continue;
     steps.push(...actions);
