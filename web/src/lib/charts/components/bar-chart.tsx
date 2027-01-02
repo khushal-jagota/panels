@@ -1,7 +1,7 @@
 import { drawnScale } from '../lib/drawn-scale';
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { motion, useMotionValue, useReducedMotion, useSpring } from 'motion/react';
-import { Chart, registerables, type ChartDataset } from 'chart.js';
+import { BarController, BarElement, CategoryScale, Chart, LinearScale, LineController, LineElement, PointElement, type ChartDataset } from 'chart.js';
 import type { ChartBlock, ChartSeries, ChartProjection } from '../../pageKit/contracts';
 import { pointerFollowSpring, type LineChartDatum } from './line-chart-integrated';
 import { chartHeadline, chartTone, formatReading, formatWrittenReading, formatAxisTick, hasWholeAxis, chartReadings, categoryRange, seriesKey } from '../presentation';
@@ -25,7 +25,7 @@ export function resolveTokens(css: string, value: (token: string) => string): st
   return css.replace(/var\((--[a-z0-9-]+)\)/g, (_, name: string) => value(name));
 }
 
-Chart.register(...registerables);
+Chart.register(BarController, LineController, BarElement, LineElement, PointElement, CategoryScale, LinearScale);
 
 function subscribeTheme(changed: () => void) {
   const observer = new MutationObserver(changed);

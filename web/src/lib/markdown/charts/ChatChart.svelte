@@ -22,7 +22,7 @@
     let height = -1;
     const settle = (): void => {
       frame = 0;
-      if (host.querySelector('.chart-host > *') === null) { height = -1; return; }
+      if (host.querySelector('.chart-host [data-chart-surface] > *, .chart-host [role="alert"]') === null) { height = -1; return; }
       const next = host.getBoundingClientRect().height;
       if (next === height) {
         drawn = true;
