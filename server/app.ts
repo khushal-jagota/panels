@@ -30,6 +30,7 @@ import { LiveSubscriptions } from './live_updates/registry.ts';
 import { install_live_socket } from './live_updates/socket.ts';
 import { LIVE_SOCKET_PATH } from './live_updates/contracts.ts';
 import { registerArea } from './core/authority/register.ts';
+import type { Things } from './things/index.ts';
 import type { AgentSignIns } from './agent_sign_ins/index.ts';
 import { create_executor_routes } from './executor/app_transport.ts';
 import type { HomeGitHubAccess } from './github/access.ts';
@@ -63,6 +64,7 @@ export interface AppServices {
   uploads?: AttachmentUploadService;
   chatPreviews?: ChatPreviews;
   signalAuthority?: NavigationAuthority;
+  things?: Things;
   database: Database;
   saved_keys?: SavedKeys;
   agent_sign_ins?: AgentSignIns;
@@ -215,6 +217,7 @@ export async function createApp(config: Config, services: AppServices): Promise<
       agent_sign_ins: services.agent_sign_ins,
       uploads: services.uploads,
       signalAuthority: services.signalAuthority,
+      things: services.things,
       chatPreviews: services.chatPreviews,
       github: services.github,
       live_subscriptions,

@@ -2,7 +2,22 @@
 
 A thing is something that a link can open: an event, a Ticket, and later a page, a list or a file. `server/things/` holds what is the same for each kind of thing. A part, such as the calendar, says once what its kind is and how it writes a change. Each change then goes through one function, and history, undo and the sending to an outside service come with it.
 
-**Only the form stands so far.** `server/things/contracts.ts` has the types, and no function takes a change yet. Nothing in the app uses it.
+**Not built yet:** undo, Restore, the row of changes that wait to go out, and the permission card. A writer that answers `needs_yes`, or a line with `goes_out`, gives an error until then. Nothing in the app uses Things yet.
+
+## What a part calls
+
+`server/areas.ts` makes one `Things` for the home from all kinds and writers. Each area gets it as `things`.
+
+| Call                              | What it does                                                                                                                            |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `change(act, changes)`            | The way in for a screen or an agent. It asks `check` of each writer, then writes.                                                       |
+| `apply(tx, act, changes)`         | The last step alone, inside a write that is open already. If the caller then throws, the changes, their lines and their answers all go. |
+| `describe(sql, viewer, things)`   | The name and one line of each thing. A thing that this viewer cannot see is `gone`.                                                     |
+| `history(sql, viewer, thing, …)`  | The lines about a thing, the newest first, with who, when and which act.                                                                |
+| `known(sql, kind, outside_ids)`   | Our ids for the ids of a service.                                                                                                       |
+| `hand_over_ids(tx, things)`       | For a part that made ids before it used Things.                                                                                         |
+| `forget(tx, things)`              | Takes the words of a thing out of the record for good. Who, when and which thing stay.                                                  |
+| `becomes_one(number, old, stays)` | Makes the change that turns two things into one.                                                                                        |
 
 ## What a part hands in
 
@@ -18,9 +33,36 @@ A change names its writer, what it is about, what the author **saw** there and w
 
 A line of the record has the same two values as `before` and `after`. To undo is a change that saw `after` and wants `before`, so the same two functions of the writer do it.
 
-Changes that belong together are one **act**, with one random id. Each change has a number in its act, so a call that comes twice counts once. Changes with the same `together` go in and back only as a group.
+The id in `about` is null if the writer makes the id of a new thing. A screen can also make the random id itself, and then `saw` is null. Things does not judge an id. The writer takes a new one of the right form and refuses one that exists.
+
+### What goes in
+
+- If a writer asks a question (`choose`), or a writer of our own data refuses, nothing of the call goes in. The other changes say so.
+- A change that somebody else changed since (`changed_since`), or that `stays`, stops alone. So does a change that an outside service refuses.
+- Changes with the same `together` go in and back only as a group. If one stops, the writer stops all of them. Things gives an error if it stops only a part.
+- `together` holds for one writer. If changes of two writers must go in together, the caller opens one write, calls `apply` for each and throws if one stops.
+
+### An act
+
+Changes that belong together are one **act**, with one random id. Each change has a number in its act.
+
+- **A call that comes twice gets its first answer**, with the ids of the things. So a caller that stopped between two calls can go on, and no second person appears. Things looks only at the act and the number. Only a saved change has a saved answer. A change that stopped is tried again.
+- **An act that makes a thing and then needs its id takes two calls**, such as a new person and then the tie to their company. The first answer gives the id, and the second call has the next numbers. The person can go in while the tie is refused, and the answer says so. Inside an open write, the two calls are two `apply`, and an error takes back both.
+- An act is finished after each call without `more_comes`. A later call can still join it. A call of another author cannot.
+
+### The record
+
+One act has one line for each place that it changed. Two lines of one writer become one only if kind, id and field are the same for each thing. Only the writer reads the name of a field, so any name is right.
+
+`cannot_go_back` on a line that goes out counts only after it went out. Until its sending starts, a person can stop it. The time before the sending is counted once: an entry that then waits for the internet or the Mac gets no new time.
 
 A change names a person by id, and never "the owner". [Who may act](authority.md#who-did-it) says where that comes from.
+
+## Ids
+
+An outside id is kept only as a fingerprint, because it can hold a mail address. One thing can have several.
+
+If two things become one, the old id leads to the one that stays, and no row is written again. So each part keeps the id that it has, and the merge can go back. `describe`, `history` and `known` follow the id. For a question of its own over many rows, a part can join the view `thing_state`. No other table of Things is open to another part.
 
 ## Addresses
 
@@ -28,7 +70,9 @@ A change names a person by id, and never "the owner". [Who may act](authority.md
 
 ## Code
 
-- `server/things/index.ts`: the one door. `server/tools/native_style.ts` refuses a new import of another file of the folder.
+- `server/things/index.ts`: the one door. `server/tools/native_style.ts` refuses a new import of another file of the folder, and a question to its tables.
+- `server/things/things.ts`: the way in and the reads. `record/` has the acts, the answers and the lines. `ids/` has the outside ids and the merges.
+- `server/tickets/thing_kind.ts`: a Ticket as a kind. Its changes keep their own way in.
 - `server/shared/thing_address.ts`: kinds and addresses.
 
 _Last verified: 2027-01-02._
