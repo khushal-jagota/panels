@@ -125,7 +125,9 @@ describe('list, manager, headlines, and codex parser fast paths', () => {
            VALUES('t_b','Blocked','','m_1','needs_plan','needs_plan',0,?,'{"needs_plan":null}','{}',?,?,'claude',NULL)`,
           [WORKFLOW_JSON, now + 1, now + 1],
         );
-        tx.run("INSERT INTO ticket_blocks(blocking_ticket_id,blocked_ticket_id) VALUES('t_a','t_b')");
+        tx.run(
+          "INSERT INTO ticket_blocks(blocking_ticket_id,blocked_ticket_id) VALUES('t_a','t_b')",
+        );
       });
 
       db.read((sql) => {
