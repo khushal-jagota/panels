@@ -119,6 +119,13 @@ export function queue_intent(
     ],
   );
 }
+export function has_pending_deliveries(sql: ReadSql): boolean {
+  return (
+    sql.get(
+      "SELECT 1 FROM notification_apns_deliveries WHERE status IN ('pending','retry') LIMIT 1",
+    ) !== undefined
+  );
+}
 export function pending_deliveries(sql: TransactionSql, now: number): PendingAPNsDelivery[] {
   expire_stale_deliveries(sql, now, true);
   return sql

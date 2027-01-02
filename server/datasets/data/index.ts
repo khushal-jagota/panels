@@ -219,24 +219,73 @@ export function read_values(
         .map((date) => ({ dataset_id: definition.id, date })),
     );
     const returned_labels = new Set<string>();
+    let rows_by_date: Map<string, DatasetRow[]> | null = null;
+    let counts_by_date: Map<string, number> | null = null;
+    if (headers.length > 0 && maximum === undefined) {
+      rows_by_date = new Map();
+      const range_rows = sql.all<{ date: string; dimensions: string; field_values: string }>(
+        `SELECT date,dimensions,field_values FROM dataset_rows
+        WHERE dataset_id=? AND date>=? AND date<=?
+        ${recent_dates ? 'AND date IN (SELECT value FROM json_each(?))' : ''}
+        ORDER BY date,dimension_key`,
+        [
+          definition.id,
+          request.first_date,
+          request.last_date,
+          ...(recent_dates ? [JSON.stringify(recent_dates)] : []),
+        ],
+      );
+      for (const row of range_rows) {
+        let list = rows_by_date.get(row.date);
+        if (list === undefined) rows_by_date.set(row.date, (list = []));
+        list.push({
+          dimensions: JSON.parse(row.dimensions),
+          values: parse_numeric_json(row.field_values),
+        } as DatasetRow);
+      }
+    } else if (headers.length > 0) {
+      counts_by_date = new Map(
+        sql
+          .all<{ date: string; count: number }>(
+            `SELECT date,COUNT(*) AS count FROM dataset_rows
+            WHERE dataset_id=? AND date>=? AND date<=?
+            ${recent_dates ? 'AND date IN (SELECT value FROM json_each(?))' : ''}
+            GROUP BY date`,
+            [
+              definition.id,
+              request.first_date,
+              request.last_date,
+              ...(recent_dates ? [JSON.stringify(recent_dates)] : []),
+            ],
+          )
+          .map((row) => [row.date, row.count]),
+      );
+    }
     for (const header of headers) {
-      matching += sql.get<{ count: number }>(
-        'SELECT COUNT(*) AS count FROM dataset_rows WHERE dataset_id=? AND date=?',
-        [definition.id, header.date],
-      )!.count;
-      const rows = sql
-        .all<{ dimensions: string; field_values: string }>(
-          `SELECT dimensions,field_values FROM dataset_rows
-        WHERE dataset_id=? AND date=? ORDER BY dimension_key LIMIT ?`,
-          [definition.id, header.date, maximum === undefined ? -1 : maximum - returned],
-        )
-        .map(
-          (row) =>
-            ({
-              dimensions: JSON.parse(row.dimensions),
-              values: parse_numeric_json(row.field_values),
-            }) as DatasetRow,
-        );
+      let rows: DatasetRow[];
+      if (rows_by_date !== null) {
+        rows = rows_by_date.get(header.date) ?? [];
+        matching += rows.length;
+      } else {
+        matching += counts_by_date?.get(header.date) ?? 0;
+        const remaining = maximum! - returned;
+        rows =
+          remaining <= 0
+            ? []
+            : sql
+                .all<{ dimensions: string; field_values: string }>(
+                  `SELECT dimensions,field_values FROM dataset_rows
+                WHERE dataset_id=? AND date=? ORDER BY dimension_key LIMIT ?`,
+                  [definition.id, header.date, remaining],
+                )
+                .map(
+                  (row) =>
+                    ({
+                      dimensions: JSON.parse(row.dimensions),
+                      values: parse_numeric_json(row.field_values),
+                    }) as DatasetRow,
+                );
+      }
       returned += rows.length;
       if (recent_dates)
         for (const row of rows)
