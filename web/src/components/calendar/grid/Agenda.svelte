@@ -124,11 +124,13 @@
   }
   function scrolled(): void { read(); void edges(); }
   function stop(): void { if (moving) { cancelAnimationFrame(frame); moving = false; } }
+  /** A swipe that turned the week still runs on sideways, and must not stop the way there. */
+  function wheeled(event: WheelEvent): void { if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) stop(); }
   /** The list has no page that slides, and two fingers still turn a week. */
   const sideways = (node: HTMLElement) => turnInPlace(node, { begin: () => {}, travel: () => {}, end: (to) => { if (to) told({ is: "turned", day: stepped("agenda", day, to, settings) }); } });
 </script>
 
-<div class="agenda" class:compact bind:this={scroller} bind:clientWidth={width} {@attach sideways} onscroll={scrolled} onwheel={stop} onpointerdown={stop} role="presentation">
+<div class="agenda" class:compact bind:this={scroller} bind:clientWidth={width} {@attach sideways} onscroll={scrolled} onwheel={wheeled} onpointerdown={stop} role="presentation">
   <div class="list">
     {#if quiet.above}<button type="button" class="further" onclick={growAbove}>Nothing since {dateWords(from)}{yearOf(from)}. Look further back</button>{/if}
     {#each days as { day: one, list, month, place, loads } (one)}{@const next = one === today ? nextOf(list) : -1}
