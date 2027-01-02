@@ -12,7 +12,11 @@ export function currentPage(): ShellDestination {
   let destination = parseShellDestination(window.location.hash);
   if (untrack(() => phonePlace.on) && destination.workspace?.selection.kind === "none") destination = parseShellDestination("#/review");
   replaceAddress(destination.hash);
-  visitGroups(pageAt(destination.hash));
+  if (window.history) {
+    const stamp = history.state?.groupVisit;
+    const id = visitGroups(pageAt(destination.hash), stamp);
+    if (id && stamp !== id) history.replaceState({ ...history.state, groupVisit: id }, "");
+  }
   rememberPlace(destination.hash);
   return destination;
 }
@@ -46,9 +50,9 @@ export function followPages(show: (page: ShellDestination) => void): () => void 
     lookAtPhoneHistory(event);
     if (location.hash === hash) {
       // History can jump straight between two visits to the same Manager.
-      if (changedGroupVisit()) {
+      if (changedGroupVisit(history.state?.groupVisit)) {
         prepare?.(hash, hash, true, entries?.currentEntry?.key);
-        visitGroups(pageAt(hash));
+        visitGroups(pageAt(hash), history.state.groupVisit);
       }
       return;
     }
