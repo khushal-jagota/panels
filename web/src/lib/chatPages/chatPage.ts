@@ -7,6 +7,7 @@ import { fetchJson } from "../api";
 import type { AnswerFields } from "../htmlAnswers";
 import { filedHtml } from "../proposalCard/filedHtml";
 
+export type PageRead = { html: string } | { error: unknown };
 /** Straight from the text, or from an HTML file. The home keeps a copy of both. */
 export type ChatPage = { name: string; place: number; html?: string };
 

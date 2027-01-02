@@ -11,7 +11,7 @@
   import { sentAnswers } from "../../lib/htmlAnswers";
   import MarkdownBlock from "../MarkdownBlock.svelte";
   import { rememberLarge, smallPageWidth } from "../../lib/chatPages/smallPage";
-  import { messagePages, type MessagePages, type MessagePagesOf } from "../../lib/chatPages/chatPage";
+  import { copyAddress, messagePages, readCopy, type MessagePages, type MessagePagesOf, type PageRead } from "../../lib/chatPages/chatPage";
   import ChatPage from "./ChatPage.svelte";
   import ChatPageComing from "./ChatPageComing.svelte";
   import MessageCard from "./MessageCard.svelte";
@@ -72,11 +72,30 @@
     const { paddingLeft, paddingRight } = getComputedStyle(probe);
     room = Math.floor(probe.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)) || 280;
   }
-  const holdsHtml = $derived(parts.some(part => part.part === "page" && part.page.html !== undefined));
+  const holdsHtml = $derived(parts.some(part => part.part === "page"));
+  const files = new Map<number, PageRead | undefined>();
+  const reads = new AbortController();
+  $effect(() => () => reads.abort());
   $effect.pre(() => {
     if (!room) return;
-    for (const part of parts) if (part.part === "page" && part.page.html !== undefined && !untrack(() => widths.has(part.page.place)))
-      widths.set(part.page.place, smallPageWidth(part.page.html, room));
+    for (const part of parts) {
+      if (part.part !== "page") continue;
+      const { place, html } = part.page;
+      if (untrack(() => widths.has(place))) continue;
+      if (html !== undefined) widths.set(place, smallPageWidth(html, room));
+      else if (pages && !files.has(place)) {
+        const address = copyAddress(conversationId, { sequence: pages.sequence, place });
+        files.set(place, undefined);
+        void readCopy(address, reads.signal).then(text => {
+          if (reads.signal.aborted) return;
+          files.set(place, { html: text });
+          widths.set(place, smallPageWidth(text, room));
+        }, error => {
+          files.set(place, { error });
+          widths.set(place, null);
+        });
+      }
+    }
   });
   /** One message is one bubble: small HTML stands in it with the words around it. */
   const standing = $derived.by(() => {
@@ -141,22 +160,23 @@
             {#if one.part === "words"}{@render words(one)}{#if footer && one === lastWords}{@render footer()}{/if}
             {:else if one.part === "small"}
               <div class="small-html" style:contain-intrinsic-inline-size={`${one.width}px`}>
-                <ChatPage page={one.page} {conversationId} message={pages} small onlarge={(height) => {
-                  rememberLarge(one.page.html!, room, height);
+                <ChatPage page={one.page} {conversationId} message={pages} file={files.get(one.page.place)} small onlarge={(html, height) => {
+                  rememberLarge(html, room, height);
                   widths.set(one.page.place, null);
                 }} />
               </div>
             {:else}<ChatPageComing />{/if}
           {/each}
         {:else if part.part === "page" && growing && part.page.html === undefined}<ChatPageComing name={part.page.name} isTall />
-        {:else if part.part === "page" && part.page.html !== undefined && !widths.has(part.page.place)}<!-- Its place is not known yet. -->
-        {:else if part.part === "page"}<ChatPage page={part.page} {conversationId} message={pages} />
+        {:else if part.part === "page" && !widths.has(part.page.place)}<ChatPageComing name={part.page.name} />
+        {:else if part.part === "page"}
+          {#key part.page.place}<ChatPage page={part.page} file={files.get(part.page.place)} {conversationId} message={pages} />{/key}
         {:else if part.part === "card"}<MessageCard card={part.card} />
         {:else}<span data-message-upload-reference>Attached file</span>{/if}
       </div>
     {/if}
   {/each}
-  {#if holdsHtml && !room}<div class="message-part message-words" {@attach measureRoom}><div class="widest"></div></div>{/if}
+  {#if holdsHtml && !room}<div class="message-part message-words" {@attach measureRoom}><div class="small-html widest"></div></div>{/if}
   {#if !bubble}{@render media()}{/if}
   {#if footer && !lastWords}
     <div class="message-part message-words c2-bubble" data-conversation-bubble>{@render footer()}</div>
