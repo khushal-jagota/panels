@@ -2,6 +2,7 @@
  * Claude's cloud: a scheduled task starts a session, `claude -p --cloud` sends each message, and the
  * Worker pushes each answer to a private project that holds only answers.
  */
+import { ANSWERS, answer_project } from '../makers_cloud/answers.ts';
 import { execFile } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -13,13 +14,13 @@ import { claude_code_tools, start_session, type CallTool } from './scheduled_tas
 /** The words of Claude Code 2.1.354. A network error can hold "not found" too. */
 const GONE = /^Session not found: | is archived and cannot accept new messages/;
 const LABEL = "Claude's cloud";
-const ANSWERS = 'regular-staff-answers';
+
 const ANSWERS_REF = 'refs/answers';
 const ANSWER_BYTES = 1024 * 1024;
 const SEND_MS = 90_000;
 const WORDS_CHARACTERS = 2_000;
 const MINUTE_MS = 60_000;
-const RULES = `Two projects are on your computer: the work project, and ${ANSWERS}, which is only for your answers. The first line of each message is [Regular Staff N] NAME CODE. NAME stays the same, and CODE is new for each message. Never write a CODE into a file, a commit or an answer.
+const RULES = `Two projects are on your computer: the work project, and ${ANSWERS}, which is for answers and file transfers. The first line of each message is [Regular Staff N] NAME CODE. NAME stays the same, and CODE is new for each message. Never write a CODE into a file, a commit or an answer.
 
 Answer each message in this way:
 1. In your clone of ${ANSWERS}, work on the branch claude/NAME. Make it one time with git switch --orphan claude/NAME.
@@ -50,8 +51,7 @@ export function create_claude(
   /** The folder of all conversations of this program. */
   const shared = join(folder, '..', '..');
   const answers = join(folder, 'answers.git');
-  let owner: string | null = null;
-  let no_gh = false;
+  const { answers_owner, not_private } = answer_project(run);
   /** Why the last look at the answers failed. */
   let problem = '';
 
@@ -72,38 +72,6 @@ export function create_claude(
   const code_of = (name: string, number: number) =>
     createHmac('sha256', secret()).update(`${name} ${number}`).digest('hex').slice(0, 32);
 
-  async function answers_owner(): Promise<string | null> {
-    if (owner === null) {
-      const { code, stdout, stderr } = await run('gh', ['api', 'user', '--jq', '.login']);
-      no_gh = /\bENOENT\b/.test(stderr);
-      if (code === 0 && stdout.trim()) owner = stdout.trim();
-    }
-    return owner;
-  }
-  /** What must change before anything can go to Claude, or null. */
-  async function not_private({ make }: { make: boolean }): Promise<string | null> {
-    const login = await answers_owner();
-    if (login === null)
-      return no_gh
-        ? 'The program `gh` is missing on the machine of this Ticket. Install the GitHub CLI there, then try again.'
-        : 'GitHub did not say which account this project uses. Connect GitHub in Settings, then try again.';
-    const { code, stdout, stderr } = await run('gh', [
-      ...['api', `repos/${login}/${ANSWERS}`, '--jq', '.private'],
-    ]);
-    if (code === 0 && stdout.trim() === 'true') return null;
-    if (code === 0) return `The project ${ANSWERS} is public. Make it private, then try again.`;
-    if (!/404/.test(stderr)) return `GitHub did not say if ${ANSWERS} is private. Try again later.`;
-    if (!make) return `The project ${login}/${ANSWERS} is gone. Restart the Worker.`;
-    const made = await run('gh', [
-      ...['repo', 'create', `${login}/${ANSWERS}`, '--private', '--add-readme'],
-      ...['--description', 'The answers of cloud Workers in Regular Staff'],
-    ]);
-    // Another Ticket can make it at the same moment, so a failure looks again too.
-    const wrong = await not_private({ make: false });
-    return wrong && made.code !== 0
-      ? `GitHub did not make the private project ${ANSWERS}: ${made.stderr.trim()}`
-      : wrong;
-  }
   const program = (args: readonly string[], input: string) =>
     new Promise<{ code: number | null; stdout: string; words: string }>((resolve) => {
       const child = execFile(
@@ -172,6 +140,7 @@ export function create_claude(
   }
   return {
     label: LABEL,
+    transfer_prefix: 'claude/',
     rules: RULES,
     async cannot_start() {
       if ((await repository()) === null)
