@@ -120,10 +120,10 @@ const review_parts = { ...parts, style: piece(landing, /(?<=<style>)[^]*?(?=<\/s
 files.set("review.html", read("review.html").replace(/{{(\w+)}}/g, (_, name) => review_parts[name]));
 
 /** Every page of the docs uses these files, so a visitor loads them one time. */
-const pages = docs(preview), font = /url\(data:font\/woff2;base64,([^)]+)\)/, logo = /src="data:image\/webp;base64,([^"]+)"/;
+const pages = docs(preview), font = /url\(data:font\/woff2;base64,([^)]+)\)/;
 const part_of = (/** @type {RegExp} */ pattern, text = landing) => Buffer.from(piece(text, pattern).replace(pattern, "$1"), "base64");
 files.set("docs/inter.woff2", part_of(font));
-files.set("docs/logo.webp", part_of(logo, parts.brand));
+files.set("docs/logo.webp", readFileSync(resolve(site, "pictures/mark-0.webp")));
 files.set("docs/docs.css", piece(landing, /@font-face{[^}]*}/).replace(font, "url(./inter.woff2)") + "\n" + tokens() + frame_colours() + read("docs.css") + read("ask.css").replaceAll("./pictures/", "../pictures/"));
 files.set("docs/docs.js", await script("docs.ts", "../"));
 files.set("docs/all.txt", docs_text(pages));

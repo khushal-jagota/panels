@@ -48,6 +48,5 @@
 @media (max-width:820px){.ask{width:180px;height:50px}.ask-b{--h:50px;padding:0 20px}.coins{right:15px;top:13px}.coin{width:24px;height:24px}.tick{top:14px}.peek{width:104px;height:104px;margin-left:-52px;bottom:calc(100% - 36px)}.peek felt-face{width:104px;height:104px;clip-path:inset(-5px -5px 31px)}}
 .float{position:fixed;right:28px;bottom:28px;z-index:9}
 @media (max-width:820px){.float{right:18px;bottom:20px}}
-.footer{padding-bottom:168px}
 @media (prefers-reduced-motion:reduce){.ask,.ask *,.ask-b::before{transition:none!important;animation:none!important}.ask :is(.ask-b,.coins),.ask:not(.open) .peek{translate:none!important}.ask-b:active::before{inset:calc(var(--fuzz)*-1)}}
 @media (forced-colors:active){.ask-b{border:2px solid ButtonText}.ask-b::before,.ask-b::after{display:none}}
