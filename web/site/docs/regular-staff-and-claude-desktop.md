@@ -7,7 +7,7 @@ Claude is good at the work. The part that is left for you is around it: start th
 
 ## A delete button, done well
 
-You want people to be able to delete their account in your app. With the [[Packages|Coding package]], you keep the plan and the finished change for yourself.
+You want people to be able to delete their account in your app. With the [[Managers to hire|Coding Manager]], you keep the plan and the finished change for yourself.
 
 1. A [[Workers|Worker]] reads your code and plans a button that removes the account and all its data at once. You press **Send back** and write: "Keep the data for 30 days, so that people can come back." Nothing is built yet.
 2. Claude builds it. Then Codex, which did not write the code, checks it, and finds that a deleted account still gets the newsletter. It goes back.
@@ -18,7 +18,7 @@ Two decisions were yours, and they came to you. The missed newsletter was found 
 
 ## Claude and Codex in one staff
 
-You choose which agent does which work. The Coding package suggests Codex to build a change and Claude to design a screen. Each uses [[AI accounts|your own account]], and one can check the other. What needs you from both comes one card at a time in [[Review]].
+You choose which agent does which work. The Coding Manager suggests Codex to build a change and Claude to design a screen. Each uses [[AI accounts|your own account]], and one can check the other. What needs you from both comes one card at a time in [[Review]].
 
 ## The next morning, it goes on
 

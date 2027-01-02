@@ -6,7 +6,7 @@
   import PackageState from "./PackageState.svelte";
   import WaitingButton from "./WaitingButton.svelte";
 
-  /* What a person can do with a package of another person: Add it, then open its Manager. */
+  /* What a person can do with a package of another person: Hire it, then open your Manager. */
   let { entry, onPage = false }: { entry: PackageHere & { id: string; title: string; content_hash?: string }; onPage?: boolean } = $props();
 
   function add(event: MouseEvent): void {
@@ -16,6 +16,6 @@
 </script>
 
 {#if entry.author_manager_id}<PackageState word="Published" />
-{:else if entry.added_manager_id && onPage}<Button href={workspaceAddress({ kind: "manager", id: entry.added_manager_id, page: "conversation" })}>Open</Button>
-{:else if entry.added_manager_id}<PackageState word="Added" />
-{:else}<WaitingButton word="Add" label={`Add ${entry.title}`} variant={onPage ? "primary" : "secondary"} waiting={adding.get(entry.id)?.error === null} onclick={add} />{/if}
+{:else if entry.added_manager_id && onPage}<Button href={workspaceAddress({ kind: "manager", id: entry.added_manager_id, page: "conversation" })}>Open your Manager</Button>
+{:else if entry.added_manager_id}<PackageState word="Hired" />
+{:else}<WaitingButton word="Hire" label={`Hire ${entry.title}`} variant={onPage ? "primary" : "secondary"} waiting={adding.get(entry.id)?.error === null} onclick={add} />{/if}

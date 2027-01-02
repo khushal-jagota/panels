@@ -29,7 +29,7 @@ To see how so much can go on without you, read [[How work moves]] and [[Who does
 
 ## If you came with a question
 
-- **Do I have to set up a package?** No. [[You set it up by talking]]
+- **Do I have to hire a ready Manager?** No. [[You set it up by talking]]
 - **What does it cost?** [[Is it free?]]
 - **What do my agents ask me first?** [[Permissions]]
 - **Can they work with my laptop closed?** [[Does my computer have to stay on?]]

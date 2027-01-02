@@ -54,15 +54,24 @@ export class NotificationLoop {
     try {
       const { database, clock, adapter, apns_adapter } = this.options;
       const now = clock.nowUnix();
+      const pending_work = database.read((sql) => ({
+        edges: data.has_undecided_edges(sql),
+        web: data.has_pending_deliveries(sql),
+        apns: apns_data.has_pending_deliveries(sql),
+      }));
       const allowed: Parameters<typeof data.queue_deliveries>[2] = [];
-      database.write((sql) => data.queue_deliveries(sql, now, allowed));
+      if (pending_work.edges) database.write((sql) => data.queue_deliveries(sql, now, allowed));
       const desktop = desktop_notification_streams(database);
       if (desktop.listening)
         for (const { edge, intent } of allowed)
           if (database.read((sql) => data.delivery_is_current(sql, edge, now)))
             desktop.send(intent);
-      const identity = database.read((sql) => data.read_web_push_identity(sql));
-      const deliveries = database.write((sql) => data.pending_deliveries(sql, now));
+      const deliveries =
+        pending_work.web || pending_work.edges
+          ? database.write((sql) => data.pending_deliveries(sql, now))
+          : [];
+      const identity =
+        deliveries.length > 0 ? database.read((sql) => data.read_web_push_identity(sql)) : null;
       let sent = 0;
       for (const delivery of deliveries) {
         if (this.stop_requested) return sent;
@@ -73,7 +82,7 @@ export class NotificationLoop {
         }
         if (!database.read((sql) => task_alert_is_current(sql, delivery.edge))) continue;
         sent++;
-        const result = await adapter.send(delivery.subscription, delivery.intent, identity, {
+        const result = await adapter.send(delivery.subscription, delivery.intent, identity!, {
           subject: this.options.canonical_origin || 'https://localhost',
         });
         if (this.expired) return sent;
@@ -82,7 +91,10 @@ export class NotificationLoop {
         );
       }
       if (this.stop_requested) return sent;
-      const native = database.write((sql) => apns_data.pending_deliveries(sql, now));
+      const native =
+        pending_work.apns || pending_work.edges
+          ? database.write((sql) => apns_data.pending_deliveries(sql, now))
+          : [];
       const origin = canonical_server_origin(this.options.canonical_origin);
       if (apns_adapter && origin) {
         for (const delivery of native) {

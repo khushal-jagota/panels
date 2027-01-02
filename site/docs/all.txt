@@ -44,7 +44,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - How involved do you want to be? (https://regularstaff.com/docs/how-involved-do-you-want-to-be): Choose how much of each change comes to you, from every step to only the big questions.
 - Write a good Brief (https://regularstaff.com/docs/write-a-good-brief): Say what you want and why, in your own words. Your staff writes the rest.
 - Choose what to review (https://regularstaff.com/docs/choose-what-to-review): Put your attention where it counts, and let the rest go on without you.
-- Packages (https://regularstaff.com/docs/packages): A way of work that is ready from the start. Coding is the first one.
+- Managers to hire (https://regularstaff.com/docs/packages): Hire a Manager with instructions and Worker types for a specific job. Coding is the first one.
 - iPhone (https://regularstaff.com/docs/iphone): Answer what waits for you and give new work, away from your desk.
 - Android phone (https://regularstaff.com/docs/android-phone): Your phone tells you when your staff need you, and you answer from there.
 - Notifications (https://regularstaff.com/docs/notifications): Be told when something needs you, and choose how often.
@@ -129,7 +129,7 @@ To see how so much can go on without you, read How work moves and Who does what.
 
 ## If you came with a question
 
-- **Do I have to set up a package?** No. You set it up by talking
+- **Do I have to hire a ready Manager?** No. You set it up by talking
 - **What does it cost?** Is it free?
 - **What do my agents ask me first?** Permissions
 - **Can they work with my laptop closed?** Does my computer have to stay on?
@@ -168,7 +168,7 @@ You connect an account once, such as your mail, your calendar or your code, and 
 
 ## You set it up by talking
 
-It is as simple as talking to a person in your team. Say what you want, and they work out the rest: from what is there already, such as your earlier mail, and from a question when only you know the answer. Or tell them exactly how you want it done. You do not need a package. See You set it up by talking.
+It is as simple as talking to a person in your team. Say what you want, and they work out the rest: from what is there already, such as your earlier mail, and from a question when only you know the answer. Or tell them exactly how you want it done. You can start without hiring a ready Manager. See You set it up by talking.
 
 You begin with The Boss, and you can say everything there. It starts Workers, follows them and checks what they make, so that you do not have to steer each agent. If you want one kind of work to have its own place and taste, add a Manager for it. Who does what says more.
 
@@ -616,13 +616,13 @@ That is also only talking. You can tune each part of the work in this way, like 
 
 Both ways end at the same place, and you can change from one to the other on any day.
 
-## You do not need a package
+## You can start without hiring a ready Manager
 
-How a Manager works is all that a package is. Your Manager works that out with you, so you have nothing to choose and nothing to add.
+Tell The Boss what you need. Your Manager can work out the steps with you.
 
-For code, good work follows much the same steps for everybody: read the code, make a plan, build, check. So those steps are ready from the start, in the Coding package. How you answer a customer or plan a trip is your own way, and your Manager learns it from what you did before and from what you tell it.
+For code, good work follows much the same steps for everybody: read the code, make a plan, build, check. So those steps are ready from the start, in the Coding Manager. How you answer a customer or plan a trip is your own way, and your Manager learns it from what you did before and from what you tell it.
 
-A package is never fixed. A Manager that starts from one is yours, and it changes with what you tell it. Packages shows what Coding brings.
+Once you hire a Manager, it learns from what you tell it. Managers to hire shows what Coding brings.
 
 ---
 
@@ -1004,7 +1004,7 @@ Say what you want done, and your agents start. What needs you comes back to you,
 
 ## The setup asks for it
 
-After you install Regular Staff, the app opens its setup. You choose your agents, then a model and a look for The Boss, the agent that you give work to. If you want your agents to work on code, add the Coding package. It brings a Manager that looks after your code. For all other work, you add nothing. With Coding, you also connect GitHub. You choose your code later, in Settings, Projects.
+After you install Regular Staff, the app opens its setup. You choose your agents, then a model and a look for The Boss, the agent that you give work to. If you want your agents to work on code, hire the Coding Manager. It looks after your code. For all other work, you add nothing. With Coding, you also connect GitHub. You choose your code later, in Settings, Projects.
 
 The last step says **Give The Boss a first task.** One sentence is enough. You can change all the earlier choices later.
 
@@ -1104,7 +1104,7 @@ It also helps the agent. If a Worker has to start again, the new chat begins fro
 
 You do not fill in a form. You say what you want to The Boss or to a Manager, and it makes the Ticket and starts the Worker.
 
-This example uses the Coding package. You write to the Manager of your app:
+This example uses the Coding Manager. You write to the Manager of your app:
 
 > Show on each invoice when it was last changed. People ask us if they have the newest one. Do not change the printed invoice. Show me What Changes, and the Implementation before you merge it.
 
@@ -1155,7 +1155,7 @@ Choose what to review helps you to pick the stages that are worth your time.
 
 ## One job, stage by stage
 
-A Coder is the type of Worker that builds one change. It comes with the Coding package. Say you want a button that copies the link of a page, and you do not want the menu to change. The Coder has four stages:
+A Coder is the type of Worker that builds one change. It comes with the Coding Manager. Say you want a button that copies the link of a page, and you do not want the menu to change. The Coder has four stages:
 
 | Stage | What you can judge at its end |
 | --- | --- |
@@ -1694,7 +1694,7 @@ A project is how Regular Staff knows which code to copy.
 1. Connect GitHub once, in the setup or later. Open **Settings**, **Skills and connections**, find GitHub and press **Connect**.
 2. Open **Settings**, **Projects**, press **Add repositories** and choose your code. Each repository that you choose becomes a project, unless you choose **One project together**.
 
-A Worker takes the project of its Manager. The Manager from the Coding package starts without one, so tell it in the chat which project is its job.
+A Worker takes the project of its Manager. The Coding Manager starts without one, so tell it in the chat which project is its job.
 
 ## Several repositories in one project
 
@@ -1869,7 +1869,7 @@ It then does for that work what The Boss does for everything: it finds the work,
 - **You want it apart.** You talk about the launch in one chat and about your mail in another, and each has a page that shows how it goes.
 - **There is a lot of it.** A line of work that goes on for months has somebody who knows all of it.
 
-Ask The Boss: "Make a Manager for the launch in May." It asks you one to three easy questions, and begins. Managers run side by side. For code, there is a package with the steps ready from the start.
+Ask The Boss: "Make a Manager for the launch in May." It asks you one to three easy questions, and begins. Managers run side by side. For code, there is a ready Manager with the steps ready from the start.
 
 ## It learns how you like things
 
@@ -2036,7 +2036,7 @@ Each Manager has its own character and color, and so does The Boss. Give each on
 
 ## Everyone starts with a look
 
-A new Manager comes with a character, eyes and a color. Regular Staff picks the ones that your staff uses least, so you can tell your Managers apart from the first day. A Manager from a package brings a look of its own.
+A new Manager comes with a character, eyes and a color. Regular Staff picks the ones that your staff uses least, so you can tell your Managers apart from the first day. A ready Manager comes with its own look.
 
 The look is there so that you have less to read and remember. How Regular Staff reduces cognitive load says more.
 
@@ -2099,7 +2099,7 @@ Choose a change that you can describe in a few sentences and check yourself. As 
 
 You need three things. If you chose the first two in the setup, you have them already.
 
-1. **The Coding package.** Open Settings, Packages, and add Coding. You get a Manager that knows how to plan, build and check code. It first asks you what the product is, where the code is, and what must always wait for you.
+1. **The Coding Manager.** Open Settings → Managers to hire and hire Coding. You get a Manager that knows how to plan, build and check code. It first asks you what the product is, where the code is, and what must always wait for you.
 2. **GitHub.** Open Settings, Skills and connections, find GitHub and press **Connect**. With GitHub connected, your agents can push the change and open the pull request.
 3. **Your code.** Open Settings, Projects, press **Add repositories** and pick it from the list. Each one that you choose becomes a project.
 
@@ -2154,7 +2154,7 @@ Address: https://regularstaff.com/docs/find-and-fix-a-bug
 
 Your staff finds the bugs in what your users write, puts the worst first and repairs them. It looks for the real cause before it changes your code, so a repair lasts. You see as much of that as you like.
 
-This guide uses the Coding package. If you already know what to change, see Ship a change to your code.
+This guide uses the Coding Manager. If you already know what to change, see Ship a change to your code.
 
 ## Let your staff find the bugs
 
@@ -2280,7 +2280,7 @@ Say the big idea, such as "let a whole team share one account in our app". Your 
 
 If your idea is two or three changes that do not depend on each other, ask for each one. Run many Workers at once helps with that.
 
-This guide uses the Coding package. Ship a change to your code shows how to add it.
+This guide uses the Coding Manager. Ship a change to your code shows how to hire it.
 
 ## 1. Ask for a plan first
 
@@ -2492,7 +2492,7 @@ At two of these moments, a word from you does the most:
 - **What Changes.** It says that new users must confirm their email address before they see anything. You did not want that. You say so in one sentence, and the Worker builds what you want.
 - **Implementation, before the merge.** You look at the screen and see that the button is hidden on a phone. The Worker moves it, and the screen goes in the way you like it.
 
-With the Coding package, the last stage does the merge, and you see its result after the merge. So give your yes on the finished change, the stage called **Implementation**. That is the last point before the change goes in.
+With the Coding Manager, the last stage does the merge, and you see its result after the merge. So give your yes on the finished change, the stage called **Implementation**. That is the last point before the change goes in.
 
 ## Keep what only you can judge
 
@@ -2529,17 +2529,17 @@ With fewer cards to read, you have room for more work. Run many Workers at once 
 
 ---
 
-# Packages
+# Managers to hire
 
 Address: https://regularstaff.com/docs/packages
 
-A package is a way of work for a Manager, ready from the start. Coding is the first one. For everything else, tell The Boss what you want, and your staff works out its own way and gets better with you. You set it up by talking shows how.
+A ready Manager comes with instructions and Worker types for one kind of work. Coding is the first one. For everything else, tell The Boss what you want, and your staff works out its own way and gets better with you. You set it up by talking shows how.
 
-There is one for code, because good work on code follows much the same steps for everybody. It is only a start. The Manager is yours, and what you tell it changes how it works. A newer version of the package never changes your Manager.
+There is one for code, because good work on code follows much the same steps for everybody. It is only a start. The Manager is yours, and what you tell it changes how it works. Once you hire a Manager, later versions never change how yours works.
 
 ## What Coding brings
 
-Coding brings a Manager that splits your idea into pieces, gives each one to a Worker, and checks what comes back. It also brings six types of Worker:
+The Coding Manager splits your idea into pieces, gives each one to a Worker, and checks what comes back. It comes with six Worker types.
 
 | Type | What it does |
 | --- | --- |
@@ -2552,9 +2552,9 @@ Coding brings a Manager that splits your idea into pieces, gives each one to a W
 
 And it brings rules for what the Manager must ask you about. You decide what the work is for and how it looks, and the Manager decides how it works. Before a release, or another step that is hard to take back, it asks you.
 
-## Add Coding
+## Hire Coding
 
-Press **Add** on the Coding card. You find it in the setup, and later under **Settings**, **Packages**.
+Press **Hire** on the Coding card. During setup, press **Continue** to finish hiring. Later, find the card in **Settings** → **Managers to hire**.
 
 The new Manager writes to you first. It says how it works, and asks you three things:
 
@@ -2566,11 +2566,11 @@ Answer in your own words. To let it work on your code, connect the code as Proje
 
 ## Share how your Manager works
 
-You never have to do this. But when one of your Managers works well, other people can start from it. Tell it: "Turn yourself into a package." It writes a draft and puts a card in the chat. Open the card to read the draft. Only you can publish it.
+You never have to do this. But when one of your Managers works well, other people can start from it. Tell it: "Write a draft so other people can hire a Manager that works like you." It writes a draft and puts a card in the chat. Open the card to read the draft. Only you can publish it.
 
-Check it well before you press **Publish**. Everyone can read a published package, and you cannot take it back in the app.
+Check it well before you press **Publish**. Everyone can read a published Manager’s instructions and Worker types. You cannot undo publication in the app.
 
-You can also add a package from another person. It is text that your agents follow, so read all of it on its page before you add it.
+You can also hire a Manager that someone else published. Your agents follow its instructions, so read the whole page before you hire it.
 
 ---
 
@@ -2988,14 +2988,14 @@ A task for Claude's cloud starts at once. At the first one, Regular Staff makes 
 
 - **It pushes its code by itself.** A Worker in Claude's cloud or Codex Cloud can push to GitHub without a question, also if you set GitHub to **Ask before changes** in Connections.
 - **It merges when you allow it.** It can bring its finished change into your code, also into the main branch. **Merge a pull request** in Connections decides that, as for every other Worker: it goes ahead, asks you first, or is off.
-- **Workers in Claude's cloud can read the answers of one another.** All their answers are in `regular-staff-answers`.
+- **It can open files and send them back.** For example, give the Worker a design and ask for pictures of the screen it builds. It can show pictures, pages and movies in proposals and attach files to messages.
+- **Cloud Workers can read each other’s files and Claude’s answers.** Both clouds transfer files through the private GitHub project `regular-staff-answers`. Regular Staff creates it if needed. If ChatGPT or Claude can see only some projects, give it access to this one too.
 
 ## How it feels different
 
 - **You see the answer, and not each step.** The chat shows what the Worker says at the end of its turn, and what it asks Regular Staff to do.
 - **Your message waits for the end of the turn.** The Worker reads it then.
 - **Stop works a little differently with Claude.** Regular Staff does nothing more that this turn asks for. Claude goes on to the end of its turn, and can still push its code in that time.
-- **It works with text and code.** For work with pictures or other files, use your own computer or a cloud computer.
 - **The model stays the same.** To change it, restart the Worker.
 
 If you close your laptop, the Worker goes on with its turn. What it asks for and the next turn wait until your laptop is open again. For work all night, put your whole staff in the cloud: Does my computer have to stay on?
@@ -3316,7 +3316,7 @@ Regular Staff works with twenty agents. These are the ones that most people know
 
 To see them all, open Settings, Backends. There, Claude Code has the name **Claude**.
 
-One agent is enough for all the work, so start with the one that you already pay for. Some packages suggest an agent for each type of Worker. For example, the Coding package suggests Codex for its Coder and Claude for its Designer. If you have only one of the two, a type that wants the other uses yours.
+One agent is enough for all the work, so start with the one that you already pay for. Some ready Managers suggest an agent for each type of Worker. For example, the Coding Manager suggests Codex for its Coder and Claude for its Designer. If you have only one of the two, a type that wants the other uses yours.
 
 ## Sign in
 
@@ -3523,7 +3523,7 @@ These leave when you use them:
 - **Your connected services.** What an agent sends through Connections goes to that service.
 - **Voice input.** What you record goes to Groq, with your key, to become text.
 - **Browser notifications.** They go through the notification service of your browser's maker, encrypted on the way.
-- **A package that you publish.** Its text goes to our list, and everyone can read it.
+- **A Manager you publish for others to hire.** Its text goes to our list, and everyone can read it.
 
 Regular Staff also checks GitHub for updates and downloads them from there.
 
@@ -3531,11 +3531,11 @@ Regular Staff also checks GitHub for updates and downloads them from there.
 
 Very little. Regular Staff and the Mac app send us no usage reports.
 
-- **When you open the list of packages,** your Regular Staff asks our list for them. The list is hosted at Cloudflare, which processes your network address.
-- **When you publish a package,** we get its text. We also save the network address that sent it, to limit how many packages one sender can publish. We delete it within about a day, and the restore history of our database can hold it for up to 30 days more.
+- **When you open the list of ready Managers,** your Regular Staff asks our list for them. The list is hosted at Cloudflare, which processes your network address.
+- **When you publish a Manager for others to hire,** we get its text. We also save the network address that sent it, to limit how many Managers one sender can publish. We delete it within about a day, and the restore history of our database can hold it for up to 30 days more.
 - **When you use the iPhone beta,** Apple gives us crash reports and usage statistics. If you send feedback, we get what you put in it.
 
-Our [privacy page](https://regularstaff.com/privacy) covers the iPhone app, the packages and the website.
+Our [privacy page](https://regularstaff.com/privacy) covers the iPhone app, ready Managers and the website.
 
 ## Who can open it
 
@@ -4054,7 +4054,7 @@ A long command that the agent runs in the background can go on after the agent s
 
 Address: https://regularstaff.com/docs/does-it-release-things-without-asking-me
 
-No. You choose what waits for your yes. With the Coding package, your agents add finished work to your code and are told to leave the release to you.
+No. You choose what waits for your yes. With the Coding Manager, your agents add finished work to your code and are told to leave the release to you.
 
 Say you ask for a button on your website that copies the link of a page. A Worker builds it and puts it into your project's code. This is called a merge. There it stops. Your visitors get the button when you release it.
 
@@ -4066,7 +4066,7 @@ In some projects, a merge publishes by itself: the code goes in, and the website
 - **See each change before it goes in.** Tell The Boss: "Show me the finished change before you merge it." The change then comes to Review and waits for your yes.
 - **If a merge publishes, tell The Boss.** An agent needs no release key to merge, so this is where your yes belongs. In Connections, you can also set GitHub to **Ask before changes**. The merge of a Worker in Claude's cloud or Codex Cloud then waits for your yes too.
 
-When you add the Coding package, its Manager asks what must always wait for you. That is a good time to say all this.
+When you hire the Coding Manager, it asks what must always wait for you. That is a good time to say all this.
 
 ---
 
@@ -4174,7 +4174,7 @@ Meanwhile, three other Workers did three other things. You saw one page and wrot
 
 ## What you get
 
-- **The steps are ready.** With the Coding package, a change has its plan, its build and its checks from the first job. The steps that matter to you come to you, and a Manager or another agent takes the others.
+- **The steps are ready.** With the Coding Manager, a change has its plan, its build and its checks from the first job. The steps that matter to you come to you, and a Manager or another agent takes the others.
 - **The best agent for each job.** Let Codex build, let Claude design, and let one check the other. You use the accounts that you have.
 - **It learns.** Say one time that buttons go on the right. The Manager writes it down and needs you less over time.
 - **More than code.** The same staff answers your users, writes the news of the release and plans the launch.
@@ -4238,7 +4238,7 @@ If an agent both does the work and tells you that it is done, you are the only c
 
 ## How a job goes
 
-Your customers want to cancel a booking on your website. You add the Coding package and tell the Manager of your website. You ask to see the plan and the result.
+Your customers want to cancel a booking on your website. You hire the Coding Manager and tell the Manager of your website. You ask to see the plan and the result.
 
 1. A Worker reads your code and plans a **Cancel** button.
 2. You send the plan back: "A customer can cancel until the day before, and not later." The rule is right before any code is written.
@@ -4275,7 +4275,7 @@ Many people start with one good agent and then add to it: a prompt for plans, a 
 
 ## One wish, from start to finish
 
-Your restaurant has a website. You ask: "Let people see which dishes are vegetarian." With the Coding package, you keep the plan and the finished change for yourself.
+Your restaurant has a website. You ask: "Let people see which dishes are vegetarian." With the Coding Manager, you keep the plan and the finished change for yourself.
 
 1. A Worker hands in a plan: a switch that hides all the other dishes. That is what you asked, but not what you meant. You press **Send back** and write: "Keep the whole menu. Put a small leaf next to those dishes."
 2. You approve the new plan, and the Worker builds it.
@@ -4314,7 +4314,7 @@ A quick task comes back in one piece. A project does not: it has a hundred small
 
 ## You decide at the right moments
 
-Say you have a recipe site, and people want to cook a recipe for more or fewer guests. With the Coding package, you keep two steps of the job for yourself.
+Say you have a recipe site, and people want to cook a recipe for more or fewer guests. With the Coding Manager, you keep two steps of the job for yourself.
 
 1. **The plan.** The Worker wants to replace the amounts on the page with new ones. You send it back: "Keep the original amounts visible." Nothing is built yet.
 2. **The result.** The Worker builds it, and the Manager checks it first. For one person, a recipe says "half an egg", so the Manager sends it back. What you see says "1 small egg".
@@ -4361,7 +4361,7 @@ How Regular Staff becomes more autonomous without you losing control shows each 
 
 ## Then the website
 
-The Manager sees that people write each week about classes that are full. It suggests a waiting list. You say yes, and with the Coding package, a Worker starts on it.
+The Manager sees that people write each week about classes that are full. It suggests a waiting list. You say yes, and with the Coding Manager, a Worker starts on it.
 
 1. In its plan, the first person in line is booked and charged when a place opens. You write: "Offer them the place. Book it only when they accept." Nothing is built yet.
 2. The Worker builds it. Before you see it, the Manager finds that the message does not say how long the offer holds, and sends it back.
@@ -4397,7 +4397,7 @@ A small business needs ten people and has one. You answer the mail at night, the
 
 ## One evening in a small shop
 
-You sell ceramics online. You tell The Boss: "Look after my shop. Show me what buyers see before it changes." You connect your mail and your shop, and add the Coding package for the website.
+You sell ceramics online. You tell The Boss: "Look after my shop. Show me what buyers see before it changes." You connect your mail and your shop, and hire the Coding Manager for the website.
 
 1. The Manager reads the mail and finds that buyers often ask for a note with a gift. It suggests adding one. You say yes.
 2. A Worker plans it: the note is printed on the slip in the box. You see a problem, because that slip shows the prices. You send the plan back: "No prices on the slip for a gift." Nothing is built yet.
@@ -4437,7 +4437,7 @@ It is easy now to have a website made. The work starts the day after: a reader f
 
 ## A newsletter that keeps going
 
-You want readers of your website to sign up for a newsletter. You add the Coding package and tell the Manager of your website.
+You want readers of your website to sign up for a newsletter. You hire the Coding Manager and tell the Manager of your website.
 
 1. A Worker plans a box that opens over the page. You want it at the end of each article, so you send the plan back. Nothing is built yet.
 2. The Worker builds it. The Manager signs up as a test, sees that nothing says "it worked", and sends the box back.
@@ -4487,7 +4487,7 @@ Regular Staff takes care of the rest. Every agent starts with the permissions th
 
 ## You choose who checks each step
 
-Your business closes for the holidays. You add the Coding package and write to the Manager of your website:
+Your business closes for the holidays. You hire the Coding Manager and write to the Manager of your website:
 
 > Put a notice on our website that we are closed for the holidays, and open again on 2 January. Show me the plan, and show me the finished change.
 
@@ -4529,7 +4529,7 @@ A chat is a good place to ask for something. It is a hard place to follow ten jo
 
 Say you have a café. You tell The Boss: "Look after the café: its website, its mail and the menu each week." You get a Manager for it.
 
-**The website.** You want your opening hours on it. With the Coding package, a Worker plans to put them at the bottom of each page. People come to see if you are open, so you send the plan back: "Put them at the top of the first page." Nothing is built yet. The Worker builds that. The Manager sees that Monday is missing, and sends it back. What you get says "Monday: closed".
+**The website.** You want your opening hours on it. With the Coding Manager, a Worker plans to put them at the bottom of each page. People come to see if you are open, so you send the plan back: "Put them at the top of the first page." Nothing is built yet. The Worker builds that. The Manager sees that Monday is missing, and sends it back. What you get says "Monday: closed".
 
 **The mail.** The Manager answers people who ask for a table. You read the first answers, and tell it that groups above eight must call. It writes that down.
 
@@ -4567,7 +4567,7 @@ You want the work done. Running the ones who do it can become a job of its own, 
 
 ## From one sentence to finished work
 
-You have a shop on the web, and people order things that are gone. On a Mac, you download the app, sign in with the AI account that you have, and add the Coding package. Then you write to The Boss:
+You have a shop on the web, and people order things that are gone. On a Mac, you download the app, sign in with the AI account that you have, and hire the Coding Manager. Then you write to The Boss:
 
 > People order things that are sold out. Fix that. Show me the plan, and show me the finished change.
 
@@ -4592,7 +4592,7 @@ You see what you kept for yourself, one card at a time in Review. And you set yo
 | --- | --- | --- |
 | **You begin with** | A company and its CEO | One sentence to The Boss |
 | **You look after** | Goals, agents and budgets | What you want, and the steps that you kept |
-| **A plan before the work** | [Plan mode](https://docs.paperclip.ing/guides/day-to-day/work-modes/), when you choose it | A step of each job with the Coding package |
+| **A plan before the work** | [Plan mode](https://docs.paperclip.ing/guides/day-to-day/work-modes/), when you choose it | A step of each job with the Coding Manager |
 
 **Choose Paperclip** if you want to design a company of agents and run it.
 
@@ -4612,7 +4612,7 @@ Claude is good at the work. The part that is left for you is around it: start th
 
 ## A delete button, done well
 
-You want people to be able to delete their account in your app. With the Coding package, you keep the plan and the finished change for yourself.
+You want people to be able to delete their account in your app. With the Coding Manager, you keep the plan and the finished change for yourself.
 
 1. A Worker reads your code and plans a button that removes the account and all its data at once. You press **Send back** and write: "Keep the data for 30 days, so that people can come back." Nothing is built yet.
 2. Claude builds it. Then Codex, which did not write the code, checks it, and finds that a deleted account still gets the newsletter. It goes back.
@@ -4623,7 +4623,7 @@ Two decisions were yours, and they came to you. The missed newsletter was found 
 
 ## Claude and Codex in one staff
 
-You choose which agent does which work. The Coding package suggests Codex to build a change and Claude to design a screen. Each uses your own account, and one can check the other. What needs you from both comes one card at a time in Review.
+You choose which agent does which work. The Coding Manager suggests Codex to build a change and Claude to design a screen. Each uses your own account, and one can check the other. What needs you from both comes one card at a time in Review.
 
 ## The next morning, it goes on
 
@@ -4655,7 +4655,7 @@ One Codex chat does what you ask. Then it waits for you to read, to correct and 
 
 ## A "Cancel order" button
 
-You have a web shop. With the Coding package, you tell the Manager that people must be able to cancel an order, and that you want to see the plan and the finished change.
+You have a web shop. With the Coding Manager, you tell the Manager that people must be able to cancel an order, and that you want to see the plan and the finished change.
 
 1. **The plan.** A Worker wants to cancel each order at once, also one that is on its way. You send it back: "A shipped order cannot be canceled." Your code is not changed yet.
 2. **The check.** The Worker builds the button. The Manager tries it, and sees that the page does not say when the money comes back. It sends the work back.
@@ -4696,7 +4696,7 @@ Agents write more code in a day than a person can read. If you read all of it, t
 
 ## Photos from the match
 
-You look after the website of your club, and want a page with photos from the matches. You add the Coding package and tell the Manager what you want.
+You look after the website of your club, and want a page with photos from the matches. You hire the Coding Manager and tell the Manager what you want.
 
 1. **The plan.** A Worker plans to put the photos on a paid photo service. You did not want a new bill, so you press **Send back**: "Keep the photos with the website." Nothing is built yet.
 2. **The check.** The Worker builds the page on its own copy of your code. Another agent opens it, sees that the photos are slow to appear on a phone, and sends it back.
@@ -4747,7 +4747,7 @@ With Regular Staff, you run many agents at once and see only what needs you. The
 
 ## A certificate for your students
 
-You have a website with online courses. You add the Coding package, and write to your Manager:
+You have a website with online courses. You hire the Coding Manager, and write to your Manager:
 
 > Give students a certificate when they finish a course. Show me the plan, and let me try it before it goes in.
 
@@ -4787,7 +4787,7 @@ One agent is easy to steer. With five, you must remember where each one is, judg
 
 ## A button that copies a link
 
-You add the Coding package, and write to the Manager of your app:
+You hire the Coding Manager, and write to the Manager of your app:
 
 > Add a button that copies the link of a page. Show me the plan, and show me the finished change before you merge it.
 
@@ -4834,7 +4834,7 @@ The hard part of ten agents is not the code. It is to know which one is stuck, w
 
 ## A search box for your shop
 
-You add the Coding package, and write to your Manager:
+You hire the Coding Manager, and write to your Manager:
 
 > Add a search box to my shop. Show me the plan, and show me the finished search before you merge it.
 
@@ -4878,7 +4878,7 @@ When an agent stops in a terminal, you go there, scroll up, and work out what it
 
 ## A dark look for your website
 
-You add the Coding package, and tell the Manager of your website: "Give the site a dark look. Show me the plan and the finished pages."
+You hire the Coding Manager, and tell the Manager of your website: "Give the site a dark look. Show me the plan and the finished pages."
 
 1. A card comes to you with the plan of the Worker: a light and dark switch in the menu. You send it back: "Follow the phone's setting. Add no switch." Nothing is built yet.
 2. The Worker builds it. The Manager looks at each page, finds that the price table is still white, and sends it back.
@@ -4918,7 +4918,7 @@ To get much done with agents, you can sit next to each one and say what comes ne
 
 ## A button for your expenses
 
-You have an app for your expenses. You add the Coding package, and write to its Manager:
+You have an app for your expenses. You hire the Coding Manager, and write to its Manager:
 
 > Add a button that downloads my expenses as a file. Show me the plan, and show me the finished change before you merge it.
 
@@ -4961,7 +4961,7 @@ Ten branches are ten half-finished thoughts. You open one and ask yourself: what
 
 ## Invoices, the way your customers need them
 
-You add the Coding package, and write to the Manager of your app:
+You hire the Coding Manager, and write to the Manager of your app:
 
 > Let people download their invoices. Show me the plan, and show me the finished change before you merge it.
 
@@ -5132,7 +5132,7 @@ What you can do now, with the newest first.
 - **Start work later, or again and again.** Ask The Boss or a Manager to schedule it: once, every day, or on chosen days of the week. **Schedules** in Settings shows each one. See Schedules.
 - **Change the steps of work that already runs.** Ask The Boss or a Manager to add or remove a stage that the Ticket has not reached. See Stages.
 - **Put a Manager away.** Archive one that you do not need now, and restore it later from **Archived** in Settings. You can also delete it. See Managers.
-- **Set up more in the app.** Settings now shows your devices, GitHub and Packages. If an agent is missing, **Sign in** can install it. See AI accounts.
+- **Set up more in the app.** Settings now shows your devices, GitHub and Managers to hire. If an agent is missing, **Sign in** can install it. See AI accounts.
 
 ### After this update
 
@@ -5210,7 +5210,7 @@ Not you, for now:
 
 - **Connection.** An account of yours that your agents can use. See Connections and What you can connect.
 - **Project.** Code from GitHub that Workers can copy and change. See Projects and code.
-- **Package.** How a Manager works, written down so that another one can start from it. You do not need one. See Packages.
+- **Ready Manager.** A Manager you can hire with instructions and Worker types already in place. See Managers to hire.
 - **Schedule.** A time when a job starts, or a Manager wakes, without you. See Schedules.
 - **Script.** A small program of an agent that looks at a connected account on a timer. See Scripts that watch for you.
 - **Machine.** A computer that your agents work on. See More machines.
