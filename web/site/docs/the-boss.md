@@ -37,6 +37,10 @@ The Boss is where you begin, and not a gate that everything passes. Your attenti
 
 The Boss can also put a card first in Review, if it matters more than the others.
 
+## Write to it from Slack or Telegram
+
+You can talk to The Boss from your phone without opening Regular Staff. In **Settings**, **Skills and connections**, connect Slack, Telegram or both. Your messages, files and its answers are in the same conversation as in the app, and you can answer what needs you right there.
+
 ## Details
 
 You can choose the model and the look of The Boss. You cannot delete it or archive it.

@@ -143,7 +143,7 @@ if (!POLICY.test(headers)) throw new Error("site/_headers has no Content-Securit
 files.set("_headers", headers.replace(POLICY, () => `  Content-Security-Policy: ${[
   "default-src 'none'", "frame-src 'self'",
   `script-src 'self' ${[...new Set(inline_scripts)].join(" ")}`,
-  "connect-src 'self' data: https://packages.regularstaff.com",
+  "connect-src 'self' data: https://packages.regularstaff.com https://api.github.com",
   "style-src 'self' 'unsafe-inline'", "img-src 'self' data:", "font-src 'self' data:", "manifest-src 'self'",
   "base-uri 'none'", "form-action 'none'",
 ].join("; ")}`));

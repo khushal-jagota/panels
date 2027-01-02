@@ -42,4 +42,4 @@ If you wrote a note, **⌘ Return** first shows **Approve**, and approves when y
 - **Hold ⌘,** and each button that has such a key shows it.
 - **You do not need this page open.** A line under each card in Review says what the keys do there, and **?** shows the list.
 - **On other computers,** use Ctrl for ⌘.
-- **The keys work in the Mac app and in the browser.** The [[iPhone|iPhone app]] has none.
+- **The keys work in the app on your computer and in the browser.** The [[iPhone|iPhone app]] has none.

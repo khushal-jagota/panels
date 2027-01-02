@@ -23,9 +23,7 @@ If you have several ChatGPT accounts in Regular Staff, Codex Cloud uses the firs
 
 ## The first time with Claude
 
-The chat of the task asks you one time: "May Regular Staff start Claude in the cloud with your account?" Press **Yes, start Claude in the cloud**. Your yes counts for all later tasks on that computer.
-
-Regular Staff then makes two things for you:
+A task for Claude's cloud starts at once. At the first one, Regular Staff makes two things for you:
 
 - **In your Claude account, a scheduled task** for each project and model. It is switched off and never starts by itself. Regular Staff uses it to start the Worker.
 - **On your GitHub account, the private project `regular-staff-answers`.** The answers of your Workers come back through it. Keep it private, because Regular Staff sends nothing while it is public. If you let Claude see only some of your projects, add this one too.
@@ -33,7 +31,8 @@ Regular Staff then makes two things for you:
 ## What a Worker can do there
 
 - **It pushes its code by itself.** A Worker in Claude's cloud or Codex Cloud can push to GitHub without a question, also if you set GitHub to **Ask before changes** in [[Connections]].
-- **Workers in Claude's cloud can read the answers of one another.** All their answers are in `regular-staff-answers`. If the answers of one project must stay apart, run that project somewhere else, for example on your own computer.
+- **It merges when you allow it.** It can bring its finished change into your code, also into the main branch. **Merge a pull request** in [[Connections]] decides that, as for every other Worker: it goes ahead, asks you first, or is off.
+- **Workers in Claude's cloud can read the answers of one another.** All their answers are in `regular-staff-answers`.
 
 ## How it feels different
 

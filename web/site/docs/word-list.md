@@ -10,7 +10,7 @@ Find your word here. The words are in groups, and the first group has the things
 - **Proposal** and result. A proposal is the result that a Worker hands in at the end of a stage. See [[Stages]].
 - **Backend** and agent. A backend is the AI agent that does the thinking, such as Claude Code or Codex. See [[AI accounts]].
 - **Chief** and The Boss. The commands that agents run call The Boss "chief". See [[The Boss]].
-- **panels** and Regular Staff. Those commands start with `panels`, which means Regular Staff. See [[What Regular Staff is]].
+- **staff** and `panels`. The commands that agents run start with `staff`. In an older text you can see `panels`, the earlier name of the same command.
 
 ## Who does the work
 

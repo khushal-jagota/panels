@@ -19,6 +19,10 @@ Some agents cannot take a message in the middle of their work. With them, you se
 
 A message that waits stands above the message box. There you can send it now, change it or remove it.
 
+## Change the agent program in the middle
+
+Open the model menu and pick another program, for example Codex in place of Claude Code. The chat stays where it is. When the present work ends, the new program gets a written handover with your next message, so you do not explain anything again.
+
 ## Show it what you see
 
 You can add files and pictures to a message. If the reset page looks wrong on your phone, send a screenshot and say what you expected.

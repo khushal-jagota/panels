@@ -8,7 +8,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Run many Workers at once (https://regularstaff.com/docs/run-many-workers-at-once): Give out ten jobs as easily as one. The Boss runs them, and only what needs you comes to you.
 - Connections (https://regularstaff.com/docs/connections): One place for all your accounts. Connect each one once, choose how it is used, and every agent has it.
 - What you can connect (https://regularstaff.com/docs/what-you-can-connect): More than 1,700 services that your staff can use, from Gmail and WhatsApp to Shopify, and what you need to connect each one.
-- WhatsApp and iMessage (https://regularstaff.com/docs/whatsapp-and-imessage): Your agents find a chat, read what was said and write the reply. You see it before it goes out.
+- WhatsApp and iMessage (https://regularstaff.com/docs/whatsapp-and-imessage): Your agents find a chat, read what was said and tell you what matters. You decide if they can also send.
 - You set it up by talking (https://regularstaff.com/docs/you-set-it-up-by-talking): As simple as talking to a person in your team. They work it out and ask when only you know, or you tell them exactly how.
 - How Regular Staff reduces cognitive load (https://regularstaff.com/docs/how-regular-staff-reduces-cognitive-load): Your attention goes to the right place, at the right level, for the right problem.
 - How Regular Staff writes to you (https://regularstaff.com/docs/how-regular-staff-writes-to-you): An agent first answers you and says what it recommends. How it got there comes later.
@@ -525,9 +525,9 @@ For your calendar, connect Google Calendar or Outlook Calendar. The iCloud calen
 
 Address: https://regularstaff.com/docs/whatsapp-and-imessage
 
-Your agents can work in your own WhatsApp and iMessage. They find a chat, read what was said and write the reply. At first, every message waits for your yes, and you see who gets it and the exact words.
+Your agents can work in your own WhatsApp and iMessage. They find a chat, read what was said and tell you what matters. You decide if they can also send. At first, every message waits for your yes, and you see who gets it and the exact words.
 
-Say you plan a dinner for ten people, and the answers are in five different chats. You tell The Boss:
+Say you plan a dinner for ten people, and the answers are in five different WhatsApp chats. You tell The Boss:
 
 > Who has said yes to Friday? Ask everybody who has not answered yet if they can come.
 
@@ -539,37 +539,39 @@ An agent reads the five chats and tells you who comes. For the others, it writes
 2. Press **Scan a code**.
 3. On your phone, open WhatsApp, then **Linked devices**, then **Link a device**, and scan the code.
 
-This links your whole account, with its chats and groups. WhatsApp decides how much of your older history comes along. WhatsApp can restrict an account that uses other apps than its own, so use it as you would yourself: for real answers to people that you know.
+This links your whole account, with its chats and groups. WhatsApp decides how much of your older history comes along.
 
 For messages from a business number, connect WhatsApp Business Cloud API with a key from Meta.
 
 ## Connect iMessage
 
-You need a Mac that is linked to Regular Staff. Keep it awake, with Messages open and signed in.
+You need a Mac that is linked to Regular Staff. Keep it awake. To send, also keep Messages open and signed in.
 
 1. Open **Settings**, then **Skills and connections**, and find iMessage.
-2. Choose the Mac.
-3. Choose what your agents can do there:
+2. Choose the Mac. Regular Staff puts a small app on it, **Regular Staff Messages Helper**.
+3. Press what you want to allow, and say yes on the Mac:
 
 | You press | Your agents can |
 | --- | --- |
-| **Allow sending** | Send a message to an exact number or email address. |
-| **Allow reading** | Read your chats, and send files. macOS calls this Full Disk Access, and it covers the other files on that Mac too. |
-| **Allow names** | See the names from your Contacts next to the numbers. |
+| **Allow reading** | Read and search your chats, with the photos and documents in them. |
+| **Allow names** | See the names from your Contacts next to the numbers and email addresses. |
+| **Allow sending** | Send an iMessage to an exact number or email address. It is off until you allow it. |
 
-With sending and reading together, an agent can reply in a chat that you have already, also when that chat uses SMS or RCS.
+For reading, macOS opens **Full Disk Access**, which also covers your other files. Drag **Regular Staff Messages Helper** from Finder into the list and turn it on. Then press **Check again** in Regular Staff. You do this once.
+
+With reading and sending allowed, a reply uses the service of the chat, also SMS and RCS.
 
 ## What your agents can do there
 
 - **Find a chat,** or search for a word in all of them.
 - **Read both sides,** with photos and documents.
-- **Reply,** also with a file. In WhatsApp, an agent can quote the message that it answers.
+- **Reply on WhatsApp,** also with a file. An agent can quote the message that it answers.
 
 ## You choose what asks
 
 Both follow the same rules as your other accounts. Reading goes ahead, and each message asks you first, in the chat and in Review. You can also let your agents send by themselves, or turn sending off. Connections shows how.
 
-If you disconnect WhatsApp, Regular Staff deletes the history that it kept for it. For iMessage, it keeps no history of its own.
+If you disconnect WhatsApp, Regular Staff deletes the history that it kept for it.
 
 ---
 
@@ -945,16 +947,24 @@ Download the app, press **Set up**, and say what you want done. Your agents star
 
 [Download for macOS](https://github.com/regularstaff/regular-staff/releases/latest/download/Regular-Staff.dmg)
 
-The app downloads about 160 MB more and installs everything itself. After the download, this takes about a minute. You sign in with the AI account that you have, such as Claude or ChatGPT, and give The Boss the first job. Your first piece of work has ideas. Regular Staff is free.
+**On Linux?** Choose the one for your computer:
 
-It runs on every Mac with an Apple chip (M1 or later) and macOS 15 or newer. The file is called Panels.
+[Ubuntu, Debian, Mint](https://github.com/regularstaff/regular-staff/releases/download/linux-v0.0.11466/Regular-Staff.deb)
 
-## On your Mac, in the cloud, or both
+[Fedora](https://github.com/regularstaff/regular-staff/releases/download/linux-v0.0.11466/Regular-Staff.rpm)
+
+On Linux, open the file, press **Install**, and type the password of your computer if it asks. Then open Regular Staff from the menu.
+
+The app downloads about 180 MB more and installs everything itself. After the download, this takes about a minute. You sign in with the AI account that you have, such as Claude or ChatGPT, and give The Boss the first job. Your first piece of work has ideas. Regular Staff is free.
+
+It runs on every Mac with an Apple chip (M1 or later) and macOS 15 or newer. On Linux, it runs on computers with an Intel or AMD processor (64 bit), for example with Ubuntu 24.04, Debian 13 or Fedora 45.
+
+## On your computer, in the cloud, or both
 
 The app asks one question, and you pick:
 
-- **This Mac.** Your agents work with your files and apps. It is ready at once.
-- **My server + this Mac.** Your agents also work in the cloud, day and night, with your laptop closed.
+- **This Mac,** or **This computer** on Linux. Your agents work with your files and apps. It is ready at once.
+- **My server + this Mac,** or **+ this computer.** Your agents also work in the cloud, day and night, with your laptop closed.
 
 You can also give a single task its own computer in the cloud. Does my computer have to stay on? says more about the choice.
 
@@ -964,9 +974,9 @@ Rent a Linux server from any company that you like. Choose **My server + this Ma
 
 Choose a new server with a current Linux, for example Ubuntu 24.04 or Debian 13, an Intel or AMD processor, and at least 2 GB of memory and 5 GB of free disk. If your Mac already has an SSH key for it, leave the password empty.
 
-## In the cloud, without a Mac
+## In the cloud, without the app
 
-From Windows, or any other computer, you set up the same server with one command. Run it on the server, as root or with sudo:
+From Windows, another kind of Linux, or any other computer, you set up the same server with one command. Run it on the server, as root or with sudo:
 
 ```sh
 curl --proto '=https' -fsSL https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/regular_staff_server_setup.sh | sudo sh
@@ -979,6 +989,10 @@ It prints a sign-in address. Open it and sign in to Tailscale, or make a free ac
 When there is a new version, the app tells you. The Regular Staff that runs your agents changes only when you press **Update**, and work goes on after it. The same press updates your agents, such as Claude Code and Codex, on all your computers. A few agents you update yourself.
 
 After an update, a card at the bottom left says **What has changed**. Press it to see what is new. You find the same page later in **Settings**, **Devices**.
+
+## Remove the app on Linux
+
+Remove it in the software app of your system. Your Regular Staff and your work stay on the computer.
 
 ---
 
@@ -1534,6 +1548,10 @@ Some agents cannot take a message in the middle of their work. With them, you se
 
 A message that waits stands above the message box. There you can send it now, change it or remove it.
 
+## Change the agent program in the middle
+
+Open the model menu and pick another program, for example Codex in place of Claude Code. The chat stays where it is. When the present work ends, the new program gets a written handover with your next message, so you do not explain anything again.
+
 ## Show it what you see
 
 You can add files and pictures to a message. If the reset page looks wrong on your phone, send a screenshot and say what you expected.
@@ -1826,6 +1844,10 @@ When a choice is yours, The Boss asks you. When it passes on what you want, it s
 The Boss is where you begin, and not a gate that everything passes. Your attention goes to where the important work is. If a design needs you, Review opens the design, and your answer goes to the agent that made it. If you are on the page of the Manager of your app, you talk to that Manager.
 
 The Boss can also put a card first in Review, if it matters more than the others.
+
+## Write to it from Slack or Telegram
+
+You can talk to The Boss from your phone without opening Regular Staff. In **Settings**, **Skills and connections**, connect Slack, Telegram or both. Your messages, files and its answers are in the same conversation as in the app, and you can answer what needs you right there.
 
 ## Details
 
@@ -2683,9 +2705,9 @@ Put the browser version of Regular Staff on your Home Screen, and it tells you w
 
 Put Regular Staff on your Home Screen, open it from there, and press **Turn on** on the card **Know when staff need you**. Android phone has the steps.
 
-### The Mac app
+### The app on your computer
 
-The Mac app tells you while it runs, and there is nothing to turn on. You can close its window. If you quit it, look in Review when you are back: everything that needs you is there.
+The Mac app tells you while it runs, and there is nothing to turn on. You can close its window. On Linux, the app tells you while its window is open. If you quit it, look in Review when you are back: everything that needs you is there.
 
 ## It tells you once
 
@@ -2957,9 +2979,7 @@ If you have several ChatGPT accounts in Regular Staff, Codex Cloud uses the firs
 
 ## The first time with Claude
 
-The chat of the task asks you one time: "May Regular Staff start Claude in the cloud with your account?" Press **Yes, start Claude in the cloud**. Your yes counts for all later tasks on that computer.
-
-Regular Staff then makes two things for you:
+A task for Claude's cloud starts at once. At the first one, Regular Staff makes two things for you:
 
 - **In your Claude account, a scheduled task** for each project and model. It is switched off and never starts by itself. Regular Staff uses it to start the Worker.
 - **On your GitHub account, the private project `regular-staff-answers`.** The answers of your Workers come back through it. Keep it private, because Regular Staff sends nothing while it is public. If you let Claude see only some of your projects, add this one too.
@@ -2967,7 +2987,8 @@ Regular Staff then makes two things for you:
 ## What a Worker can do there
 
 - **It pushes its code by itself.** A Worker in Claude's cloud or Codex Cloud can push to GitHub without a question, also if you set GitHub to **Ask before changes** in Connections.
-- **Workers in Claude's cloud can read the answers of one another.** All their answers are in `regular-staff-answers`. If the answers of one project must stay apart, run that project somewhere else, for example on your own computer.
+- **It merges when you allow it.** It can bring its finished change into your code, also into the main branch. **Merge a pull request** in Connections decides that, as for every other Worker: it goes ahead, asks you first, or is off.
+- **Workers in Claude's cloud can read the answers of one another.** All their answers are in `regular-staff-answers`.
 
 ## How it feels different
 
@@ -3156,7 +3177,7 @@ If you wrote a note, **⌘ Return** first shows **Approve**, and approves when y
 - **Hold ⌘,** and each button that has such a key shows it.
 - **You do not need this page open.** A line under each card in Review says what the keys do there, and **?** shows the list.
 - **On other computers,** use Ctrl for ⌘.
-- **The keys work in the Mac app and in the browser.** The iPhone app has none.
+- **The keys work in the app on your computer and in the browser.** The iPhone app has none.
 
 ---
 
@@ -3484,7 +3505,9 @@ Your work stays with you, on your Mac or on your own server in the cloud. We do 
 
 ## Where your work is
 
-It is where you chose to run Regular Staff: on your Mac, or on the server that you rent in the cloud. Your Tickets, chats and files are kept there. You do not make a Regular Staff account, and no server of ours holds your work. If you add a second machine, it also keeps a copy of your connection logins, so remove a machine that you lose.
+It is where you chose to run Regular Staff: on your Mac, or on the server that you rent in the cloud. Your Tickets, chats and files are kept there. You do not make a Regular Staff account, and no server of ours holds your work.
+
+The logins and keys of your connections stay on your own machines, encrypted, and never come to us. The login of your AI account stays on your machines too, with that company's own program. If you add a second machine, it also keeps a copy of your connection logins, so remove a machine that you lose.
 
 ## What your agents send
 
@@ -3963,7 +3986,7 @@ Regular Staff also runs your agents, and that part works on a Mac with Apple sil
 
 **In the cloud.** Rent a Linux server and run one command on it. Your agents then work day and night, also when your PC is off.
 
-**On a Mac that you have.** Download the app there. Your agents work while that Mac is awake.
+**On a Mac or a Linux computer that you have.** Download the app there. Your agents work while that computer is awake.
 
 In both cases, your PC reaches it through Tailscale, a private network for your own devices. Your other devices shows how to connect.
 
@@ -4041,7 +4064,7 @@ In some projects, a merge publishes by itself: the code goes in, and the website
 
 - **Keep the release keys yourself.** Then a release needs you, because an agent cannot use a key that it cannot reach. Permissions shows how to choose what it can reach.
 - **See each change before it goes in.** Tell The Boss: "Show me the finished change before you merge it." The change then comes to Review and waits for your yes.
-- **If a merge publishes, tell The Boss.** An agent needs no release key to merge, so this is where your yes belongs. In Connections, you can also set GitHub to **Ask before changes**. Workers in Claude's cloud or Codex Cloud push without that question, so give such a project to a Worker on your own computer.
+- **If a merge publishes, tell The Boss.** An agent needs no release key to merge, so this is where your yes belongs. In Connections, you can also set GitHub to **Ask before changes**. The merge of a Worker in Claude's cloud or Codex Cloud then waits for your yes too.
 
 When you add the Coding package, its Manager asks what must always wait for you. That is a good time to say all this.
 
@@ -4234,7 +4257,7 @@ You connect the mail one time, and choose in Connections what must ask you first
 
 [OpenClaw](https://openclaw.ai/) is an assistant that you message from [your chat apps](https://docs.openclaw.ai/channels), such as WhatsApp or Telegram. It works with your email, files and browser, and can do tasks [on a schedule](https://docs.openclaw.ai/automation/cron-jobs). It can also run [several agents](https://docs.openclaw.ai/concepts/multi-agent).
 
-**Choose OpenClaw** if you want to talk to an assistant inside your chat apps.
+**Choose OpenClaw** if you want an assistant that lives inside your chat apps.
 
 **Choose Regular Staff** if you want work handed over, checked and brought back finished. It is free, and it uses the AI account that you have. Install it and give it one job.
 
@@ -5047,12 +5070,21 @@ Address: https://regularstaff.com/docs/what-is-new
 
 What you can do now, with the newest first.
 
+## 1 January 2027
+
+- **Use Regular Staff on Linux.** It is an app for Ubuntu, Debian, Mint and Fedora, and it installs with a double click. See Install it.
+- **Write to The Boss from Slack or Telegram.** Send a file on your way out and ask again later. It is one conversation with the app. See The Boss.
+- **Point at anything, and choose who gets it.** Mark a place in Regular Staff or in another app, and send it to a Worker, a Manager or The Boss. See Show a Worker your screen.
+- **Let your agents work in your iMessage.** They find a chat on your Mac and read what was said, with the names from your Contacts. See WhatsApp and iMessage.
+- **Say it once.** With Self-improving staff, your corrections become guidance for the next Worker, by themselves. See Self-improving staff.
+- **Change the agent program in the middle of a chat.** The new one gets a written handover, and you go on. See Talk to an agent.
+
 ## 31 December 2026
 
 - **Give a task its own computer in the cloud.** Say "run this in the cloud". It costs a few cents for most tasks. See Cloud computers.
 - **Run a task in Claude's cloud or Codex Cloud.** The Worker uses the computers of Anthropic or OpenAI, with the plan that you have. See Claude's cloud and Codex Cloud.
 - **Give every agent your skills.** Add a skill once, from your computer, a file or GitHub, and every agent on every computer has it. See Your skills.
-- **Let your agents answer on WhatsApp and iMessage.** They read the chat and write the reply, and you see it before it goes out. See WhatsApp and iMessage.
+- **Let your agents answer on WhatsApp.** They read the chat and write the reply, and you see it before it goes out. See WhatsApp and iMessage.
 - **Show a Worker your screen.** Click on what you mean, write one line and send it. See Show a Worker your screen.
 - **Answer inside the message.** Two buttons or a short form stand between the words of the agent, and a short form has its own **Send**. See Answer with a press.
 - **Go to a new Worker with one press.** Press **Task created** in a chat, and you are there. See Talk to an agent.
@@ -5134,7 +5166,7 @@ Find your word here. The words are in groups, and the first group has the things
 - **Proposal** and result. A proposal is the result that a Worker hands in at the end of a stage. See Stages.
 - **Backend** and agent. A backend is the AI agent that does the thinking, such as Claude Code or Codex. See AI accounts.
 - **Chief** and The Boss. The commands that agents run call The Boss "chief". See The Boss.
-- **panels** and Regular Staff. Those commands start with `panels`, which means Regular Staff. See What Regular Staff is.
+- **staff** and `panels`. The commands that agents run start with `staff`. In an older text you can see `panels`, the earlier name of the same command.
 
 ## Who does the work
 

@@ -5,7 +5,9 @@ Your work stays with you, on your Mac or on your own server in the cloud. We do 
 
 ## Where your work is
 
-It is where you chose to run Regular Staff: on your Mac, or on the server that you rent in the cloud. Your Tickets, chats and files are kept there. You do not make a Regular Staff account, and no server of ours holds your work. If you add [[More machines|a second machine]], it also keeps a copy of your connection logins, so remove a machine that you lose.
+It is where you chose to run Regular Staff: on your Mac, or on the server that you rent in the cloud. Your Tickets, chats and files are kept there. You do not make a Regular Staff account, and no server of ours holds your work.
+
+The logins and keys of your [[Connections|connections]] stay on your own machines, encrypted, and never come to us. The login of your AI account stays on your machines too, with that company's own program. If you add [[More machines|a second machine]], it also keeps a copy of your connection logins, so remove a machine that you lose.
 
 ## What your agents send
 

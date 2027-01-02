@@ -26,7 +26,7 @@ You connect the mail one time, and choose in [[Connections]] what must ask you f
 
 [OpenClaw](https://openclaw.ai/) is an assistant that you message from [your chat apps](https://docs.openclaw.ai/channels), such as WhatsApp or Telegram. It works with your email, files and browser, and can do tasks [on a schedule](https://docs.openclaw.ai/automation/cron-jobs). It can also run [several agents](https://docs.openclaw.ai/concepts/multi-agent).
 
-**Choose OpenClaw** if you want to talk to an assistant inside your chat apps.
+**Choose OpenClaw** if you want an assistant that lives inside your chat apps.
 
 **Choose Regular Staff** if you want work handed over, checked and brought back finished. It is free, and it uses [[AI accounts|the AI account that you have]]. [[Install it]] and give it one job.
 
