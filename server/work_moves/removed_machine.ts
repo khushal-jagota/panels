@@ -17,7 +17,7 @@ import {
 import { take_waiting_messages } from '../message_delivery/data/moved_messages.ts';
 import { read_ticket_workspace_repository } from '../ticket_workspaces/repository.ts';
 import { ORDINARY_MANAGERS, supervisor_id, supervisor_with_id } from '../managers/supervisors.ts';
-import { read_work, unfinished_tickets, write_work_destination } from './data.ts';
+import { move_account, read_work, unfinished_tickets, write_work_destination } from './data.ts';
 import { read_awaited_home } from './homes_data.ts';
 import type { WorkMoveOwner } from './contracts.ts';
 
@@ -240,6 +240,7 @@ export async function replace_cloud_computer(
   const pushed = await pushed_branches(database, [owner]);
   const { conversation_id } = database.write((tx) => {
     const work = read_work(tx, owner);
+    move_account(work);
     leave_removed_machine(tx, owner, cloud_computers(database).reserve(tx), pushed, now);
     return work;
   });
