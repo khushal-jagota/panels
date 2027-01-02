@@ -33,6 +33,8 @@ const custom: Provider[] = [circleback.definition, google_contacts.definition].m
     actions,
   }),
 );
+// Zernio gives the connector its tools only after sign-in.
+custom.push({ service: 'zernio', actions: [] });
 for (const [service, list] of [
   [PERSONAL_WHATSAPP, message_tools],
   [IMESSAGE, mac_tools],

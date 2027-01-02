@@ -104,7 +104,7 @@ export function connector_ways(runtime: ConnectorWaysRuntime): WaysToSignIn {
       // The connector keeps no login for a server without one, so its address takes that place.
       const sealed_endpoint =
         mcp_sealed_endpoint ?? (mcp_headers?.length === 0 ? mcp_address : undefined);
-      // A listed service takes a key itself. Only a service that a person added needs its address.
+      // A hosted MCP service takes a key at its address.
       const connector_service = mcp_address
         ? await client
             .mcp_service(sealed_endpoint ?? mcp_address, {
