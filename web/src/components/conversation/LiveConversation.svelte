@@ -166,7 +166,7 @@
      *  straight through to the pane, which is where the state is drawn. */
     conversationState?: ConversationState | null;
     /** A proposal on the page awaits the person's approval (see ConversationPane). */
-    waitingOnPage?: "approval" | null;
+    waitingOnPage?: "approval" | "answer" | null;
     /** A sent message leaves the page in view (see ConversationPane). */
     answerShowsOnPage?: boolean;
     composerPlaceholder?: string;

@@ -45,6 +45,10 @@ Regular Staff saves the decision and opens a step in one write. Review returns o
 
 A send back opens a [new round of the stage](tickets.md). Its step stays queued until the mover has copied the files of the old proposal.
 
+When the User asks to talk or holds a proposal, the Worker discusses it in chat and ends the turn without filing. Its message appears in Review. Its recap starts with “Waiting for the User to reply about” and names the topic. On the web and Mac, this prefix on a current recap changes Idle to Needs your answer in the chat bar, even after the User reads the message. A partial reply does not end the discussion. The Worker updates the recap and resumes when the User clearly agrees on the way forward or asks for a proposal. Ordinary edits go straight to revision without a question.
+
+The Worker judges the words in context. The step prompt, recovery prompt and unread note refusal carry the same rule. After a restart, `staff ticket history --previous` shows the earlier conversation. There is no separate approval or server check for agreement. The note check below proves receipt only.
+
 **A proposal counts only when the agent has read the note of the last decision.** The agent program takes a steer at once, but the agent reads it only when its running command ends. So delivery alone proves nothing. A note is read when one of these is true:
 
 - Its message started a turn.

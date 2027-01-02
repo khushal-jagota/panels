@@ -221,7 +221,7 @@
     ownerReadThroughSequence?: number;
     lens?: ConversationLens;
     conversationState?: ConversationState | null;
-    waitingOnPage?: "approval" | null;
+    waitingOnPage?: "approval" | "answer" | null;
     /** The page shows what the message changes, so a sent message must not cover it. */
     answerShowsOnPage?: boolean;
     emptyState?: Snippet;
