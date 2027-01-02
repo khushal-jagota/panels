@@ -3,17 +3,30 @@ import type { RequestContext } from '../../core/contracts.ts';
 import { NO_ANSWER } from '../../connections/contracts.ts';
 import type { ConnectionOperations } from '../../connections/service.ts';
 import { IMESSAGE, WRITE_ANSWER } from '../../shared/message_replies.ts';
-import type { Message, MessageService, OutgoingMessage, WriteResult } from './contracts.ts';
+import type {
+  Contact,
+  Message,
+  MessageService,
+  OutgoingMessage,
+  WriteResult,
+} from './contracts.ts';
 
 export const people = { built_in: 'people', name: 'People' };
 type Entry = Omit<Message, 'service' | 'account'> & { sent: boolean };
 type Page = { messages: Entry[]; mark: string; next: string | null };
 const unknown: WriteResult = { state: 'cannot tell' };
 
-function address(value?: string | null) {
+function address_key(value?: string | null) {
   const form = same_form(value ?? '');
   if (!('key' in form) || form.key.endsWith('@s.whatsapp.net')) return '';
   return form.key;
+}
+
+// A number can be useful for search even when it has no comparison key.
+function contact(person: Contact): Contact {
+  const raw = person.address;
+  const number = /^\s*(?:tel:)?[+(*#\s]*\d/i.test(raw) && !raw.includes('@');
+  return { ...person, address: address_key(raw) || (number ? raw : '') };
 }
 
 export function imessage(
@@ -37,12 +50,8 @@ export function imessage(
     return (await read('/people/messages', query)) as Page;
   }
   function message({ sent: _sent, ...item }: Entry): Message {
-    const from = { ...item.from, address: address(item.from.address) };
-    const to = item.to
-      .map((person) => ({ ...person, address: address(person.address) }))
-      .filter(
-        (person) => person.address && (item.direction === 'out' || person.address !== from.address),
-      );
+    const from = contact(item.from);
+    const to = item.to.map(contact);
     return { ...item, from, to, account, service: IMESSAGE };
   }
 
@@ -62,8 +71,8 @@ export function imessage(
             ? row.conversation !== out.conversation
             : row.group !== undefined ||
               row.to.length !== 1 ||
-              !address(row.to[0]?.address) ||
-              address(row.to[0]?.address) !== address(out.to[0]?.address)
+              !address_key(row.to[0]?.address) ||
+              address_key(row.to[0]?.address) !== address_key(out.to[0]?.address)
         )
           continue;
         if (match) return;
@@ -74,7 +83,7 @@ export function imessage(
     }
   }
   async function send(out: OutgoingMessage): Promise<WriteResult> {
-    const chat = out.conversation || (out.to.length === 1 && address(out.to[0]?.address));
+    const chat = out.conversation || (out.to.length === 1 && address_key(out.to[0]?.address));
     if (!chat) return { state: 'refused', reason: 'Choose one address or an existing chat.' };
     try {
       const { mark } = await page({ after: null });
@@ -104,15 +113,15 @@ export function imessage(
     },
     async older(addresses: readonly string[], before: string | null) {
       // The Mac runs JavaScriptCore without the shared phone library.
-      const wanted = new Set(addresses.map(address).filter(Boolean));
+      const wanted = new Set(addresses.map(address_key).filter(Boolean));
       const { rows } = (await read('/people/messages', { participants: true })) as {
         rows: { room: string; address?: string; peer?: string }[];
       };
       const rooms = new Set<string>();
       for (const row of rows) {
         if (
-          wanted.has(address(row.address)) ||
-          (!row.room.includes(';+;') && wanted.has(address(row.peer)))
+          wanted.has(address_key(row.address)) ||
+          (!row.room.includes(';+;') && wanted.has(address_key(row.peer)))
         )
           rooms.add(row.room);
       }

@@ -97,7 +97,13 @@ export async function invented_mac() {
             if (!access.disk) throw Error();
             return db.prepare(sql).all(...args);
           },
-          () => (access.contacts ? [['+1 (202) 555-0101', 'Alex']] : []),
+          () =>
+            access.contacts
+              ? [
+                  ['+1 (202) 555-0101', 'Alex'],
+                  ['123@lid', 'Sam'],
+                ]
+              : [],
           (path: string) => {
             file = Buffer.from(path);
             return true;

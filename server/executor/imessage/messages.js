@@ -58,7 +58,7 @@
       `SELECT m.ROWID AS position, m.guid AS id, m.text AS original,
         CASE WHEN m.text IS NULL THEN m.attributedBody END AS body,
         m.date/1000000+978307200000 AS at, m.is_from_me AS mine, m.is_delivered AS sent,
-        m.thread_originator_guid AS answers, m.destination_caller_id AS own, h.id AS sender,
+        m.thread_originator_guid AS answers, m.destination_caller_id AS own, h.id AS sender, m.handle_id AS senderId,
         c.ROWID AS room, c.guid AS conversation, c.display_name AS title, c.chat_identifier AS peer
        FROM message m JOIN chat_message_join j ON j.message_id=m.ROWID
        JOIN chat c ON c.ROWID=j.chat_id LEFT JOIN handle h ON h.ROWID=m.handle_id
@@ -67,8 +67,9 @@
     for (const item of items) {
       const group = item.conversation.includes(';+;');
       const peers = sql(
-        `SELECT h.id AS address FROM chat_handle_join j JOIN handle h ON h.ROWID=j.handle_id
-         WHERE j.chat_id=? ORDER BY h.id`, [item.room]).map(h => h.address);
+        `SELECT h.id AS address FROM chat_handle_join j LEFT JOIN handle h ON h.ROWID=j.handle_id
+         WHERE j.chat_id=? AND j.handle_id IS NOT ? ORDER BY h.id`,
+        [item.room, !item.mine && group ? item.senderId || 0 : 0]).map(h => h.address || '');
       if (!group && !peers.length && item.peer) peers.push(item.peer);
       if (messages.length === page)
         return { result: { messages, mark: String(cursor), next: String(cursor) } };

@@ -2440,15 +2440,20 @@ test('People reads iMessage with its approval and sends with the caller permissi
   });
   mac.db.exec(`UPDATE handle SET id='0044 (0)20 7946-0018' WHERE ROWID=2;
     UPDATE handle SET id='2025550101' WHERE ROWID=1;
-    INSERT INTO handle VALUES ('+12025550103 ext. 4'),('urn:example:2'),('123@s.whatsapp.net'),('123@lid'),('Test@Example.org');
-    INSERT INTO chat_handle_join VALUES (2,3),(2,4),(2,5),(2,6),(2,7);`);
+    INSERT INTO handle VALUES ('+12025550103 ext. 4'),('urn:example:2'),('123@s.whatsapp.net'),('123@lid'),('Test@Example.org'),('911');
+    INSERT INTO chat_handle_join VALUES (2,3),(2,4),(2,5),(2,6),(2,7),(2,8);`);
   const mixed = await service.older(['+442079460018'], null);
   expect(mixed.messages[0]).toMatchObject({
-    from: { address: '' },
+    from: { address: '2025550101' },
     to: [
       { address: 'mac@example.test' },
+      { address: '+12025550103 ext. 4' },
       { address: '+442079460018' },
+      { address: '', name: 'Sam' },
+      { address: '' },
+      { address: '911' },
       { address: 'test@example.org' },
+      { address: '' },
     ],
   });
   expect((await service.older(['2025550101', '123@s.whatsapp.net'], null)).messages).toEqual([]);
