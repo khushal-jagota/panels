@@ -37,6 +37,7 @@ Regular Staff is the workspace where the owner directs agents, reviews what they
 - [The desktop app](desktop.md): the Mac app.
 - [Native iOS compatibility](ios-compatibility.md): how the server refuses unsupported app builds.
 - [Things and their changes](things.md): the one way in for changes to events, pages and ties.
+- [Files that last](kept-files.md) describes how the home keeps uploads and opens them by id.
 - [Who may act](authority.md): the rule behind every guarded call.
 
 ## Talking to an agent
