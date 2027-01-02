@@ -1055,7 +1055,7 @@ async function no_other_sender_is_the_user() {
   const { database, work_after, state } = learning_with(({ size }) =>
     size === 'small' ? { things: said.map(point) } : 'DONE',
   );
-  const agent = { kind: 'agent', id: 'claude/claude-opus-5-6/medium' } as const;
+  const agent = { kind: 'agent', id: 'claude@claude/claude-opus-5-6/medium' } as const;
   const by = stageReviewer('t_demo', 'needs_what_changes', agent);
   const reviews = [
     { field: 'brief', decision: 'send_back', message: 'Name the port.', by },

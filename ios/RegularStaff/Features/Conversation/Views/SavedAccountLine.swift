@@ -66,7 +66,7 @@ struct SavedAccountLine: View {
 
     private func undo() {
         guard let saved, let id = owner.launchDefaultsID, let accounts = store.agentAccounts else { return }
-        let present = accounts.accountToRestore(model.accountID)
+        guard let present = accounts.accountToRestore(model.accountID) else { error = "Choose an account in the model menu."; return }
         let client = store.client
         busy = true; error = nil
         Task {

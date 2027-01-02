@@ -122,21 +122,15 @@ struct ConversationModelSheet: View {
 
     private func use(_ card: TicketBackend) {
         guard savesNext, let id = owner.launchDefaultsID else {
-            let replaced = model.accountID ?? saved?.employeeAccountId
-            let program = (model.accountID == nil ? saved?.employeeBackend : model.backendKey) ?? card.backendKey
-            let account: String?
-            if locked && (changesProgram || model.runningProgram != model.backendKey) {
-                account = card.account?.accountId ?? card.backendKey
-            } else {
-                account = locked && !switchable ? nil : card.accountToSend(replacing: replaced, of: program, in: store.agentAccounts)
-            }
+            let keepsAccount = locked && !switchable && !changesProgram && model.runningProgram == model.backendKey
+            let account = keepsAccount ? model.accountID : card.selectedAccountID
             model.choose(picks, on: card, account: account)
             Haptics.play(.success); return dismiss()
         }
         let client = store.client
         let next = EmployeeConfiguration(employeeBackend: card.backendKey, employeeLaunchModel: picks.model,
                                          employeeLaunchReasoningEffort: picks.effort.isEmpty ? nil : picks.effort,
-                                         employeeAccountId: card.account?.accountId ?? card.backendKey)
+                                         employeeAccountId: card.selectedAccountID)
         action.start({
             try await client.saveNextConversation(next, for: id)
             await store.refreshSavedChoice(owner)

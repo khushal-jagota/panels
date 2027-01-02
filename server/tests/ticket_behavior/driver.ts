@@ -539,8 +539,8 @@ export async function open_world(): Promise<World> {
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'behavior-view',0)");
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'behavior')");
     tx.run(
-      `INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) SELECT 1,manager_backend,manager_model,
-        manager_reasoning_effort FROM managers WHERE id='chief'`,
+      `INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort,employee_account_id) SELECT 1,manager_backend,manager_model,
+        manager_reasoning_effort,manager_account_id FROM managers WHERE id='chief'`,
     );
   });
   for (const [key, value] of Object.entries(environment(path))) vi.stubEnv(key, value);
