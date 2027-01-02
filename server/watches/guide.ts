@@ -14,7 +14,7 @@ export const IDLE_SWEEP = `export default async ({ idle_agents, memory, ask_agen
     let answer;
     try {
       ({ answer } = await ask_agent({
-        model: 'claude-haiku-5-5', reasoning: 'low',
+        account_id: 'ACCOUNT_ID', model: 'claude-haiku-5-5', reasoning: 'low',
         text: JSON.stringify(row),
         question: 'Can the wait end? Flag missed replies or requests nobody sent. If evidence is missing, choose unclear.',
         answers: ['valid', 'stuck', 'unclear'],
@@ -58,7 +58,7 @@ export default async ({ memory, read, ask_agent, wake }) => {
   }
   for (const mail of queue.splice(0, 10)) {
     const { answer } = await ask_agent({
-      model: 'claude-haiku-5-5', reasoning: 'low',
+      account_id: 'ACCOUNT_ID', model: 'claude-haiku-5-5', reasoning: 'low',
       text: mail.sender + ': ' + mail.subject,
       question: 'Does this mail report a fault in the app?',
       answers: ['yes', 'no'],
@@ -78,8 +78,8 @@ The script gets
   finish()       Stop after this successful look. The stop takes effect when the findings and memory are saved.
   read(account, tool, input)
                  One reading tool of a connected account. A tool that can change something is refused. See \`${CLI_COMMAND} service tools ACCOUNT\`. A tool that starts with check: gives what is new since a checkpoint.
-  ask_agent({model, reasoning, text, question, answers})
-                 A small agent with no tools. It gives {answer}. Always name the model and the reasoning. Only Claude models on the home Claude account. The cost is the estimated list price when reported. A missing price is unknown. A look without a call costs zero. Without answers it gives a short text.
+  ask_agent({account_id, model, reasoning, text, question, answers})
+                 A small agent with no tools. It gives {answer}. Always name the model and the reasoning. Use a Claude account on the home computer. Replace ACCOUNT_ID with its account_id from ${CLI_COMMAND} account list --json. The cost is the estimated list price when reported. A missing price is unknown. A look without a call costs zero. Without answers it gives a short text.
   wake(note)     A note to you. All notes of one look have ${NOTE_CHARACTERS} characters together.
   start_ticket(fields)
                  The same fields as \`${CLI_COMMAND} ticket create\`. Only for a Manager or The Boss, one for each look.

@@ -120,6 +120,7 @@ export class WatchRunner implements SlotParticipant {
       run_id,
       script: {
         script_id: row.id,
+        legacy_account_id: how.with_cards ? row.legacy_account_id : row.tested_legacy_account_id,
         name: row.name,
         sha256: data.text_sha(how.text),
         text: how.text,
