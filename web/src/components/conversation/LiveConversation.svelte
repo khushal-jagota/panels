@@ -486,15 +486,13 @@
     return accountCards(pickerBackends).find(card => card.account_id === chosen)
       ?? pickerBackends.find(card => card.backend_key === backendKey) ?? null;
   });
-  async function saveAccount(next: string | null): Promise<void> {
-    if (view === null || onSaveAccount === undefined) return;
-    const saved = startValues?.backend_key === view.backend_key ? startValues : view;
-    await onSaveAccount({ employee_backend: view.backend_key, employee_launch_model: saved.model,
-      employee_launch_reasoning_effort: saved.reasoning_effort, employee_account_id: next });
-  }
-  async function chooseNextAccount(next: string): Promise<void> {
+  async function chooseNextAccount(next: string, model: string, effort: string | null): Promise<void> {
+    if (!view || !onSaveAccount) return;
     errorNote = null;
-    try { await saveAccount(next); } catch (error) { errorNote = sentenceFor(error); }
+    try {
+      await onSaveAccount({ employee_backend: view.backend_key, employee_launch_model: model,
+        employee_launch_reasoning_effort: effort, employee_account_id: next });
+    } catch (error) { errorNote = sentenceFor(error); }
   }
   let accountLine = $derived.by(() => {
     if (readOnly || ownerLoading) return null;
@@ -521,10 +519,10 @@
     const next = startValues?.backend_key === view.backend_key ? startValues.account_id ?? null : null;
     const nextName = next === null || next === accountId || removedAccount(accounts.data, next) ? null : accountName(accounts.data, next);
     if (nextName === null) return removedText ? { text: removedText } : null;
-    const isDefault = accounts.data?.accounts.find(account => account.account_id === accountId)?.is_default === true;
+    const runningChoice = view;
     return {
       text: `${removed ? "" : `This conversation stays on ${accountName(accounts.data, accountId)}. `}The next one uses ${nextName}.`,
-      undo: () => saveAccount(removed || isDefault ? null : accountId)
+      undo: removed || !accountId || !runningChoice.model ? undefined : () => chooseNextAccount(runningChoice.account_id!, runningChoice.model!, runningChoice.reasoning_effort)
     };
   });
   let current = $derived<RunValues>({backendKey:view?.backend_key??null,accountId:view?.account_id??null,model:view?.model??null,reasoningEffort:view?.reasoning_effort??null});
@@ -1234,7 +1232,7 @@
   {accountId}
   runsOnFirstAccount={startValues?.runs_on_first_account === true}
   {accountLine}
-  onSaveAccount={onSaveAccount ? (next) => void chooseNextAccount(next) : undefined}
+  onSaveAccount={onSaveAccount ? chooseNextAccount : undefined}
   machineId={destinationMachineId ?? null}
   conversationExists={started}
   backends={pickerBackends}

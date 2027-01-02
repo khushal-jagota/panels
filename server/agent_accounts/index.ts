@@ -123,7 +123,7 @@ export function account_switch_refusal(
 ): string | null {
   const account = account_for_start(sql, { program, account_id, machine_id });
   if ('refusal' in account) return account.refusal;
-  if (!changing_program && !built_in_driver_of(program)?.client.offers_add_account)
+  if (!changing_program && !built_in_driver_of(program)?.client.switches_chat_account)
     return 'This agent cannot change accounts in a chat.';
   if (
     !machine_takes_accounts(sql, machine_id) ||

@@ -103,6 +103,8 @@ describe("one row for each account", () => {
     expect(choose("acc_studio")).toBeNull();
     expect(choose("acc_other")).toBeNull();
     expect(choose("claude", { ...chat, drivers: [] })).toBeNull();
+    expect(choose("claude", { ...chat, drivers: [{ ...DRIVERS[1]!, offers_add_account: true, switches_chat_account: false }] })).toBeNull();
+    expect(choose("claude", { ...chat, drivers: [{ ...DRIVERS[1]!, switches_chat_account: true }] })).toMatchObject({ accountId: "claude" });
 
     const fresh = { ...current, accountId: null, reasoningEffort: "high" };
     for (const [from, runsNow, conversationId] of [[input(), fresh, null], [chat, current, "existing"]] as const) {

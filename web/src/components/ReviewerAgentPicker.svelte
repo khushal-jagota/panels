@@ -130,10 +130,7 @@
   }
 
   function showProvider(key: string): void {
-    // Another account of the same program keeps the model and the reasoning, so it counts at once.
-    const card = cards.find((candidate) => candidate.account_id === key);
-    if (key !== chosenRow && card?.backend_key === choice.backend_key) onchoose(agentReviewer({ ...choice, account_id: key }).id);
-    void change(() => { problem = null; browsed = key === chosenRow || card?.backend_key === choice.backend_key ? null : key; showing = "models"; });
+    void change(() => { problem = null; browsed = key === chosenRow ? null : key; showing = "models"; });
   }
   function choose(row: string): void {
     if (disabled) return;
@@ -145,7 +142,7 @@
     const offered = effortsOf(provider, row).map((effort) => effort.value);
     const usual = cards.find((card) => card.account_id === provider)?.default_reasoning_effort ?? null;
     const reasoning_effort = [choice.reasoning_effort, usual, offered[0] ?? null].find((effort) => effort && offered.includes(effort)) ?? null;
-    const account_id = browsed === null ? choice.account_id : cards.find((card) => card.account_id === browsed)?.account_name ? browsed : undefined;
+    const account_id = provider;
     onchoose(agentReviewer({ backend_key: program, account_id, model: row, reasoning_effort }).id);
     if (offered.length) void change(() => { showing = "efforts"; });
     else close();

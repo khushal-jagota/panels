@@ -145,7 +145,7 @@
     backendKey?: ConversationBackendKey | null;
     accountId?: string | null;
     runsOnFirstAccount?: boolean;
-    onSaveAccount?: (accountId: string) => void;
+    onSaveAccount?: (accountId: string, model: string, effort: string | null) => void;
     /** Whether there is a conversation yet. It is what fixes the backend: one that exists
      *  has a live process behind it and cannot be moved to another. */
     conversationExists?: boolean;
