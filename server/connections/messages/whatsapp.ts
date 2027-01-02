@@ -26,6 +26,10 @@ const silent = {
   error() {},
 };
 const numberOf = (jid: string | undefined) => jid?.match(/^(\d+)@s\.whatsapp\.net$/)?.[1];
+export function phoneFromChat(chat: string) {
+  const digits = numberOf(chat);
+  return digits ? '+' + digits : undefined;
+}
 const privateChat = (jid: string) => /^\d+@(s\.whatsapp\.net|lid)$/.test(jid);
 
 export async function connect_whatsapp(
@@ -132,7 +136,10 @@ export async function connect_whatsapp(
       content.imageMessage?.caption ??
       content.videoMessage?.caption ??
       '';
+    // The protobuf envelope omits the alternate participant ID.
+    const alternate = numberOf(jidNormalizedUser(key.participantAlt));
     return {
+      ...(alternate && { participantPhone: '+' + alternate }),
       chat: chatOf(jid),
       message: key.id,
       fromMe: !!key.fromMe,
@@ -356,6 +363,13 @@ export async function connect_whatsapp(
   }
   connect();
   return {
+    async lookupPhone(lid) {
+      const known = phoneFromChat(chatOf(lid));
+      if (known) return known;
+      // Baileys reads its local reverse table. It makes no network request.
+      const mapped = await socket.signalRepository.lidMapping.getPNForLID(lid);
+      return mapped ? phoneFromChat(jidNormalizedUser(mapped)) : undefined;
+    },
     account: () => (connected && self() ? '+' + self() : null),
     save: () =>
       JSON.stringify({ ...state, aliases: Object.fromEntries(aliases) }, BufferJSON.replacer),
@@ -404,7 +418,7 @@ export async function connect_whatsapp(
       }
       return Buffer.concat(chunks);
     },
-    async send(chat, text, recipient, { quote, file }) {
+    async send(chat, text, recipient, { quote, file, messageId }) {
       const syncSent = (value: WAMessage) => {
         const item = entry(value);
         if (item) events.save({ messages: [item] });
@@ -423,7 +437,7 @@ export async function connect_whatsapp(
               mimetype: 'application/octet-stream',
               caption: text,
             };
-      const id = generateMessageIDV2(state.creds.me?.id);
+      const id = messageId ?? generateMessageIDV2(state.creds.me?.id);
       let local: WAMessage | undefined;
       let accepted = false;
       return await new Promise<'sent' | 'unknown'>((resolve) => {
@@ -456,5 +470,43 @@ export async function connect_whatsapp(
           .catch(() => finish('unknown'));
       });
     },
+  };
+}
+
+// Older encrypted entries still carry the original envelope.
+export async function envelopeReader() {
+  const { proto, normalizeMessageContent, jidNormalizedUser, getContentType } =
+    await import('baileys');
+  return (item: Entry) => {
+    if (!item.raw) return {};
+    try {
+      const row = proto.WebMessageInfo.decode(Buffer.from(item.raw, 'base64'));
+      const content = normalizeMessageContent(row.message);
+      const kind = getContentType(content);
+      if (
+        row.messageStubType ||
+        !kind ||
+        kind === 'protocolMessage' ||
+        kind === 'reactionMessage' ||
+        kind === 'encReactionMessage' ||
+        kind === 'statusNotificationMessage'
+      )
+        return null;
+      const media =
+        content?.documentMessage ??
+        content?.imageMessage ??
+        content?.audioMessage ??
+        content?.videoMessage;
+      const participant = jidNormalizedUser(row.key?.participant || row.participant || undefined);
+      return {
+        participant,
+        sender: row.pushName ?? undefined,
+        answers: (media ?? content?.extendedTextMessage)?.contextInfo?.stanzaId ?? undefined,
+        type: media?.mimetype ?? undefined,
+        size: media?.fileLength == null ? undefined : Number(media.fileLength),
+      };
+    } catch {
+      return {};
+    }
   };
 }

@@ -40,7 +40,11 @@ export async function check_connector_borders(
 ): Promise<void> {
   const client = new ConnectorClient(connector);
   for (const { service, tool } of reads) {
-    const listed = (await client.tools(service, false)).find((known) => known.tool === tool);
+    const tools =
+      service === 'whatsapp_personal'
+        ? (await import('../messages/tools.ts')).message_tools
+        : await client.tools(service, false);
+    const listed = tools.find((known) => known.tool === tool);
     expect([service, tool, listed?.effect]).toEqual([service, tool, 'read']);
   }
   for (const [service, names] of Object.entries(matched)) {
