@@ -1,3 +1,4 @@
+import { same_form } from '../../shared/contact_addresses.ts';
 import type { RequestContext } from '../../core/contracts.ts';
 import { NO_ANSWER } from '../../connections/contracts.ts';
 import type { ConnectionOperations } from '../../connections/service.ts';
@@ -8,6 +9,12 @@ export const people = { built_in: 'people', name: 'People' };
 type Entry = Omit<Message, 'service' | 'account'> & { sent: boolean };
 type Page = { messages: Entry[]; mark: string; next: string | null };
 const unknown: WriteResult = { state: 'cannot tell' };
+
+function address(value?: string | null) {
+  const form = same_form(value ?? '');
+  if (!('key' in form) || form.key.endsWith('@s.whatsapp.net')) return '';
+  return form.key;
+}
 
 export function imessage(
   connections: ConnectionOperations,
@@ -30,7 +37,13 @@ export function imessage(
     return (await read('/people/messages', query)) as Page;
   }
   function message({ sent: _sent, ...item }: Entry): Message {
-    return { ...item, account, service: IMESSAGE };
+    const from = { ...item.from, address: address(item.from.address) };
+    const to = item.to
+      .map((person) => ({ ...person, address: address(person.address) }))
+      .filter(
+        (person) => person.address && (item.direction === 'out' || person.address !== from.address),
+      );
+    return { ...item, from, to, account, service: IMESSAGE };
   }
 
   // Messages does not carry our attempt ID. Keep only the position before each attempt.
@@ -49,7 +62,8 @@ export function imessage(
             ? row.conversation !== out.conversation
             : row.group !== undefined ||
               row.to.length !== 1 ||
-              row.to[0]?.address !== out.to[0]?.address
+              !address(row.to[0]?.address) ||
+              address(row.to[0]?.address) !== address(out.to[0]?.address)
         )
           continue;
         if (match) return;
@@ -60,7 +74,7 @@ export function imessage(
     }
   }
   async function send(out: OutgoingMessage): Promise<WriteResult> {
-    const chat = out.conversation || (out.to.length === 1 && out.to[0]?.address);
+    const chat = out.conversation || (out.to.length === 1 && address(out.to[0]?.address));
     if (!chat) return { state: 'refused', reason: 'Choose one address or an existing chat.' };
     try {
       const { mark } = await page({ after: null });
@@ -89,7 +103,20 @@ export function imessage(
       return { messages: result.messages.map(message), mark: result.mark };
     },
     async older(addresses: readonly string[], before: string | null) {
-      const result = await page({ addresses, before });
+      // The Mac runs JavaScriptCore without the shared phone library.
+      const wanted = new Set(addresses.map(address).filter(Boolean));
+      const { rows } = (await read('/people/messages', { participants: true })) as {
+        rows: { room: string; address?: string; peer?: string }[];
+      };
+      const rooms = new Set<string>();
+      for (const row of rows) {
+        if (
+          wanted.has(address(row.address)) ||
+          (!row.room.includes(';+;') && wanted.has(address(row.peer)))
+        )
+          rooms.add(row.room);
+      }
+      const result = await page({ rooms: [...rooms], before });
       return { messages: result.messages.map(message), next: result.next };
     },
     async openFile(message: string, file: string) {

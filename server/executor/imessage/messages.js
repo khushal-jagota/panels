@@ -33,7 +33,14 @@
       : { error: 'This file is unavailable. Download it in Messages on the Mac.' };
   }
   if (action === 'people_messages') {
-    const { after, before, addresses } = JSON.parse(query);
+    const { after, before, rooms, participants } = JSON.parse(query);
+    if (participants) {
+      const rows = sql(
+        `SELECT c.guid AS room, h.id AS address, c.chat_identifier AS peer FROM chat c
+         LEFT JOIN chat_handle_join j ON j.chat_id=c.ROWID
+         LEFT JOIN handle h ON h.ROWID=j.handle_id`, []);
+      return { result: { rows } };
+    }
     if (after === null) {
       const [{ mark }] = sql('SELECT COALESCE(MAX(ROWID),0) AS mark FROM message', []);
       return { result: { messages: [], mark: String(mark) } };
@@ -42,22 +49,10 @@
       const name = names.get(normalize(address));
       return name ? { address, name } : { address };
     };
-    const older = Array.isArray(addresses);
-    const wanted = new Set((addresses || []).map(normalize));
-    const matches = address => address && wanted.has(normalize(address));
+    const older = Array.isArray(rooms);
     const messages = [];
     let cursor = Number(older ? before ?? Number.MAX_SAFE_INTEGER : after);
     if (!Number.isSafeInteger(cursor) || cursor < 0) return { error: 'Invalid Messages position.' };
-    // Match addresses once, before reading any message bodies.
-    const rooms = new Set();
-    if (older) {
-      for (const row of sql(
-        `SELECT c.ROWID AS room,c.chat_identifier AS peer,h.id AS address
-         FROM chat c LEFT JOIN chat_handle_join j ON j.chat_id=c.ROWID
-         LEFT JOIN handle h ON h.ROWID=j.handle_id`, [])) {
-        if (matches(row.address) || matches(row.peer)) rooms.add(row.room);
-      }
-    }
     // A row added by sync can have an old date. Page by insertion order.
     const items = sql(
       `SELECT m.ROWID AS position, m.guid AS id, m.text AS original,
@@ -67,8 +62,8 @@
         c.ROWID AS room, c.guid AS conversation, c.display_name AS title, c.chat_identifier AS peer
        FROM message m JOIN chat_message_join j ON j.message_id=m.ROWID
        JOIN chat c ON c.ROWID=j.chat_id LEFT JOIN handle h ON h.ROWID=m.handle_id
-       WHERE ${older ? 'j.chat_id IN (SELECT value FROM json_each(?)) AND' : ''} m.ROWID ${older ? '<' : '>'} ? ORDER BY m.ROWID ${older ? 'DESC' : 'ASC'} LIMIT ?`,
-      [...(older ? [JSON.stringify([...rooms])] : []), cursor, page+1]);
+       WHERE ${older ? 'c.guid IN (SELECT value FROM json_each(?)) AND' : ''} m.ROWID ${older ? '<' : '>'} ? ORDER BY m.ROWID ${older ? 'DESC' : 'ASC'} LIMIT ?`,
+      [...(older ? [JSON.stringify(rooms)] : []), cursor, page+1]);
     for (const item of items) {
       const group = item.conversation.includes(';+;');
       const peers = sql(
@@ -79,8 +74,8 @@
         return { result: { messages, mark: String(cursor), next: String(cursor) } };
       cursor = item.position;
       const own = item.own || request.account || '';
-      const sender = item.mine ? own : item.sender || peers[0] || '';
-      const to = item.mine ? peers : [own, ...peers.filter(p => normalize(p) !== normalize(sender))];
+      const sender = item.mine ? own : item.sender || (!group && peers[0]) || '';
+      const to = item.mine ? peers : [own, ...(group ? peers : [])];
       const files = sql(
         `SELECT a.guid AS id,a.transfer_name AS name,a.filename AS path,a.mime_type AS type,a.total_bytes AS size
          FROM attachment a JOIN message_attachment_join j ON j.attachment_id=a.ROWID

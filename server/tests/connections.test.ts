@@ -2349,8 +2349,113 @@ function invented_phone() {
 }
 
 // An existing Messages chat can change service after Review. The card must never authorize the new route.
+test('People reads iMessage with its approval and sends with the caller permissions', async () => {
+  const mac = await invented_mac();
+  cleanups.push(async () => mac.close());
+  const { call, operations, f, ticket_id, runtime } = await home({}, undefined, mac.macs);
+  for (const action of ['disk', 'contacts', 'automation'])
+    await call('POST', '/imessage/setup', { machine_id: 'mac', action });
+  const account = (
+    await call('POST', '/keys', {
+      service: 'imessage',
+      auth_type: 'custom_credential',
+      fields: { machine_id: 'mac', sending: 'true' },
+    })
+  ).json().account_id;
+  const permissions = '/accounts/' + account + '/permissions';
+  await call('PATCH', permissions, { permission: 'custom', choices: { write_answer: 'allow' } });
+  const service = imessage(operations, account, {
+    principal: { kind: 'ticket', id: ticket_id },
+    conversationId: null,
+  });
+  await expect(service.readSince(null)).rejects.toThrow('not approved');
+  f.database.write((tx) => operations.permissions.approve_built_in(tx, account, people, 'reading'));
+  mac.db.exec(`ALTER TABLE message ADD COLUMN is_delivered;
+    ALTER TABLE message ADD COLUMN thread_originator_guid;
+    ALTER TABLE message ADD COLUMN destination_caller_id;
+    ALTER TABLE attachment ADD COLUMN guid;
+    ALTER TABLE attachment ADD COLUMN mime_type;
+    ALTER TABLE attachment ADD COLUMN total_bytes;
+    UPDATE attachment SET guid='file-'||ROWID, mime_type='application/pdf',total_bytes=6;
+    UPDATE message SET thread_originator_guid='original' WHERE ROWID=1;`);
+  const start = await service.readSince(null);
+  expect(start.messages).toEqual([]);
+  const addresses = ['+1 (202) 555-0102'];
+  const older = await service.older(addresses, null);
+  expect(older.messages).toHaveLength(50);
+  const out = { attempt: 'one', text: 'Good morning', to: [{ address: '+12025550101' }] };
+  expect(await service.write(out)).toEqual({ state: 'cannot tell' });
+  expect(await service.write(out)).toEqual({ state: 'cannot tell' });
+  expect(await service.isItThere(out)).toBe('cannot tell');
+  mac.db
+    .exec(`INSERT INTO message(guid,text,is_from_me,date,is_delivered) VALUES ('late','Good morning',1,1000000000,1);
+    INSERT INTO chat_message_join VALUES (1,54,1000000000);`);
+  expect(await service.isItThere(out)).toBe('yes');
+  const updates = await service.readSince(start.mark);
+  expect(updates.messages).toMatchObject([
+    { id: 'late', direction: 'out', at: 978307201000, conversation: 'any;-;1', to: out.to },
+  ]);
+  expect((await service.readSince(updates.mark)).messages).toEqual([]);
+  const end = await service.older(addresses, older.next);
+  expect(end.next).toBeNull();
+  expect(end.messages).toHaveLength(3);
+  expect(end.messages.at(-1)).toMatchObject({
+    account,
+    service: 'imessage',
+    id: '1',
+    group: 'School',
+    answers: 'original',
+    from: { address: '+12025550101', name: 'Alex' },
+    text: mac.token,
+    files: [{ id: 'file-1' }, { id: 'file-2', name: '2.pdf', type: 'application/pdf', size: 6 }],
+  });
+  expect(await service.openFile('1', 'file-2')).toEqual(Buffer.from('second'));
+  await expect(service.openFile('2', 'file-2')).rejects.toThrow('unavailable');
+  const ask = mac.macs.ask.bind(mac.macs);
+  const delivery = vi.spyOn(runtime.macs!, 'ask').mockImplementation(async (id, request, bytes) => {
+    const response = await ask(id, request, bytes);
+    if (request.action === 'send')
+      mac.db
+        .exec(`INSERT INTO message(guid,text,is_from_me,date,is_delivered) VALUES ('receipt','Good morning',1,2000000000,1);
+      INSERT INTO chat_message_join VALUES (1,55,2000000000);`);
+    return response;
+  });
+  expect(await service.write({ ...out, attempt: 'delivered' })).toEqual({
+    state: 'sent',
+    id: 'receipt',
+  });
+  delivery.mockRestore();
+  expect(mac.sent).toEqual(['iMessage', 'iMessage']);
+  mac.sleep();
+  await expect(service.readSince(updates.mark)).rejects.toThrow('away');
+  mac.wake();
+  await call('PATCH', permissions, { choices: { write_answer: 'off' } });
+  const blocked = { ...out, attempt: 'blocked' };
+  expect(await service.write(blocked)).toMatchObject({ state: 'refused' });
+  expect(await service.isItThere(blocked)).toBe('no');
+  await call('PATCH', permissions, { permission: 'changes' });
+  expect(await service.write({ ...out, attempt: 'ask' })).toMatchObject({
+    state: 'refused',
+    reason: expect.stringContaining('needs an approval'),
+  });
+  mac.db.exec(`UPDATE handle SET id='0044 (0)20 7946-0018' WHERE ROWID=2;
+    UPDATE handle SET id='2025550101' WHERE ROWID=1;
+    INSERT INTO handle VALUES ('+12025550103 ext. 4'),('urn:example:2'),('123@s.whatsapp.net'),('123@lid'),('Test@Example.org');
+    INSERT INTO chat_handle_join VALUES (2,3),(2,4),(2,5),(2,6),(2,7);`);
+  const mixed = await service.older(['+442079460018'], null);
+  expect(mixed.messages[0]).toMatchObject({
+    from: { address: '' },
+    to: [
+      { address: 'mac@example.test' },
+      { address: '+442079460018' },
+      { address: 'test@example.org' },
+    ],
+  });
+  expect((await service.older(['2025550101', '123@s.whatsapp.net'], null)).messages).toEqual([]);
+});
+
 async function check_imessage(
-  { call, agent, card, operations, f, ticket_id, runtime }: Awaited<ReturnType<typeof home>>,
+  { call, agent, card, operations }: Awaited<ReturnType<typeof home>>,
   mac: Awaited<ReturnType<typeof invented_mac>>,
 ) {
   const fields = {
@@ -2470,86 +2575,14 @@ async function check_imessage(
   await call('PUT', '/dangerous-mode', { enabled: true });
   await run('write_answer', { chat: direct.chat, text: mac.token });
   expect(mac.sent).toEqual(['RCS', 'iMessage', 'iMessage']);
-  const service = imessage(operations, account, {
-    principal: { kind: 'ticket', id: ticket_id },
-    conversationId: null,
-  });
-  await expect(service.readSince(null)).rejects.toThrow('not approved');
-  f.database.write((tx) => operations.permissions.approve_built_in(tx, account, people, 'reading'));
-  mac.db.exec(`ALTER TABLE message ADD COLUMN is_delivered;
-    ALTER TABLE message ADD COLUMN thread_originator_guid;
-    ALTER TABLE message ADD COLUMN destination_caller_id;
-    ALTER TABLE attachment ADD COLUMN guid;
-    ALTER TABLE attachment ADD COLUMN mime_type;
-    ALTER TABLE attachment ADD COLUMN total_bytes;
-    UPDATE attachment SET guid='file-'||ROWID, mime_type='application/pdf',total_bytes=6;
-    UPDATE message SET thread_originator_guid='original' WHERE ROWID=1;`);
-  const start = await service.readSince(null);
-  expect(start.messages).toEqual([]);
-  const addresses = ['+1 (202) 555-0102'];
-  const older = await service.older(addresses, null);
-  expect(older.messages).toHaveLength(50);
-  const out = { attempt: 'one', text: 'Good morning', to: [{ address: '+12025550101' }] };
-  expect(await service.write(out)).toEqual({ state: 'cannot tell' });
-  expect(await service.write(out)).toEqual({ state: 'cannot tell' });
-  expect(await service.isItThere(out)).toBe('cannot tell');
-  mac.db
-    .exec(`INSERT INTO message(guid,text,is_from_me,date,is_delivered) VALUES ('late','Good morning',1,1000000000,1);
-    INSERT INTO chat_message_join VALUES (1,54,1000000000);`);
-  expect(await service.isItThere(out)).toBe('yes');
-  const updates = await service.readSince(start.mark);
-  expect(updates.messages).toMatchObject([
-    { id: 'late', direction: 'out', at: 978307201000, conversation: 'any;-;1', to: out.to },
-  ]);
-  expect((await service.readSince(updates.mark)).messages).toEqual([]);
-  const end = await service.older(addresses, older.next);
-  expect(end.next).toBeNull();
-  expect(end.messages).toHaveLength(3);
-  expect(end.messages.at(-1)).toMatchObject({
-    account,
-    service: 'imessage',
-    id: '1',
-    group: 'School',
-    answers: 'original',
-    from: { address: '+12025550101', name: 'Alex' },
-    text: mac.token,
-    files: [{ id: 'file-1' }, { id: 'file-2', name: '2.pdf', type: 'application/pdf', size: 6 }],
-  });
-  expect(await service.openFile('1', 'file-2')).toEqual(Buffer.from('second'));
-  await expect(service.openFile('2', 'file-2')).rejects.toThrow('unavailable');
-  const ask = mac.macs.ask.bind(mac.macs);
-  const delivery = vi.spyOn(runtime.macs!, 'ask').mockImplementation(async (id, request, bytes) => {
-    const response = await ask(id, request, bytes);
-    if (request.action === 'send')
-      mac.db
-        .exec(`INSERT INTO message(guid,text,is_from_me,date,is_delivered) VALUES ('receipt','Good morning',1,2000000000,1);
-      INSERT INTO chat_message_join VALUES (1,55,2000000000);`);
-    return response;
-  });
-  expect(await service.write({ ...out, attempt: 'delivered' })).toEqual({
-    state: 'sent',
-    id: 'receipt',
-  });
-  delivery.mockRestore();
-  expect(mac.sent.splice(3)).toEqual(['iMessage', 'iMessage']);
-  mac.sleep();
-  await expect(service.readSince(updates.mark)).rejects.toThrow('away');
-  mac.wake();
   await call('PATCH', '/accounts/' + account + '/permissions', { permission: 'custom' });
   await call('PATCH', '/accounts/' + account + '/permissions', {
     choices: { write_answer: 'off' },
   });
-  const blocked = { ...out, attempt: 'blocked' };
-  expect(await service.write(blocked)).toMatchObject({ state: 'refused' });
-  expect(await service.isItThere(blocked)).toBe('no');
   await write();
   expect(mac.sent).toHaveLength(3);
   await call('PUT', '/dangerous-mode', { enabled: false });
   await call('PATCH', '/accounts/' + account + '/permissions', { permission: 'changes' });
-  expect(await service.write({ ...out, attempt: 'ask' })).toMatchObject({
-    state: 'refused',
-    reason: expect.stringContaining('needs an approval'),
-  });
   mac.expireNext();
   const expired = await run('write_answer', { chat: direct.chat, text: mac.token });
   await allow(expired.card_id);
