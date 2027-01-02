@@ -58,6 +58,10 @@ The memory ([Self-improving staff](memory.md)) is a built-in script with a switc
 
 People needs separate approval for each account. Its built-in script can read the Gmail profile, history, messages and attachments. Only the caller can authorize a send.
 
+The Gmail adapter in `server/people/messages/gmail/` reads the current mark from the profile and follows mailbox history for received and sent mail. It searches older mail by sender and recipients. Treat marks, page tokens, message IDs and file IDs as opaque. An expired mark requires a fresh history read. The adapter skips newsletters with list or bulk headers before it requests bodies. It requests attachment bytes only when a file opens.
+
+Give each outgoing message a unique attempt ID and keep it for delivery checks. The adapter uses it to find the mail in Sent after an uncertain result. A pending action in Connections also leaves delivery uncertain. Never repeat a send automatically.
+
 The User and The Boss can change permissions. Only the User can answer a card. The Boss changes them with `staff service permissions`, and the chat shows the change with "Undo".
 
 A chart script calls `service(account, tool, input)` ([Project measures](measures.md)). It gets the same rule as an agent, so a reading tool runs with no ask. If the script needs something that asks, its run fails with the reason, and one card appears in the chat of the agent that asked for the run. After the answer, the agent runs it again. A daily run has no chat, so it fails and says that an agent must run the script first.
