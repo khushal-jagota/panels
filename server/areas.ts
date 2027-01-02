@@ -52,6 +52,7 @@ import { routes as agentAccess } from './agent_access/routes.ts';
 import { routes as chief_changes } from './chief_changes/routes.ts';
 import { routes as dangerous_mode } from './dangerous_mode/routes.ts';
 import { date_settings_routes } from './person_choices/date_settings.ts';
+import { last_view_routes } from './person_choices/last_views.ts';
 import { initialize_notifications } from './notifications/data.ts';
 import { close_orphaned_home_worker_setups } from './tickets/core/worker_setups.ts';
 import { record_ticket_integrity } from './tickets/core/integrity.ts';
@@ -240,6 +241,7 @@ export function createAreasRuntime(
         { prefix: '/api', routes: chief_changes },
         { prefix: '/api', routes: dangerous_mode },
         { prefix: '/api', routes: date_settings_routes([]) },
+        { prefix: '/api', routes: last_view_routes },
         ...boss_chat_settings.map((routes) => ({ prefix: '/api', routes })),
         { prefix: '/api', routes: home_setup },
         { prefix: '/api', routes: tickets },

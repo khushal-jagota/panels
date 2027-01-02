@@ -29,7 +29,7 @@ A screen reads and changes the settings of its own person. The Boss can change t
 ## Code
 
 - `server/shared/dates.ts`: days, words for a date, and the reader. The home and the screens both use it.
-- `server/person_choices/`: the store, and `/api/date-settings`.
+- `server/person_choices/`: the store, `/api/date-settings`, and `/api/last-views` for the last view of [a list](lists-on-the-screen.md) in each place.
 - `web/src/lib/dates/`: the small month, the field and the settings on a screen.
 
 _Last verified: 2027-01-02._

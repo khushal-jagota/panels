@@ -3,7 +3,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // These folders are modules with one door: other code imports only their index.ts.
-const modules = ["lib/pageWords"];
+const modules = ["lib/lists", "lib/pageWords"];
 
 const source = fileURLToPath(new URL("../src/", import.meta.url));
 let refused = 0;

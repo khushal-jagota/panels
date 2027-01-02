@@ -1,14 +1,14 @@
 <script lang="ts">
   import type { ThingAddress } from "../../../../server/shared/thing_address.ts";
   import type { NotebookChange } from "../../../../server/shared/notebook.ts";
-  import type { FoundThing, LinkOnly, ListsHost } from "./contracts";
+  import type { FoundThing, LinkOnly, ValueHost } from "./contracts";
   import Menu, { type MenuRow } from "./Menu.svelte";
   import { newPageInList } from "./valueEdit.svelte";
 
   let { at, label, host, only, links, onadd, ontakeout, onclose }: {
     at: Element;
     label: string;
-    host: ListsHost;
+    host: ValueHost;
     only: LinkOnly;
     links: readonly ThingAddress[];
     /** `before` makes the page that the link goes to. */

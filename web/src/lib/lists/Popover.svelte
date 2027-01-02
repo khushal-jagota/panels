@@ -1,11 +1,12 @@
 <script lang="ts">
-  import type { VirtualElement } from "@floating-ui/dom";
+  import type { Placement, VirtualElement } from "@floating-ui/dom";
   import type { Snippet } from "svelte";
   import { floatingPanel } from "../floatingPanel";
   import { popoverIn, popoverOut } from "../motion/popover";
 
-  let { at, role, label, width, onclose, onopen, onkey, children }: {
+  let { at, placement = "bottom-start", role, label, width, onclose, onopen, onkey, children }: {
     at: Element | VirtualElement;
+    placement?: Placement;
     role: "menu" | "dialog";
     label: string;
     width: number;
@@ -32,7 +33,7 @@
 <svelte:window onpointerdowncapture={outside} />
 
 <div class="popover-panel" {role} aria-label={label} tabindex="-1" popover="manual" in:popoverIn out:popoverOut bind:this={panel} onkeydown={key} style:width={`${width}px`}
-  {@attach floatingPanel(at, "bottom-start", () => { if (panel) onopen?.(panel); })}>
+  {@attach floatingPanel(at, placement, () => { if (panel) onopen?.(panel); })}>
   {@render children()}
 </div>
 

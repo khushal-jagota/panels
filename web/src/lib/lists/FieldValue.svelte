@@ -5,7 +5,8 @@
   import type { Choice, Field, Meaning, ReadValue, Value } from "../../../../server/shared/notebook.ts";
   import type { ThingAddress } from "../../../../server/shared/thing_address.ts";
   import DateField from "../dates/DateField.svelte";
-  import type { ListsHost } from "./contracts";
+  import type { ValueHost } from "./contracts";
+  import { COLOURS } from "./fieldTypes";
   import DateWords from "./DateWords.svelte";
   import Icon from "./Icon.svelte";
   import LinkMenu from "./LinkMenu.svelte";
@@ -19,7 +20,7 @@
     field: Field;
     /** As the home gives it. Nothing is an empty field. */
     value: ReadValue | undefined;
-    host: ListsHost;
+    host: ValueHost;
     /** For a screen reader, such as "Stage of Joey Tan". */
     label?: string;
     /** In a table, an empty place stays empty and numbers stand at the end. In a line, the name of the field stands before its value. */
@@ -27,7 +28,6 @@
     readOnly?: boolean;
   } = $props();
 
-  const COLOURS = ["sky", "ochre", "violet", "green", "magenta", "teal", "orange", "red"];
   const INPUT_MODES: Partial<Record<Field["type"]["is"], "decimal" | "email" | "tel">> = { number: "decimal", money: "decimal", mail: "email", phone: "tel" };
   const id = $props.id();
 
@@ -93,7 +93,7 @@
   const choiceRows = $derived.by((): MenuRow[] => {
     const typed = words.trim();
     const fitting = choices.filter(({ name }) => name.toLowerCase().includes(typed.toLowerCase()));
-    const rows: MenuRow[] = fitting.map((one) => ({ name: one.name, checked: one.id === choice?.id, run: () => edit.set({ is: "choice", choice_id: one.id }) }));
+    const rows: MenuRow[] = fitting.map((one) => ({ name: one.name, colour: one.colour, checked: one.id === choice?.id, run: () => edit.set({ is: "choice", choice_id: one.id }) }));
     if (typed && field.writer === "notebook" && !choices.some(({ name }) => name.toLowerCase() === typed.toLowerCase())) rows.push({ name: `Add “${typed}”`, icon: "plus", run: () => addChoice(typed) });
     if (means && !typed) rows.push({ name: "Clear", icon: "close", newGroup: true, run: () => edit.set(null) });
     return rows;

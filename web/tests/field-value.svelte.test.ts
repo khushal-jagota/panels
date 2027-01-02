@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import type { Field, FieldType, ReadValue, Value } from "../../server/shared/notebook.ts";
 import type { ChangeAnswer } from "../../server/things/contracts.ts";
 import FieldValue from "../src/lib/lists/FieldValue.svelte";
-import type { ListsHost, WindowChange } from "../src/lib/lists/contracts";
+import type { ValueHost, WindowChange } from "../src/lib/lists/contracts";
 
 const field = (type: FieldType, more: Partial<Field> = {}): Field => ({ id: "fee", name: "Fee", type, list_id: "list", choices: [], writer: "notebook", deleted: false, ...more });
 const euros = (words: string, number: number): ReadValue => ({ means: { is: "number", number }, value: { is: "written", words } });
@@ -14,7 +14,7 @@ const MONEY: FieldType = { is: "money", currency: "EUR" };
 let calls: { act: string; changes: readonly WindowChange[] }[];
 /** Each call waits for one of these. */
 let answers: ((answer: ChangeAnswer) => void)[];
-const props = $state<{ pageId: string; field: Field; value: ReadValue | undefined; host: ListsHost; place: "table" }>({
+const props = $state<{ pageId: string; field: Field; value: ReadValue | undefined; host: ValueHost; place: "table" }>({
   pageId: "page", field: field(MONEY), value: undefined, place: "table",
   host: {
     send: ({ id }, changes) => new Promise((done) => {
@@ -22,7 +22,7 @@ const props = $state<{ pageId: string; field: Field; value: ReadValue | undefine
       answers.push((answer) => done(new Map(changes.map(({ number }) => [number, number === changes.at(-1)!.number ? answer : { is: "saved", things: [] }]))));
     }),
     nameOf: ({ id }) => ({ harbor: "Harbor Films", north: "Northwind", list: "Companies" })[id] ?? id,
-    ThingLink: createRawSnippet(() => ({ render: () => "<a>link</a>" })) as unknown as ListsHost["ThingLink"],
+    ThingLink: createRawSnippet(() => ({ render: () => "<a>link</a>" })) as unknown as ValueHost["ThingLink"],
     open() {},
     find: async () => []
   }
