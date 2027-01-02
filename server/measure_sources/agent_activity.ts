@@ -66,10 +66,20 @@ function periods_for(raw: unknown, now: number): Period[] {
 }
 
 const ROLES = `WITH ${activity_roles('all')}`;
+const TURN_LOOKBACK_SECONDS = 7 * 86400;
+const WINDOW_ROLES = `WITH starts AS MATERIALIZED (
+  SELECT DISTINCT conversation_id
+  FROM conversation_events INDEXED BY work_turn_dates
+  WHERE kind IN ('prompt','agent_turn_started') AND created_at>=? AND created_at<=?
+  UNION
+  SELECT conversation_id FROM conversations
+  WHERE created_at<=? AND latest_sequence>0 AND latest_agent_activity_at>=?
+), ${activity_roles('starts')}`;
 
 function read_turns(sql: ReadSql, now: number, first: number, end: number): Turn[] {
+  const upper = Math.min(end, now);
   return sql.all<Turn>(
-    ROLES +
+    WINDOW_ROLES +
       `,
     boundaries AS (
       SELECT e.conversation_id, e.kind, e.created_at AS start,
@@ -87,7 +97,18 @@ function read_turns(sql: ReadSql, now: number, first: number, end: number): Turn
     WHERE b.kind<>'turn_ended' AND NOT b.maintenance AND b.start<?
       AND (b.start>=? OR (b.next_kind='turn_ended' AND b.next_at>?))
   `,
-    [now, AUTOMATIC_COMPACTION_PROMPT, now, end, first, first],
+    [
+      first - TURN_LOOKBACK_SECONDS,
+      upper,
+      upper,
+      first,
+      now,
+      AUTOMATIC_COMPACTION_PROMPT,
+      now,
+      end,
+      first,
+      first,
+    ],
   );
 }
 
@@ -106,8 +127,9 @@ const launch_signals = JSON.stringify(
 );
 
 function read_launches(sql: ReadSql, now: number, first: number, end: number): Launch[] {
+  const upper = Math.min(end, now);
   return sql.all<Launch>(
-    ROLES +
+    WINDOW_ROLES +
       `,
     signals AS MATERIALIZED (
       SELECT json_extract(value,'$.backend_key') AS backend_key,
@@ -144,7 +166,21 @@ function read_launches(sql: ReadSql, now: number, first: number, end: number): L
     )
     SELECT c.agent,c.project_id,l.start FROM launches l JOIN tracked c USING(conversation_id)
   `,
-    [now, launch_signals, first, end, now, now, first, end, now],
+    [
+      first - TURN_LOOKBACK_SECONDS,
+      upper,
+      upper,
+      first,
+      now,
+      launch_signals,
+      first,
+      end,
+      now,
+      now,
+      first,
+      end,
+      now,
+    ],
   );
 }
 
@@ -175,8 +211,10 @@ export function read_agent_activity(sql: ReadSql, raw: unknown, now: number) {
   const history = sql.get<{ earliest: number | null; expired: number | null }>(
     ROLES +
       `
-    SELECT (SELECT min(e.created_at) FROM tracked c JOIN conversation_events e USING(conversation_id)
-              WHERE e.kind IN ('prompt','agent_turn_started') AND e.created_at<=?) AS earliest,
+    SELECT (SELECT e.created_at FROM conversation_events e INDEXED BY work_turn_dates
+              WHERE e.kind IN ('prompt','agent_turn_started') AND e.created_at<=?
+                AND e.conversation_id IN (SELECT conversation_id FROM tracked)
+              ORDER BY e.created_at ASC LIMIT 1) AS earliest,
            (SELECT max(x.cutoff_unix) FROM tracked c JOIN conversation_expired_ranges x USING(conversation_id)) AS expired
   `,
     [now, now],

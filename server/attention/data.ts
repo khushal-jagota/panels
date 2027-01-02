@@ -127,24 +127,37 @@ export function load_evidence(sql: ReadSql, first_at: number, last_at: number): 
     conversation_id: string;
     sequence: number;
     kind: string;
-    payload: string;
     created_at: number;
+    recipient_kind: string | null;
+    recipient_id: string | null;
+    sender_json: string | null;
+    answered_by_kind: string | null;
+    answered_by_dangerous_mode: number | null;
+    answered_by_time_limit: number | null;
+    system_generated: number | null;
+    sender_message_id: string | null;
   }>(
-    `SELECT conversation_id,sequence,kind,payload,created_at FROM conversation_events
+    `SELECT conversation_id,sequence,kind,created_at,
+      json_extract(payload,'$.recipient.kind') AS recipient_kind,
+      json_extract(payload,'$.recipient.id') AS recipient_id,
+      json_extract(payload,'$.sender') AS sender_json,
+      json_extract(payload,'$.answered_by.kind') AS answered_by_kind,
+      json_extract(payload,'$.answered_by_dangerous_mode') AS answered_by_dangerous_mode,
+      json_extract(payload,'$.answered_by_time_limit') AS answered_by_time_limit,
+      json_extract(payload,'$.system_generated') AS system_generated,
+      json_extract(payload,'$.sender_message_id') AS sender_message_id
+    FROM conversation_events
     WHERE kind IN ('prompt','agent_message','turn_ended','user_input_answered','permission_answered')
       AND created_at < ?
     ORDER BY created_at,rowid`,
     [last_at],
   )) {
-    const payload = JSON.parse(row.payload) as Record<string, unknown>;
-    const recipient = payload.recipient;
     let identity = by_conversation.get(row.conversation_id);
     if (
-      object(recipient) &&
-      typeof recipient.kind === 'string' &&
-      ['ticket', 'manager', 'chief'].includes(recipient.kind)
+      typeof row.recipient_kind === 'string' &&
+      ['ticket', 'manager', 'chief'].includes(row.recipient_kind)
     )
-      identity = [String(recipient.kind), String(recipient.id ?? '')];
+      identity = [row.recipient_kind, String(row.recipient_id ?? '')];
     identity ??= ['unattributed', 'unattributed'];
     const id = key(...identity);
     let item = message_destinations.get(id);
@@ -162,15 +175,17 @@ export function load_evidence(sql: ReadSql, first_at: number, last_at: number): 
           });
     }
     let kind = 'activity';
-    const sender = payload.sender;
+    const sender =
+      typeof row.sender_json === 'string' ? (JSON.parse(row.sender_json) as unknown) : null;
     if (row.kind === 'user_input_answered' || row.kind === 'permission_answered') {
       if (item.kind !== 'ticket') continue;
       // No person gave these.
-      if (payload.answered_by_dangerous_mode === true || payload.answered_by_time_limit === true)
-        continue;
+      if (row.answered_by_dangerous_mode === 1 || row.answered_by_time_limit === 1) continue;
       // A row from before the sender was saved has none, and only the User answered then.
-      const by = payload.answered_by;
-      kind = object(by) && by.kind !== 'owner' ? 'activity' : 'owner_answer';
+      kind =
+        row.answered_by_kind !== null && row.answered_by_kind !== 'owner'
+          ? 'activity'
+          : 'owner_answer';
     } else if (row.kind === 'prompt') {
       if (
         object(sender) &&
@@ -181,11 +196,11 @@ export function load_evidence(sql: ReadSql, first_at: number, last_at: number): 
         kind = 'owner_message';
       else if (
         (!object(sender) || !('kind' in sender) || !('id' in sender)) &&
-        payload.system_generated !== true
+        row.system_generated !== 1
       )
         missing_senders.push(row.created_at);
     }
-    const message_id = payload.sender_message_id;
+    const message_id = row.sender_message_id;
     const event_id =
       row.kind === 'prompt' && object(sender) && typeof message_id === 'string' && message_id
         ? 'message:' + JSON.stringify([sender.kind ?? null, sender.id ?? null, message_id])
