@@ -399,7 +399,7 @@ export function restart_tests(tx: TransactionSql): void {
 }
 export function waiting_tests(sql: ReadSql): WatchRow[] {
   return sql.all<WatchRow>(
-    "SELECT * FROM watch_scripts WHERE json_extract(test,'$.state')='waiting' ORDER BY json_extract(test,'$.asked_at'),id",
+    "SELECT * FROM watch_scripts WHERE test IS NOT NULL AND json_extract(test,'$.state')='waiting' ORDER BY json_extract(test,'$.asked_at'),id",
   );
 }
 export function due_scripts(sql: ReadSql, now: number): WatchRow[] {

@@ -423,7 +423,7 @@ export function resume_recipient_deliveries(host: SqliteProcessConversationSyste
   database.write(drop_settled_words);
   const rows = database.read((sql) =>
     sql.all<OpenMessage>(
-      "SELECT * FROM messages WHERE conversation_id IS NOT NULL AND state IN ('waiting','sending','uncertain') ORDER BY message_order",
+      "SELECT * FROM messages WHERE conversation_id IS NOT NULL AND state IN ('waiting','sending','uncertain') ORDER BY +message_order",
     ),
   );
   // An uncertain message is settled, and a home keeps many of them.

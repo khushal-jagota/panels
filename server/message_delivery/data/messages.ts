@@ -167,7 +167,7 @@ export function conversation_awaits_steer_answer(sql: ReadSql, conversation_id: 
 export function conversations_with_queues(sql: ReadSql): string[] {
   return sql
     .all<{ conversation_id: string }>(
-      "SELECT DISTINCT conversation_id FROM messages WHERE state='waiting' AND queue_order IS NOT NULL",
+      "SELECT DISTINCT conversation_id FROM messages WHERE state IN ('waiting','sending','uncertain') AND state='waiting' AND queue_order IS NOT NULL",
     )
     .map((row) => row.conversation_id);
 }
@@ -183,7 +183,7 @@ export function conversations_with_unsettled_messages(sql: ReadSql): string[] {
 export function conversations_with_messages_to_deliver(sql: ReadSql): string[] {
   return sql
     .all<{ conversation_id: string }>(
-      "SELECT DISTINCT conversation_id FROM messages WHERE conversation_id IS NOT NULL AND state='waiting' AND queue_order IS NOT NULL AND json_extract(payload,'$.stop_unconfirmed') IS NULL",
+      "SELECT DISTINCT conversation_id FROM messages WHERE conversation_id IS NOT NULL AND state IN ('waiting','sending','uncertain') AND state='waiting' AND queue_order IS NOT NULL AND json_extract(payload,'$.stop_unconfirmed') IS NULL",
     )
     .map((row) => row.conversation_id)
     .filter((id) => !waits_for_restore(sql, conversation_recipient(sql, id)));

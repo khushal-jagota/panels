@@ -2503,6 +2503,68 @@ const assertions: Record<string, UpgradeAssertion> = {
       ],
     };
   },
+  ts_20270318_hot_partial_indexes() {
+    // Hot partial and secondary indexes keep queries off full-table scans without changing data.
+    const plan = (sql: ReadSql, query: string, params: readonly (string | number)[] = []) =>
+      sql.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`, [...params]).map((r) => r.detail);
+    return {
+      read: (sql) => ({
+        executor_start: plan(
+          sql,
+          "SELECT command_json FROM executor_commands WHERE child_id=? AND operation='start' ORDER BY command_sequence DESC LIMIT 1",
+          ['child'],
+        ),
+        messages_open: plan(
+          sql,
+          "SELECT DISTINCT conversation_id FROM messages WHERE state IN ('waiting','sending','uncertain') AND state='waiting' AND queue_order IS NOT NULL",
+        ),
+        messages_waiting_unassigned: plan(
+          sql,
+          "SELECT DISTINCT recipient_kind AS kind,recipient_id AS id FROM messages WHERE state='waiting' AND conversation_id IS NULL AND recipient_kind IN ('ticket','manager')",
+        ),
+        watch_scripts_waiting_test: plan(
+          sql,
+          "SELECT * FROM watch_scripts WHERE test IS NOT NULL AND json_extract(test,'$.state')='waiting' ORDER BY json_extract(test,'$.asked_at'),id",
+        ),
+        notification_attention_edges_undecided: plan(
+          sql,
+          "SELECT subject_kind, subject_id FROM notification_attention_edges d WHERE decided=0 AND subject_kind IN ('ticket','manager')",
+        ),
+        conversation_message_pages_message: plan(
+          sql,
+          'SELECT sequence,place,answers FROM conversation_message_pages WHERE message_id=? ORDER BY sequence,place',
+          ['msg'],
+        ),
+        ticket_step_attempts_ticket: plan(
+          sql,
+          "SELECT MAX(c.attempt_id) FROM ticket_step_attempts c WHERE c.ticket_id=? AND c.state='closed'",
+          ['ticket'],
+        ),
+      }),
+      expected: {
+        executor_start: [
+          'SEARCH executor_commands USING INDEX executor_commands_child_start (child_id=?)',
+        ],
+        messages_open: ['SCAN messages USING COVERING INDEX messages_open'],
+        messages_waiting_unassigned: [
+          'SEARCH messages USING INDEX messages_waiting_unassigned (recipient_kind=?)',
+        ],
+        watch_scripts_waiting_test: [
+          'SCAN watch_scripts USING INDEX watch_scripts_waiting_test',
+          'USE TEMP B-TREE FOR ORDER BY',
+        ],
+        notification_attention_edges_undecided: [
+          'SEARCH d USING INDEX notification_attention_edges_undecided (subject_kind=?)',
+        ],
+        conversation_message_pages_message: [
+          'SEARCH conversation_message_pages USING INDEX conversation_message_pages_message (message_id=?)',
+        ],
+        ticket_step_attempts_ticket: [
+          'SEARCH c USING INDEX ticket_step_attempts_ticket (ticket_id=?)',
+        ],
+      },
+    };
+  },
   ts_20270306_chief_changes(tx) {
     // A script that the User turned off stays off by the User.
     if (tx.get("SELECT 1 FROM sqlite_schema WHERE name='watch_scripts'"))
