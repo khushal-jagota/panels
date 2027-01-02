@@ -1023,7 +1023,7 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { tickets: 0 },
     };
   },
-  ts_20270314_message_history(tx) {
+  ts_20270315_message_history(tx) {
     const present = tx.get("SELECT 1 FROM sqlite_schema WHERE name='messages'");
     if (present) {
       tx.run(`INSERT INTO messages(message_id,recipient_kind,recipient_id,target,state,attempt_id,payload)
@@ -1041,6 +1041,65 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: present
         ? [[{ state: 'discarded' }], [{ state: 'waiting', error_reason: null }]]
         : [[], []],
+    };
+  },
+  ts_20270314_reviewer_accounts(tx) {
+    if (!tx.get("SELECT 1 FROM sqlite_schema WHERE name='agent_accounts'"))
+      return {
+        read: (sql) =>
+          sql.all(
+            "SELECT id FROM tickets WHERE json_extract(ceiling_holder,'$.kind')='agent' AND instr(json_extract(ceiling_holder,'$.id'),'@')=0",
+          ),
+        expected: [],
+      };
+    tx.run(`INSERT INTO agent_accounts(account_id,backend_key,name,owner_kind,owner_id,is_default,created_at)
+      VALUES ('rose_work','rose','Work','person','owner',1,1)`);
+    const reviewer = { kind: 'agent', id: 'rose/family/model/high' };
+    const workflow = {
+      stages: [{ reviewer: reviewer.id, after_fail: [{ reviewer: 'rose/repair/' }] }],
+    };
+    tx.run("INSERT INTO worker_types VALUES('rose_type',999,?,1)", [JSON.stringify(workflow)]);
+    tx.run(
+      `INSERT INTO tickets(id,title,employee_backend,employee_account_id,stage,ceiling,field_values,created_at,updated_at,workflow_json,stage_reviewers,ceiling_holder,pending_proposal)
+      VALUES ('t_rose','Rose','rose','rose','first','first','{}',1,1,?,?,?,'{}')`,
+      [
+        JSON.stringify(workflow),
+        JSON.stringify({
+          first: reviewer,
+          next: reviewer,
+          last: { kind: 'agent', id: 'rose@rose/named/' },
+        }),
+        JSON.stringify(reviewer),
+      ],
+    );
+    tx.run(
+      "INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at,account_id) VALUES('c_rose','rose','.','{}',1,'rose')",
+    );
+    tx.run(
+      "INSERT INTO agents(agent_key,conversation_id) VALUES('reviewer_t_rose/first/rose/family/model/high','c_rose')",
+    );
+    tx.run(
+      "INSERT INTO needs(need_key,kind,recipient_kind,recipient_id,state,created_at,updated_at) VALUES('review_notice:t_rose:first:agent:rose/family/model/high','review_notice','reviewer','t_rose/first/rose/family/model/high','done',1,1)",
+    );
+    return {
+      read: (sql) =>
+        sql.get(`SELECT json_extract(stage_reviewers,'$.first.id') AS active_id,json_extract(ceiling_holder,'$.id') AS holder,
+        json_extract(stage_reviewers,'$.next.id') AS future,json_extract(stage_reviewers,'$.last.id') AS named,
+        json_extract(workflow_json,'$.stages[0].after_fail[0].reviewer') AS repair,
+        (SELECT json_extract(definition_json,'$.stages[0].reviewer') FROM worker_types WHERE worker_type='rose_type') AS preset,
+        (SELECT agent_key FROM agents WHERE conversation_id='c_rose') AS agent,
+        (SELECT recipient_id FROM needs WHERE need_key='review_notice:t_rose:first:agent:rose@rose/family/model/high') AS recipient
+        FROM tickets WHERE id='t_rose'`),
+      expected: {
+        active_id: 'rose@rose/family/model/high',
+        holder: 'rose@rose/family/model/high',
+        future: 'rose@rose_work/family/model/high',
+        named: 'rose@rose/named/',
+        repair: 'rose@rose_work/repair/',
+        preset: 'rose@rose_work/family/model/high',
+        agent: 'reviewer_t_rose/first/rose@rose/family/model/high',
+        recipient: 't_rose/first/rose@rose/family/model/high',
+      },
     };
   },
   ts_20270313_worker_type_accounts(tx) {

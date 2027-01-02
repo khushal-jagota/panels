@@ -183,8 +183,7 @@ import Observation
     /// The User sees what goes to the agent before it goes. So a press sends only the answer that its button shows.
     private func sendPress() {
         guard frame.answersKind == .press, answered == nil, !sending, let answersTo,
-              let press = frame.press,
-              let text = KeptAnswers.shared.answers(scope, page: link.address)?.text(after: press, named: link.name) else { return }
+              let text = frame.takePressedAnswer(named: link.name) else { return }
         Task { await send(text, to: answersTo.owner, api: answersTo.api, finished: inReview ? link.sequence : nil) }
     }
 

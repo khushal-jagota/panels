@@ -18,9 +18,10 @@
   import { turnEndingStatus, TURN_STOPPED_STATUS } from '../../../lib/conversation/transcript';
   import type { BackendModel } from '../../../lib/conversation/wire';
   import type { SvelteMap, SvelteSet } from 'svelte/reactivity';
-  let { activityUncertain = false,
+  let { again = false, activityUncertain = false,
     destinationName, item, reader, models, ownSenderLabel, openRows, wholeDetails, onEmptyEnding, taskDetails, nested = false }: {
       taskDetails?: Snippet;
+      again?: boolean;
       activityUncertain?: boolean;
     destinationName?: string;
       item: ConversationViewRow;
@@ -108,7 +109,7 @@
 {#if row?.kind==='tool_call'}
   <div data-conversation-work-entries>{#if error}<p role="status">{error}</p>{/if}<ToolCallRow {activityUncertain} row={{...row,progress}} conversationId={reader.id} {openRows} {wholeDetails} {nested}/></div>
 {:else if row !== null && endingStatus !== null}
-  <TurnEndingItem status={endingStatus} data-conversation-row={row.kind} data-conversation-turn-ending={row.kind === 'turn_ended' ? row.ending : undefined}/>
+  <TurnEndingItem turn={item.turn_key} {again} limitedModel={body?.kind === "turn_ended" ? body.limited_model : undefined} createdAt={item.created_at} status={endingStatus} data-conversation-row={row.kind} data-conversation-turn-ending={row.kind === 'turn_ended' ? row.ending : undefined}/>
 {:else if row?.kind==='credential_request'}
   <KeyRequestCard request={row.request}/>
 {:else if row?.kind==='connection_card'}

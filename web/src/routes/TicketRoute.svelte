@@ -1,5 +1,6 @@
 <script lang="ts">
   import { reviewerLabel } from "../lib/ceilingHolder";
+  import { DISCUSSION_RECAP } from "../../../server/tickets/logic/discussion";
   import { BACKLOGGED } from "../../../server/tickets/logic/status_presentation";
   import { CHIEF_LABEL } from "../../../server/shared/identity.ts";
   import { linkLabels } from "../lib/markdownLinks";
@@ -227,6 +228,13 @@
   /** The current stage's proposal, when one waits. A link inside it opens its artifact with
    *  the note and decisions under it, in place of the conversation. */
   let pageProposal = $derived(section && !oldCopy && section.detail.pending_proposal?.field === section.record.value.gating_field ? section.detail.pending_proposal : null);
+  const waitingOnPage = $derived.by(() => {
+    if (selectedPastConversationId !== null || archivedAt !== null || oldCopy) return null;
+    if (pageProposal) return sectionFacts?.awaiting_approval ? "approval" : null;
+    if (!healthyTicket || healthyTicket.recap_stage_changed) return null;
+    if (sectionFacts?.group !== "agent" && sectionFacts?.group !== "assigned") return null;
+    return healthyTicket.recap?.startsWith(DISCUSSION_RECAP + " ") ? "answer" : null;
+  });
   let pageProposalKey = $derived(pageProposal ? proposalContentIdentity(pageProposal) : null);
   /** A decision that came back when no proposal waits here any more. The page shows it, so it goes when the page does. */
   const returnedHere = $derived(pageProposal ? undefined : $returnedDecisions.find(decision => decision.ticketId === stableId));
@@ -518,7 +526,7 @@
         <div class="conversation-column">
           <LiveConversation savedMachineName={ticket.data?.machine_name} machineId={masthead.machine_id} locale={masthead.locale}
             bind:conversationState
-            waitingOnPage={selectedPastConversationId === null && archivedAt === null && pageProposal && sectionFacts?.awaiting_approval ? "approval" : null}
+            {waitingOnPage}
             conversationId={shownConversationId}
             {historyOwner}
             bind:selectedPastConversationId

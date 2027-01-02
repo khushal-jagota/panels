@@ -90,4 +90,4 @@ Put a real date in `deadline`. Put Tickets that must be Done first in `blocked_b
 
 ## If you are a Worker
 
-You can create a Ticket when your approved step calls for one. Write the Brief yourself, leave out `stage_reviewers`, and leave the review at the Brief. Set `ceiling_holder` to the User or the supervisor of the new Ticket. Assign it to The Boss or to your own Manager.
+You can create a Ticket when your approved step calls for one. Write the Brief yourself. Leave out `stage_reviewers` and `ceiling` so review starts at the Brief. Set `ceiling_holder` to the User, the supervisor of the new Ticket or an agent that did not do the work. For an agent, use `{"kind":"agent","id":"BACKEND/MODEL/REASONING"}`. An agent is never the default. Assign the Ticket to The Boss or to your own Manager.

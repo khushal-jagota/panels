@@ -41,6 +41,12 @@ test('each program has one default account, and only a program that keeps logins
   expect(BUILT_IN_MANIFESTS.some(({ manifest }) => manifest.accounts === 'one')).toBe(true);
   // Risk: "Add account" shows for an agent whose accounts nobody proved to stay apart.
   const { drivers } = drivers_json(BUILT_IN_DRIVERS);
+  expect(
+    drivers
+      .filter((driver) => driver.switches_chat_account)
+      .map((driver) => driver.driver_kind)
+      .sort(),
+  ).toEqual(['claude', 'codex']);
   const offered = drivers.filter((driver) => driver.offers_add_account);
   expect(offered.map((driver) => driver.driver_kind).sort()).toEqual(['claude', 'codex']);
   expect(offered.every((driver) => driver.several_accounts)).toBe(true);

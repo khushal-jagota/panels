@@ -1,22 +1,29 @@
 <script lang="ts">
   import type { ComponentProps, Snippet } from "svelte";
+  import StageTopLine from "../stage/StageTopLine.svelte";
   import TopLine from "../stage/TopLine.svelte";
   import PageLinePlace from "./PageLinePlace.svelte";
 
-  let { controls, width = $bindable(0), foldControls = false, placeOnPage = false, ...place }: ComponentProps<typeof PageLinePlace> & {
+  let { controls, width = $bindable(0), foldControls = false, onCard = false, ...place }: ComponentProps<typeof PageLinePlace> & {
     controls?: Snippet;
     width?: number;
     foldControls?: boolean;
-    placeOnPage?: boolean;
+    onCard?: boolean;
   } = $props();
 </script>
 
-<TopLine>
+{#snippet row()}
   <div class="page-line" data-page-line bind:clientWidth={width}>
-    {#if !placeOnPage}<PageLinePlace {...place} />{/if}
+    <PageLinePlace {...place} />
     {#if controls}<div class="page-line-controls" data-top-line-actions={foldControls || undefined}>{@render controls()}</div>{/if}
   </div>
-</TopLine>
+{/snippet}
+
+{#if onCard}
+  <StageTopLine children={row} />
+{:else}
+  <TopLine children={row} />
+{/if}
 
 <style>
   .page-line { display:flex; align-items:center; gap:var(--space-3); height:var(--page-band-height); }

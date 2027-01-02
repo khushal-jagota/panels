@@ -394,6 +394,10 @@ export async function take_backend_event_with_receipt(
                       ? new TurnEndedEventPayload({
                           ...payload,
                           account_handover,
+                          limited_model:
+                            event instanceof TurnEnded && event.account_limit?.this_model_only
+                              ? failed_model
+                              : null,
                           error_summary: error_summary ?? payload.error_summary,
                         })
                       : payload,

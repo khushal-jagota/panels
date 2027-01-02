@@ -23,14 +23,19 @@ test('named durable facts match the complete read and omit other conversations',
     event('read', 1, 'message_to_owner', '{"urgent":true}');
     event('unread', 2, 'message_to_owner', '{"urgent":true}');
     event('unread', 3, 'message_to_owner');
+    const limit = JSON.stringify({
+      ending: 'failed',
+      error_summary: 'Codex is at its usage limit.',
+    });
+    event('unread', 4, 'turn_ended', limit);
     event('failed', 1, 'turn_ended', '{"ending":"failed"}');
     event('failed', 2, 'tool_call_finished');
-    event('quiet', 1, 'turn_ended', '{"ending":"failed"}');
+    event('quiet', 1, 'turn_ended', limit);
     event('quiet', 2, 'prompt');
     event('quiet', 3, 'tool_call_finished');
     tx.run("INSERT INTO conversation_background_tasks VALUES('failed','task','Task')");
     // Work that the agent starts alone also clears it.
-    event('resumed', 1, 'turn_ended', '{"ending":"failed"}');
+    event('resumed', 1, 'turn_ended', limit);
     event('resumed', 2, 'agent_turn_started');
   });
   const named = database.read((sql) =>
@@ -52,7 +57,10 @@ test('named durable facts match the complete read and omit other conversations',
     { conversation_id: 'failed', durable: facts(false, true, true) },
     { conversation_id: 'read', durable: facts(false, false, false) },
     { conversation_id: 'resumed', durable: facts(false, false, false) },
-    { conversation_id: 'unread', durable: facts(true, false, false, 'unread:2') },
+    {
+      conversation_id: 'unread',
+      durable: { ...facts(true, true, false, 'unread:2'), account_used_up: true },
+    },
   ]);
   expect(database.read(readAllDurableFacts)).toEqual(
     [...named, { conversation_id: 'quiet', durable: facts(false, false, false) }].sort((a, b) =>

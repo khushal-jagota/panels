@@ -128,3 +128,49 @@ test('deleting a Manager deletes its notification rows', () => {
       [],
     );
 });
+
+test('reconcile_attention skips unchanged state rows on steady-state runs and still reconciles drift', () => {
+  const db = fixture();
+  const ticket = create(db);
+  propose(db, ticket, 'Ready for review');
+  db.write((sql) => reconcile_attention(sql));
+  const snapshot = () =>
+    db.read((sql) => ({
+      state: sql.all(
+        'SELECT subject_kind,subject_id,notification_type,active,generation FROM notification_attention_state ORDER BY subject_kind,subject_id,notification_type',
+      ),
+      edges: sql.all(
+        'SELECT subject_kind,subject_id,notification_type,generation,decided FROM notification_attention_edges ORDER BY subject_kind,subject_id,notification_type,generation',
+      ),
+    }));
+  const before = snapshot();
+  let state_point_lookups = 0;
+  db.write((sql) => {
+    const wrapped: typeof sql = {
+      ...sql,
+      get(query, params) {
+        if (query.includes('FROM notification_attention_state')) state_point_lookups++;
+        return sql.get(query, params);
+      },
+    };
+    reconcile_attention(wrapped);
+  });
+  expect(state_point_lookups).toBe(0);
+  expect(snapshot()).toEqual(before);
+
+  // Flip a stored state row out of sync and verify reconcile_attention repairs it.
+  db.write((sql) => {
+    sql.run(
+      "UPDATE notification_attention_state SET active=0 WHERE subject_kind='ticket' AND subject_id=? AND notification_type='awaiting_approval'",
+      [ticket.id],
+    );
+    reconcile_attention(sql);
+  });
+  const after = db.read((sql) =>
+    sql.get<{ active: number; generation: number }>(
+      "SELECT active,generation FROM notification_attention_state WHERE subject_kind='ticket' AND subject_id=? AND notification_type='awaiting_approval'",
+      [ticket.id],
+    ),
+  );
+  expect(after?.active).toBe(1);
+});

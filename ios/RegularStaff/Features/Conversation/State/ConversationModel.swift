@@ -831,7 +831,8 @@ struct ConversationTailWaits {
     var switchingAccount: Bool { conversationID != nil && accountID != runningAccountID }
     func canSwitchAccount(in drivers: DriverCatalog?) -> Bool {
         guard conversationID != nil, runningAccountID != nil, let backendKey else { return false }
-        return drivers?.driver(backendKey)?.offersAddAccount == true
+        let driver = drivers?.driver(backendKey)
+        return (driver?.switchesChatAccount ?? driver?.offersAddAccount) == true
     }
     var selectedModel: String?
     var reasoningEffort: String?

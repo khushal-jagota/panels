@@ -2,7 +2,7 @@ import type { SchemaStepBody } from './contracts.ts';
 
 // Keep the original conversation events. No old instruction can enter the new retry queue.
 export const message_history_step: SchemaStepBody = {
-  revision: 'ts_20270314_message_history',
+  revision: 'ts_20270315_message_history',
   apply(tx) {
     tx.run(`UPDATE messages SET state='discarded',outcome='{"fate":"recorded"}',settled_at=unixepoch()*1000
       WHERE state='uncertain'`);

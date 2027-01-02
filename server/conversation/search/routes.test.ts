@@ -376,8 +376,34 @@ test('a concurrent search is refused and a timed-out reader leaves its slot afte
     expect(first.json().error.message).toContain('narrower date range');
     expect(concurrent.statusCode).toBe(429);
     expect(probe.statusCode).toBe(200);
-    await f.children.settled();
-    expect((await f.search(f.chief)).statusCode).toBe(503);
+    await expect.poll(async () => (await f.search(f.chief)).statusCode).toBe(503);
+  } finally {
+    await f.close();
+  }
+});
+
+test('persistent search worker sees fresh writes and refuses searches after shutdown', async () => {
+  const f = await fixture();
+  try {
+    const before = (await f.search(f.worker, { query: 'freshlyinserted' })).json<SearchResults>();
+    expect(references(before)).toEqual([]);
+
+    f.database.write((tx) =>
+      tx.run('INSERT INTO conversation_events VALUES (?,?,?,?,?)', [
+        'ticket-new',
+        4,
+        'prompt',
+        stored_prompt('freshlyinserted message on warm worker'),
+        DAY + 10,
+      ]),
+    );
+    const after = (await f.search(f.worker, { query: 'freshlyinserted' })).json<SearchResults>();
+    expect(references(after)).toEqual(['ticket-new:4']);
+
+    f.children.seal();
+    const stopped = await f.search(f.worker, { query: 'freshlyinserted' });
+    expect(stopped.statusCode).toBe(503);
+    expect(stopped.json().error.message).toContain('server shutdown');
   } finally {
     await f.close();
   }

@@ -1,4 +1,5 @@
-import { message_history_step } from './ts_20270314_message_history.ts';
+import { reviewer_accounts_step } from './ts_20270314_reviewer_accounts.ts';
+import { message_history_step } from './ts_20270315_message_history.ts';
 import { schedule_accounts_step } from './ts_20270312_schedule_accounts.ts';
 import { worker_type_accounts_step } from './ts_20270313_worker_type_accounts.ts';
 import { saved_accounts_step } from './ts_20270310_saved_accounts.ts';
@@ -326,6 +327,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   learning_tries_step,
   schedule_accounts_step,
   worker_type_accounts_step,
+  reviewer_accounts_step,
   message_history_step,
 ]);
 

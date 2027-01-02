@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import { createDatabase, notice_after_commit } from '../core/database/index.ts';
+import { createDatabase, createReadAccess, notice_after_commit } from '../core/database/index.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/index.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 
@@ -196,4 +196,23 @@ test('savepoints isolate nested failures and reject asynchronous or expired scop
     { value: 2 },
   ]);
   expect(database.read((sql) => sql.all('SELECT value FROM derived'))).toEqual([{ value: 9 }]);
+});
+
+test('read connections keep default cache unless configured, and stay query_only', () => {
+  const path = fixture();
+  const shortReader = createReadAccess(path);
+  const screenReader = createReadAccess(path, { cacheSizeKiB: 65536 });
+  cleanup.push(
+    () => shortReader.close(),
+    () => screenReader.close(),
+  );
+  const readPragmas = (r: ReturnType<typeof createReadAccess>) =>
+    r.read((sql) => ({
+      cache_size: sql.get<{ cache_size: number }>('SELECT cache_size FROM pragma_cache_size')
+        ?.cache_size,
+      query_only: sql.get<{ query_only: number }>('SELECT query_only FROM pragma_query_only')
+        ?.query_only,
+    }));
+  expect(readPragmas(shortReader)).toEqual({ cache_size: -16000, query_only: 1 });
+  expect(readPragmas(screenReader)).toEqual({ cache_size: -65536, query_only: 1 });
 });

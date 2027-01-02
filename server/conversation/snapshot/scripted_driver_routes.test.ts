@@ -194,7 +194,7 @@ test('a scripted driver gets its card, sign-in routes, driver list entry, icon a
     expect(drivers.statusCode).toBe(200);
     expect(drivers.json()).toEqual({
       drivers: [
-        expect.objectContaining({ driver_kind: 'claude' }),
+        expect.objectContaining({ driver_kind: 'claude', switches_chat_account: false }),
         {
           driver_kind: 'scripted',
           label: 'Scripted scripted',
@@ -205,6 +205,7 @@ test('a scripted driver gets its card, sign-in routes, driver list entry, icon a
           },
           accent_color: '#000000',
           checks_for_updates: false,
+          switches_chat_account: false,
         },
       ],
       default_backend_instance_id: 'codex',

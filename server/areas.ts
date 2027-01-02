@@ -1,3 +1,4 @@
+import { routes as sidebar } from './sidebar/routes.ts';
 import { routes as action_buttons } from './action_buttons/routes.ts';
 import { routes as schedules } from './schedules/routes.ts';
 import { routes as watches } from './watches/routes.ts';
@@ -219,6 +220,7 @@ export function createAreasRuntime(
         { prefix: '/api', routes: work_activity_routes },
         { prefix: '/api', routes: conversationHistory },
         { prefix: '', routes: files },
+        { prefix: '', routes: sidebar },
         { prefix: '/api', routes: credentials },
         { prefix: '/api', routes: managers },
         { prefix: '/api', routes: action_buttons },

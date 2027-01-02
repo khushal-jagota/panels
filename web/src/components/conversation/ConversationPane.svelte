@@ -186,7 +186,7 @@
     destinationName?: string;
     accountId?: string | null;
     runsOnFirstAccount?: boolean;
-    onSaveAccount?: (accountId: string) => void;
+    onSaveAccount?: (accountId: string, model: string, effort: string | null) => void;
     /** What the next conversation runs on, or that the account of this one was removed. */
     accountLine?: { text: string; undo?: () => Promise<void> } | null;
     current?: RunValues;
@@ -221,7 +221,7 @@
     ownerReadThroughSequence?: number;
     lens?: ConversationLens;
     conversationState?: ConversationState | null;
-    waitingOnPage?: "approval" | null;
+    waitingOnPage?: "approval" | "answer" | null;
     /** The page shows what the message changes, so a sent message must not cover it. */
     answerShowsOnPage?: boolean;
     emptyState?: Snippet;

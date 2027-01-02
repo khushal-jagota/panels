@@ -79,7 +79,7 @@ export type ConversationStateFacts = {
   /** No turn and no background task runs. The home wakes the agent when its checks end. */
   waitingForChecks?: boolean;
   waitingFor?: AskWaitingFor;
-  waitingOnPage?: 'approval' | null;
+  waitingOnPage?: AskWaitingFor;
   workerSetup: boolean;
   firstCopy?: boolean;
   waitingForSkills?: boolean;
@@ -102,7 +102,7 @@ export function conversationState(facts: ConversationStateFacts): ConversationSt
   if (facts.readOnly) return { state: 'read-only', text: 'Past conversation, read only', mark: null };
   if (facts.activityUncertain) return { state: 'offline', text: 'Machine offline', mark: 'dot' };
   if (facts.activity === 'waiting_for_you') return { state: 'waiting', text: waitingWords(facts.waitingFor ?? null), mark: 'dot' };
-  if (facts.waitingOnPage) return { state: 'waiting', text: USER_REVIEW, mark: 'dot' };
+  if (facts.waitingOnPage === 'approval') return { state: 'waiting', text: USER_REVIEW, mark: 'dot' };
   if (facts.failure === 'turn_failed') return { state: 'failed', text: TURN_FAILED, mark: 'alert' };
   if (facts.failure === 'not_delivered') return { state: 'undelivered', text: 'Message not delivered', mark: 'alert' };
   if (facts.activity === 'background' && facts.waitingForChecks) return { state: 'working', text: WAITING_FOR_CHECKS, mark: 'spinner' };
@@ -110,6 +110,7 @@ export function conversationState(facts: ConversationStateFacts): ConversationSt
   if (facts.runningCommand) return { state: 'running-command', text: 'Running command', mark: 'spinner' };
   if (facts.activity === 'starting' || facts.workerSetup) return { state: 'setting-up', text: facts.waitingForProgram ? WAITING_FOR_PROGRAM : facts.waitingForSkills ? 'Waiting for skills' : facts.firstCopy ? FIRST_COPY : 'Setting up', mark: 'spinner' };
   if (facts.interrupted) return { state: 'interrupted', text: 'Stopped', mark: 'stop' };
+  if (facts.waitingOnPage === 'answer') return { state: 'waiting', text: USER_ANSWER, mark: 'dot' };
   return { state: 'idle', text: '', mark: null };
 }
 
@@ -163,11 +164,12 @@ export function dockStatusFrom(facts: {
   if (facts.cloud && facts.conversation.activity !== 'waiting_for_you') return { kind: 'cloud', ...facts.cloud };
   if (facts.offline) return { kind: 'offline', clock: null };
   // The turn or message shows its failure. It must not hide a live clock or setup.
-  const activity = { ...facts.conversation, waitingOnPage: null };
+  const discussion = facts.conversation.waitingOnPage === 'answer' && !facts.conversation.failure;
+  const activity = { ...facts.conversation, waitingOnPage: discussion ? 'answer' as const : null };
   const { state, text } = conversationState({ ...activity, failure: null });
   const failure = state === 'working' && activity.failure ? { failure: conversationState(activity).text } : {};
   if (text === WAITING_FOR_CHECKS) return { kind: 'waiting-for-checks', clock: null, ...failure };
-  if (state === 'waiting') return { kind: 'waiting', waitingFor: facts.conversation.waitingFor ?? null, clock: null };
+  if (state === 'waiting') return { kind: 'waiting', waitingFor: activity.waitingFor ?? activity.waitingOnPage, clock: null };
   if (text === WAITING_FOR_PROGRAM) return { kind: 'waiting-for-program', clock: null };
   if (text === FIRST_COPY) return { kind: 'first-copy', clock: facts.setupClock ?? null };
   if (state === 'setting-up' || state === 'running-command') return { kind: state, clock: null };

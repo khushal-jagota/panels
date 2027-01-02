@@ -7,14 +7,9 @@ struct AddAccountSheet: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
-    @State private var present: String
+    @State private var present = ""
     @State private var action = SheetAction()
     @FocusState private var focused: Bool
-
-    init(row: BackendRow, added: @escaping (AgentAccounts.Account) -> Void) {
-        self.row = row; self.added = added
-        _present = State(initialValue: row.account?.name ?? "")
-    }
 
     private var newName: String { AgentAccounts.trimmed(name) }
     private var presentName: String { AgentAccounts.trimmed(present) }
@@ -48,10 +43,9 @@ struct AddAccountSheet: View {
     private func add() {
         let client = store.client, program = row.backend, name = newName, presentName = self.presentName, several = row.several
         action.start(recorded: {
-            try await client.agentAccounts().isTaken(name, in: program)
+            try await client.agentAccounts().isTaken(name, in: program, except: several ? nil : program)
         }, {
-            if !several, let first = row.account, first.name != presentName { try await client.renameAccount(first.accountId, name: presentName) }
-            try await client.addAccount(program, name: name)
+            try await client.addAccount(program, name: name, presentName: several ? nil : presentName)
         }, onSuccess: {
             Task {
                 await store.refreshAgentAccounts()

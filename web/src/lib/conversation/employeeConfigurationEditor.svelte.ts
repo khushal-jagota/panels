@@ -109,13 +109,7 @@ export function createEmployeeConfigurationEditor(
     get saveError() { return saveError; },
     loadBackends,
     browseBackend(row: string) {
-      const card = cards.find(candidate => candidate.account_id === row);
       browsed = row === savedRow ? null : row;
-      // Another account of the same program keeps the model and the reasoning, so nothing is left to choose.
-      if (namesAccount && selected.employee_launch_model && browsed !== null && card?.backend_key === selected.employee_backend) {
-        browsed = null;
-        void persist({ ...selected, employee_account_id: row });
-      }
     },
     stopBrowsing() { browsed = null; },
     chooseModel(model: string, reasoningEffort: string | null) {

@@ -23,7 +23,9 @@ If the instructions ask for an explicit yes of the User, get it before you propo
 
 ## Work until you propose
 
-Do not end a turn with the stage unfinished. If a check, a tool or a command fails, work around it, or ask for help and continue with what you can. Stop only if you cannot continue at all, if going on will do damage, or if you need an answer first. Then say why.
+Read any note and later User messages first. If context is missing, check the recap and staff ticket history. After a restart, also read staff ticket history --previous. If the User asks to talk or says to hold the proposal, do not propose, even on a Worker owned stage. Discuss it with staff send-message --owner. Keep each recap within 80 characters. Start the waiting recap (staff recap) with "Waiting for the User to reply about" and name the topic in a few words. End your turn and wait. Do not repeat a question that already waits. Only clear User agreement on the way forward or a request to propose ends the discussion. An answer to one question alone does not count. Neither does a restart or a reminder. Update the recap when work resumes. Outside a discussion, make ordinary edits and file without asking once the stage requirements are met. Ask about intent only if the words can really mean a request to talk.
+
+Otherwise, do not end a turn with the stage unfinished. If a check, a tool or a command fails, work around it, or ask for help and continue with what you can. Stop only if you cannot continue at all, if going on will do damage, or if you need an answer first. Then say why.
 
 - **If the request has two readings, ask which one is right before you build.**
 - **If your Brief and a document that it names disagree, stop.** Send both texts to the person who decides, and wait.

@@ -56,7 +56,7 @@ declare global {
   }
 }
 
-type Controls = { approveLeft: number | null; noteLeft: number | null };
+type Controls = { barInset: number; gap: number; approveLeft: number | null; noteLeft: number | null };
 interface Frame {
   leaving: Controls & { left: number; top: number; width: number; height: number; opacity: number; titleTop: number; titleLeft: number } | null;
   arriving: Controls & { left: number; top: number; opacity: number; lastTitle: boolean } | null;
@@ -144,8 +144,11 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
     const read = (node: Element) => {
       const box = node.getBoundingClientRect();
       const title = node.querySelector('.review-ticket-title')?.getBoundingClientRect();
+      const bar = node.querySelector('[data-review-top-decisions]')!.getBoundingClientRect();
+      const facts = node.querySelector('[data-page-facts]')!.getBoundingClientRect();
       return {
         left: box.left, top: box.top, width: box.width, height: box.height,
+        barInset: box.right - bar.right, gap: bar.left - facts.right,
         // A hidden item can still have full opacity and a bounding box.
         opacity: title?.height && getComputedStyle(node).visibility === 'visible' ? Number(getComputedStyle(node).opacity) : 0,
         titleTop: title?.top ?? 0, titleLeft: title?.left ?? 0,
@@ -205,6 +208,10 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
   }
   // The note and buttons must move with the card, even when both cards are visible.
   for (const card of [leaving, arriving]) {
+    for (const frame of card) {
+      expect(frame.barInset).toBeCloseTo(card.at(-1)!.barInset, 1);
+      expect(frame.gap).toBeGreaterThanOrEqual(0);
+    }
     const controls = card.filter((frame) => frame.approveLeft !== null && frame.noteLeft !== null);
     expect(controls.some((frame) => Math.abs(frame.left - resting.left) > 2)).toBe(true);
     const start = controls[0];
@@ -410,7 +417,7 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
       });
       observer.observe(node, { attributeFilter: ['data-deck-leaving'] });
       skipped = true;
-      document.querySelector<HTMLButtonElement>('[data-stage-top-line] [data-skip]')!.click();
+      node.querySelector<HTMLButtonElement>('[data-skip]')!.click();
     };
     const tick = () => {
       for (const node of document.querySelectorAll('[data-deck-item]:not(:has([data-review-empty]))')) {
@@ -581,6 +588,7 @@ test('a pasted proposal note keeps the artifact decisions at the bottom', async 
     await page.locator('a[href*="proof.md"]').first().click();
     const input = page.locator('[data-artifact-bar] [data-review-revision-input]');
     await input.waitFor();
+    if (viewport.width > 720) await page.locator('[data-stage-sidebar-button]').click();
     await settleAnimations(page);
     await input.click();
     await page.evaluate(async () => navigator.clipboard.writeText(Array.from({ length: 150 }, (_, i) => `Pasted line ${i}: words in the note.`).join('\n')));

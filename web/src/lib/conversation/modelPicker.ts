@@ -92,7 +92,8 @@ function unavailableReason({ readiness }: BackendSnapshot): string | null {
 }
 
 export function canSwitchAccount(program: string | null, drivers: ModelPickerInput["drivers"]): boolean {
-  return program !== null && driverFor(program, drivers)?.offers_add_account === true;
+  const driver = program === null ? undefined : driverFor(program, drivers);
+  return (driver?.switches_chat_account ?? driver?.offers_add_account) === true;
 }
 
 function pickerBackends(input: ModelPickerInput, switchable: boolean): ModelPickerBackend[] {
