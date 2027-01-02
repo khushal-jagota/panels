@@ -1,0 +1,43 @@
+import { expect, test } from 'vitest';
+import { same_form } from './contact_addresses.ts';
+
+test('a display name and case do not create a second mailbox', () => {
+  const mail = same_form('mara@example.org');
+  expect(mail).toEqual({ kind: 'mail', key: 'mara@example.org' });
+  expect(same_form(' "Lake, Mara" <Mara@EXAMPLE.org> ')).toEqual(mail);
+  expect(same_form('m.ara@example.org')).toHaveProperty('key', 'm.ara@example.org');
+  expect(same_form('mara+work@example.org')).toHaveProperty('key', 'mara+work@example.org');
+});
+
+test('international forms match across separators and national dialing prefixes', () => {
+  expect(same_form('+442079460018')).toHaveProperty('key', '+442079460018');
+  expect(same_form('0044 (0)20 7946-0018')).toEqual(same_form('+442079460018'));
+  expect(same_form('+39 06 1234 5678')).toHaveProperty('key', '+390612345678');
+  expect(same_form('+1 202 555 0142')).not.toEqual(same_form('+44 202 555 0142'));
+});
+
+test('a search can find digits without turning a local number or fragment into an ID', () => {
+  const number = same_form('+47 555 01 42');
+  expect(number).toEqual({ kind: 'phone', key: '+475550142', digits: '475550142' });
+  for (const query of ['4755501', '555 01', '555-01-42', '475550142']) {
+    const part = same_form(query);
+    expect(part.kind).toBe('uncertain');
+    expect(part).not.toHaveProperty('key');
+    if (number.kind === 'phone' && part.kind === 'uncertain')
+      expect(number.digits).toContain(part.digits);
+  }
+});
+
+test('rejects non-addresses, company domains and lists of mailboxes', () => {
+  for (const text of [
+    '',
+    '---',
+    'call 555',
+    '@example.org',
+    'm..a@example.org',
+    'a@b.org <c@d.org>',
+    'a@b.org, c@d.org',
+    '+9991234567',
+  ])
+    expect(same_form(text)).toEqual({ kind: 'neither' });
+});
