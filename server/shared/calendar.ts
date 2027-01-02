@@ -181,15 +181,12 @@ export type ChangedFields = Partial<EventFields>;
 export type SeriesDays = 'only_this' | 'this_and_following' | 'whole_series';
 /**
  * What `saw`, `wants`, `before` and `after` of a shared change hold for an event, so the change is a
- * `Change<EventData>` of `server/things/`. The days stand in it and not only in the words of the
- * change, because an undo has no words.
+ * `Change<EventData>` of `server/things/`. The `part` of its `about` names the day of a series.
  */
 export interface EventData {
-  /** Null for an event that does not repeat, and for the series itself. */
-  readonly day: OriginalStart | null;
   /**
-   * What a change of `day` means. Null if `day` is null. Also null if the author did not say, and
-   * then the writer asks with `choose`.
+   * Null if the change names no day. Also null if the author did not say, and then the writer asks
+   * with `choose`. It stands here and not only in the words, because an undo has no words.
    */
   readonly days: SeriesDays | null;
   readonly fields: ChangedFields;

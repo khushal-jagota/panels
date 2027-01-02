@@ -304,7 +304,6 @@ export class SampleHome {
       refused_change:
         on_day.state.is === 'refused'
           ? {
-              day,
               days: day === null ? null : 'only_this',
               fields: { title: `${own.title}, again` },
             }

@@ -26,10 +26,10 @@ Regular Staff keeps a fast copy of Google and Outlook calendars in the home. Goo
 
 ## A change
 
-A change of an event goes through the one way in of [`server/things/`](things.md), as each change does. That form says who, when and the state. `EventData` is the part inside: the fields that change, and which days of a series. To make an event, `saw` is null and `wants` has the fields. To delete one, or one day, `wants` is null and `saw` names the day. If it is not clear which days or which account is meant, the writer asks, and the answer comes back as `EventWords`.
+A change of an event goes through the one way in of [`server/things/`](things.md), as each change does. That form says who, when and the state. `EventData` is the part inside: the fields that change, and which days of a series they mean. To make an event, `saw` is null and `wants` has the fields. To delete one, or one day, `wants` is null. If it is not clear which days or which account is meant, the writer asks, and the answer comes back as `EventWords`.
 
 - "This and following" is one change with `days: 'this_and_following'`. The writer makes two lines from it, the new series and the end of the old one, with the same `together`. So an undo takes back both or none.
-- The record joins lines of one act that are about the same field. So the `field` of a line about one day also names the day, as `when@2027-01-12T09:30:00Z`. Otherwise two days of one series that change in one act become one line, and an undo brings back the wrong day.
+- `part` in the `about` of a change names the day of a series by its original start, as in an address. Null means the event itself, and for a series all of it. So two days that change in one act stay two lines, and each day has a state of its own. `part` is agreed, and comes with the next pull request of the shared record.
 
 ## A service
 
