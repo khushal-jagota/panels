@@ -1,23 +1,36 @@
-import { fileURLToPath } from 'node:url';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../../core/authority/register.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { observe_promise } from '../../core/promise_observer.ts';
+import { RequestWorker } from '../../core/request_worker.ts';
 import type { OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
-import { child_lifetime, signal_child } from '../../lifecycle/owned_processes.ts';
 import { scalarQueries } from '../../list_reads/http.ts';
 import { search_query } from './contracts.ts';
 import type { SearchRequest, SearchResponse } from './reader.ts';
 
 const SEARCH_DEADLINE_MS = 8_000;
-const READER = fileURLToPath(new URL('./reader.ts', import.meta.url));
+const READER = new URL('./reader.ts', import.meta.url);
 
 export function createConversationSearchRoutes(
   children: OwnedOneShotChildren,
   deadline_ms = SEARCH_DEADLINE_MS,
 ): FastifyPluginAsync<AreaServices> {
-  let active = false;
   return async (app, services) => {
+    const worker = new RequestWorker<SearchRequest, SearchResponse>(READER, {
+      workerData: { database_path: services.config.db_path },
+    });
+    let active = false;
+    let stopping: Promise<void> | undefined;
+    const stop_worker = () => {
+      if (!stopping) {
+        stopping = worker.stop().finally(() => {
+          stopping = undefined;
+        });
+      }
+      return stopping;
+    };
+    app.addHook('onClose', () => stop_worker());
+
     app.get<{ Querystring: Record<string, string | undefined> }>(
       '/search',
       async (request, reply) => {
@@ -30,30 +43,34 @@ export function createConversationSearchRoutes(
               message: 'A conversation search is already running. Try again shortly.',
             },
           });
+        if (children.signal.aborted)
+          return reply.code(503).send({
+            error: {
+              code: 'retry_later',
+              message: 'Conversation search stopped during server shutdown.',
+            },
+          });
 
         const deadline = AbortSignal.any([children.signal, AbortSignal.timeout(deadline_ms)]);
-        const child = children.spawn(process.execPath, [READER], {
-          detached: false,
-          stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-        });
         active = true;
         let response: SearchResponse | undefined;
-        child.once('message', (message: SearchResponse) => {
-          response = message;
-        });
-        const closed = child_lifetime(child).closed.then(() => {
-          active = false;
-        });
+        let worker_error: unknown;
         const input: SearchRequest = {
-          database_path: services.config.db_path,
           caller: { kind: principal.kind, id: principal.id },
           query,
         };
-        child.send(input, (error) => {
-          if (error) signal_child(child, 'SIGKILL', false);
-        });
-        if (!(await observe_promise(closed, deadline)).completed) {
-          signal_child(child, 'SIGKILL', false);
+        const finished = worker.ask(input).then(
+          (result) => {
+            response = result;
+          },
+          (error: unknown) => {
+            worker_error = error;
+          },
+        );
+        if (!(await observe_promise(finished, deadline)).completed) {
+          void stop_worker().finally(() => {
+            active = false;
+          });
           return reply.code(503).send({
             error: {
               code: 'retry_later',
@@ -63,13 +80,14 @@ export function createConversationSearchRoutes(
             },
           });
         }
+        active = false;
         if (response && 'error' in response && response.error === 'stale_cursor')
           throw new PlannerError(
             'validation',
             'The search cursor no longer matches. Start a new search.',
           );
         if (!response || 'error' in response) {
-          console.error('Conversation search reader failed:', response?.error ?? child.exitCode);
+          console.error('Conversation search reader failed:', response?.error ?? worker_error);
           return reply.code(503).send({
             error: {
               code: 'retry_later',
