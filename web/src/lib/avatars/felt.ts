@@ -177,13 +177,20 @@ export function canvasPixels(px: number): number {
 export const TILT_ROOM = 1.08;
 export const movingCanvasPixels = (px: number) => Math.round(canvasPixels(px) * TILT_ROOM);
 
-export function paintFelt(el: HTMLCanvasElement, px: number, role: AvatarRole, look: FeltLook, pose: AvatarPose = restingPose(), room = 1): boolean {
-  if (!feltReady(look.character)) return false;
-  sampleTokens();
-  const ctx = el.getContext("2d")!, size = el.width;
-  ctx.clearRect(0, 0, size, size);
-  // The cream eyes and the drawn details keep their colour in the canvas.
-  el.style.filter = look.blackAndWhite ? "grayscale(1)" : "";
+const RESTING_CACHE_LIMIT = 128;
+const restingCache = new Map<string, HTMLCanvasElement>();
+const RESTING_POSE = restingPose();
+
+function isRestingPose(pose: AvatarPose): boolean {
+  return pose.x === 0 && pose.y === 0 && pose.gx === 0 && pose.gy === 0 && pose.progress === 1 && pose.hit === 0 && pose.blink === 0 && pose.spin === 0;
+}
+
+function restingCacheKey(width: number, height: number, px: number, role: AvatarRole, look: FeltLook, room: number): string {
+  const tone = typeof look.tone === "string" ? look.tone : look.tone ? JSON.stringify(look.tone) : "";
+  return `${width}|${height}|${px}|${role}|${look.character}|${look.eyes}|${look.colour}|${look.blackAndWhite ? 1 : 0}|${look.markStep ?? ""}|${tone}|${room}`;
+}
+
+function renderFelt(ctx: Pen, size: number, px: number, role: AvatarRole, look: FeltLook, pose: AvatarPose, room: number): void {
   ctx.save(); ctx.translate(size / 2, size / 2);
   const scale = size / (100 * room) * (1 - .024 * pose.hit);
   ctx.scale(scale, scale);
@@ -191,6 +198,33 @@ export function paintFelt(el: HTMLCanvasElement, px: number, role: AvatarRole, l
   ctx.lineJoin = "round"; ctx.lineCap = "round";
   felt(ctx, px, role, look, pose, px <= 28);
   ctx.restore();
+}
+
+export function paintFelt(el: HTMLCanvasElement, px: number, role: AvatarRole, look: FeltLook, pose: AvatarPose = RESTING_POSE, room = 1): boolean {
+  if (!feltReady(look.character)) return false;
+  sampleTokens();
+  const ctx = el.getContext("2d")!, width = el.width, height = el.height;
+  ctx.clearRect(0, 0, width, height);
+  // The cream eyes and the drawn details keep their colour in the canvas.
+  el.style.filter = look.blackAndWhite ? "grayscale(1)" : "";
+  if (width > 0 && height > 0 && isRestingPose(pose)) {
+    const key = restingCacheKey(width, height, px, role, look, room);
+    let cached = restingCache.get(key);
+    if (cached) {
+      restingCache.delete(key);
+      restingCache.set(key, cached);
+    } else {
+      cached = document.createElement("canvas");
+      cached.width = width;
+      cached.height = height;
+      renderFelt(cached.getContext("2d")!, width, px, role, look, pose, room);
+      if (restingCache.size >= RESTING_CACHE_LIMIT) restingCache.delete(restingCache.keys().next().value!);
+      restingCache.set(key, cached);
+    }
+    ctx.drawImage(cached, 0, 0);
+    return true;
+  }
+  renderFelt(ctx, width, px, role, look, pose, room);
   return true;
 }
 
