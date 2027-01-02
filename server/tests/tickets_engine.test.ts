@@ -901,13 +901,15 @@ test('model checks reject disabled models and display names, and only a default 
     machine === grant.machine_id ? { retained: () => null, snapshot: refresh } : null,
   );
   const target = grant.machine_id;
-  expect(await discover_model(db, target, backend, '', null)).toBe('new-choice');
+  expect(await discover_model(db, target, backend, '', null)).toBe('');
+  expect(refresh).not.toHaveBeenCalled();
+  expect(await discover_model(db, target, backend, '', backend)).toBe('new-choice');
   expect(refresh).toHaveBeenLastCalledWith(backend, expect.objectContaining({ refresh: true }));
   refresh.mockClear();
   expect(await discover_model(db, target, backend, 'future-choice', null)).toBe('future-choice');
   expect(refresh).not.toHaveBeenCalled();
   const check = (name: string) =>
-    db.read((sql) => require_usable_model(sql, backend, name, target, null));
+    db.read((sql) => require_usable_model(sql, backend, name, target, backend));
   check('previous');
   db.write((tx) =>
     tx.run('INSERT INTO backend_model_enablement VALUES(?,?,0)', ['claude', 'previous']),
@@ -959,7 +961,7 @@ test('model checks reject disabled models and display names, and only a default 
   const probe = new Deferred<typeof card>();
   const snapshot = vi.fn(() => probe.promise);
   bind_model_source(db, () => ({ retained: () => null, snapshot }));
-  const discovery = discover_model(db, target, backend, '', null);
+  const discovery = discover_model(db, target, backend, '', backend);
   expect(snapshot).toHaveBeenCalledOnce();
   snapshot.mockClear();
   const check_launches = async () => {
@@ -1006,7 +1008,7 @@ test('model checks reject disabled models and display names, and only a default 
     default_model_id: null,
     available_models: [],
   });
-  await expect(discover_model(db, target, backend, '', null)).resolves.toBe('');
+  await expect(discover_model(db, target, backend, '', backend)).resolves.toBe('');
   snapshot.mockClear();
   await check_launches();
 

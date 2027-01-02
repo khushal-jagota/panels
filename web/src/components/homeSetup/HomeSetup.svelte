@@ -83,8 +83,8 @@
     if (await asked) return;
     step = "model";
   }
-  async function modelChosen(backendKey: string, model: string): Promise<void> {
-    await mutateJson("/api/home-setup/agent", { method: "PUT", body: { backend_key: backendKey, model } });
+  async function modelChosen(backendKey: string, model: string, accountId: string): Promise<void> {
+    await mutateJson("/api/home-setup/agent", { method: "PUT", body: { backend_key: backendKey, account_id: accountId, model } });
     await save("look");
     step = "look";
   }
