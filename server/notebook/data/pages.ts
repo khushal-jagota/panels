@@ -71,18 +71,37 @@ export function names_at(sql: ReadSql, page_ids: string): string[] {
 export const page_with_id = (sql: ReadSql, id: string): SavedPage | null =>
   pages_with_ids(sql, [id])[0] ?? null;
 
+interface Parents {
+  /** The page that holds this one now, after all merges. */
+  of(page: SavedPage): string | null;
+  /**
+   * If a page becomes one with a page somewhere inside it, the pages between them hold each other.
+   * The page that stays then stands at the top, with the others in it, so none of them is lost.
+   */
+  readonly cut: ReadonlySet<string>;
+}
+function parents(sql: ReadSql): Parents {
+  const merged = merged_pages(sql);
+  const holds = ({ parent_id }: SavedPage): string | null =>
+    parent_id === null ? null : (merged.get(parent_id) ?? parent_id);
+  const cut = new Set<string>();
+  for (const page of pages_with_ids(sql, [...new Set(merged.values())])) {
+    const seen = new Set<string>();
+    let id = holds(page);
+    while (id !== null && id !== page.page_id && !seen.has(id) && !cut.has(id)) {
+      seen.add(id);
+      const above = page_with_id(sql, id);
+      id = above && holds(above);
+    }
+    if (id === page.page_id) cut.add(id);
+  }
+  return { of: (page) => (cut.has(page.page_id) ? null : holds(page)), cut };
+}
 /** The pages that hold this one, from the top down. */
 export function pages_above(sql: ReadSql, page: SavedPage): SavedPage[] {
+  const { of } = parents(sql);
   const above: SavedPage[] = [];
-  const seen = new Set([page.page_id]);
-  for (let { parent_id } = page; parent_id !== null; parent_id = above[0]!.parent_id) {
-    const id = pages_that_stay(sql, [parent_id])(parent_id);
-    const parent = seen.has(id) ? null : page_with_id(sql, id);
-    // Two pages that became one can hold each other.
-    if (!parent) break;
-    seen.add(id);
-    above.unshift(parent);
-  }
+  for (let id = of(page); id !== null; id = of(above[0]!)) above.unshift(page_with_id(sql, id)!);
   return above;
 }
 /**
@@ -94,8 +113,9 @@ export function pages_in_tree(
   sql: ReadSql,
   open: readonly string[],
 ): (SavedPage & { has_pages_inside: boolean })[] {
+  const { of, cut } = parents(sql);
   return sql
-    .all<SavedPage & { stays: string | null; has_pages_inside: 0 | 1 }>(
+    .all<SavedPage & { is_row: 0 | 1; has_pages_inside: 0 | 1 }>(
       `WITH ${MERGED}, open(id) AS MATERIALIZED (
          SELECT value FROM json_each(?)
          UNION SELECT old FROM merged WHERE stays IN (SELECT value FROM json_each(?))
@@ -108,29 +128,24 @@ export function pages_in_tree(
          UNION SELECT stays FROM merged
          UNION SELECT page_id FROM notebook_pages WHERE parent_id IN (SELECT id FROM open)
        )
-       SELECT ${COLUMNS},m.stays,EXISTS (
-         SELECT 1 FROM notebook_pages c WHERE c.page_id NOT IN (SELECT old FROM merged)
-           AND c.page_id<>p.page_id AND (c.parent_id=p.page_id
-             OR c.parent_id IN (SELECT old FROM merged WHERE stays=p.page_id))
-       ) AS has_pages_inside
+       SELECT ${COLUMNS},
+         p.in_list=1 OR (p.label_id IS NOT NULL
+           AND p.label_id NOT IN (SELECT id FROM no_label)) AS is_row,
+         EXISTS (
+           SELECT 1 FROM notebook_pages c WHERE c.page_id NOT IN (SELECT old FROM merged)
+             AND c.page_id NOT IN (SELECT value FROM json_each(?)) AND (c.parent_id=p.page_id
+               OR c.parent_id IN (SELECT old FROM merged WHERE stays=p.page_id))
+         ) AS has_pages_inside
        FROM shown JOIN notebook_pages p ON p.page_id=shown.id
-       LEFT JOIN merged m ON m.old=p.parent_id
        WHERE p.page_id NOT IN (SELECT old FROM merged)
-         AND (has_pages_inside OR p.parent_id IS NOT NULL OR (p.in_list=0 AND
-           (p.label_id IS NULL OR p.label_id IN (SELECT id FROM no_label))))
        ORDER BY p.place,p.page_id`,
-      [JSON.stringify(open), JSON.stringify(open)],
+      [JSON.stringify(open), JSON.stringify(open), JSON.stringify([...cut])],
     )
-    .map(({ stays, has_pages_inside, ...page }) => {
-      const parent_id = stays ?? page.parent_id;
-      return {
-        ...page,
-        // A page that became one with the page that held it stands at the top.
-        parent_id: parent_id === page.page_id ? null : parent_id,
-        has_pages_inside: has_pages_inside === 1,
-      };
-    })
-    .filter(({ parent_id }) => parent_id === null || open.includes(parent_id));
+    .flatMap(({ is_row, has_pages_inside, ...page }) => {
+      const parent_id = of(page);
+      const shows = parent_id === null ? has_pages_inside || !is_row : open.includes(parent_id);
+      return shows ? [{ ...page, parent_id, has_pages_inside: has_pages_inside === 1 }] : [];
+    });
 }
 /** All pages inside these, at each depth, and not these themselves. */
 export const pages_inside = (sql: ReadSql, ids: readonly string[]): string[] =>
@@ -140,8 +155,9 @@ export const pages_inside = (sql: ReadSql, ids: readonly string[]): string[] =>
          SELECT value FROM json_each(?)
          UNION SELECT old FROM inside JOIN merged ON stays=inside.id
          UNION SELECT p.page_id FROM inside JOIN notebook_pages p ON p.parent_id=inside.id
+           WHERE p.page_id NOT IN (SELECT value FROM json_each(?))
        ) SELECT id FROM inside WHERE id NOT IN (SELECT value FROM json_each(?))`,
-      [JSON.stringify(ids), JSON.stringify(ids)],
+      [JSON.stringify(ids), JSON.stringify([...parents(sql).cut]), JSON.stringify(ids)],
     )
     .map(({ id }) => id);
 

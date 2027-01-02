@@ -1,6 +1,6 @@
 /**
  * Services whose own MCP address lets a home register itself, so that a person signs in with no
- * setup. Each address answered with a registration address on 25 December 2026.
+ * setup. Each service advertises an OAuth registration address.
  */
 export const SIGN_IN_ADDRESSES: Readonly<Record<string, string>> = {
   airtable: 'https://mcp.airtable.com/mcp',
@@ -17,4 +17,5 @@ export const SIGN_IN_ADDRESSES: Readonly<Record<string, string>> = {
   square: 'https://mcp.squareup.com/mcp',
   supabase: 'https://mcp.supabase.com/mcp',
   webflow: 'https://mcp.webflow.com/mcp',
+  zernio: 'https://mcp.zernio.com/v2/mcp',
 };

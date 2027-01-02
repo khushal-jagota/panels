@@ -24,12 +24,6 @@ export const THING_KINDS = {
     forms: [/^calendar\/event\/([^/]+)$/],
     has_parts: true,
   },
-  /** The list of all pages with this label. */
-  label: {
-    path: 'docs/label',
-    forms: [/^docs\/label\/([^/]+)$/],
-    has_parts: false,
-  },
   list: {
     path: 'docs/list',
     forms: [/^docs\/list\/([^/]+)$/],
