@@ -55,7 +55,9 @@ Nightly checks run the server on both supported test runtimes, the web and brows
 
 [First install check](../.github/workflows/first-install-check.yml) does the complete first install on a clean Mac and a clean Linux computer, for each pull request into staging that changes the files in its list. Changes to `*.test.ts` and `*_test.py` files alone skip both installs unless the staging install runs those tests. Keep the explicit test list in sync with the staging steps in [the install workflow](../.github/workflows/typescript-first-install.yml). If no file needs an install, the required check passes after selection. The result is the check `first install (Linux and Mac)`.
 
-These checks use one Mac at a time, so a release finds free Macs. Up to 100 pull requests can wait, and a new push stops the old run of the same pull request. While a pull request waits, its result is not there yet. GitHub cancels a job that gets no Mac in about 15 minutes. The check then asks again, three times in all, and after that the result turns red. Choose **Re-run failed jobs**, or run `gh run rerun RUN_ID --failed`.
+These checks use up to three of the five Macs, leaving two for releases and iPhone builds. Consecutive pull request numbers cycle through three queues. Each queue runs one Mac check at a time, including retries. If a job waits for a Mac, the other two queues can continue. A check cannot move to an idle queue.
+
+Each queue holds up to 100 waiting jobs. If it fills, GitHub cancels new arrivals and keeps the waiting jobs. A new push stops the old run of the same pull request. While a pull request waits, its result is not there yet. GitHub cancels a job that gets no Mac in about 15 minutes. The check then asks again, three times in all, and after that the result turns red. Choose **Re-run failed jobs**, or run `gh run rerun RUN_ID --failed`.
 
 Both systems join a second machine. The separate Mac recovery and command input test runs on manual installs.
 
