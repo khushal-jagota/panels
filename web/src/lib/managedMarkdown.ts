@@ -199,7 +199,7 @@ export function createManagedMarkdownSurface(
 
   /** Draws only the blocks of a streamed reply that can still change. False if the text needs a whole paint. */
   function repaintStreaming(input: ReadOnlyRenderInput): boolean {
-    if (options.presentation || !presentsAgentText(host) || host.closest(".c2-streaming") === null || !input.source.trim()) return false;
+    if (options.presentation || !presentsAgentText(host) || host.closest(".c2-streaming") === null || !input.source.trim() || rendersInWindows(input.source)) return false;
     // A definition can change a reference in any block before it.
     const hasDefinition = input.source.includes("]:");
     const kept = finishedBlocks !== null && !hasDefinition && input.source.startsWith(finishedBlocks.source)

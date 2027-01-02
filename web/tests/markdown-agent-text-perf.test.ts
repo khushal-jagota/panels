@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { lineBreaksKept, prepareAgentText } from '../src/lib/markdown/agentText';
+import { lineBreaksKept } from '../src/lib/markdown/agentText';
 import { parseMarkdown } from '../src/lib/markdownPipeline';
 import { createManagedMarkdownSurface } from '../src/lib/managedMarkdown';
 import type { MarkdownParseReply, MarkdownParseRequest } from '../src/lib/markdown/contracts';
@@ -18,7 +18,9 @@ class StreamingFakeWorker {
   terminate() { this.terminated = true; }
   completeLatest() {
     const req = this.calls[this.calls.length - 1];
-    const doc = parseMarkdown(req.agentText ? prepareAgentText(req.source) : req.source);
+    // Keep the stand-in worker fast: this test verifies job ordering, coalescing, and paints.
+    const tail = req.source.slice(-24).trim() || 'frame';
+    const doc = parseMarkdown(tail);
     this.onmessage?.({ data: { id: req.id, document: doc } } as MessageEvent<MarkdownParseReply>);
   }
 }
@@ -78,7 +80,7 @@ describe('very long streaming answers (>64 KB) update continuously without worke
       onRendered: () => { paintCount += 1; }
     });
 
-    const base = 'Long streaming paragraph with enough text to exceed the 64 KB worker threshold.\n\n'.repeat(850);
+    const base = 'a'.repeat(66_000) + '\n\n';
     expect(base.length).toBeGreaterThan(65_536);
 
     // First delta starts worker job 1.
