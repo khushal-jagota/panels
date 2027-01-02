@@ -207,6 +207,7 @@ export async function prove_message_attachment_delivery(
         after = Math.max(after, command.command_sequence);
         if (command.child_command?.child.conversation_id !== receiver_id) continue;
         if (command.child_command.operation === 'write_prompt') child = command.child_command;
+        if (command.child_command.operation === 'stop') await report_event(command.child_command);
         if (command.child_command.operation === 'start') await report(command.child_command);
       }
     }
@@ -237,7 +238,7 @@ export async function prove_message_attachment_delivery(
         },
       ],
     });
-  async function end_turn(command: ChildCommand): Promise<void> {
+  async function report_event(command: ChildCommand, cursor?: string): Promise<void> {
     const sequence = ++receiver_sequence;
     const envelope: QueuedEnvelope = {
       conversation_id: receiver_id,
@@ -245,19 +246,29 @@ export async function prove_message_attachment_delivery(
       submission_id: 'attachment-worker-turn-' + sequence,
       sequence,
       file_dependencies: [],
-      kind: 'backend_event',
-      payload: {
-        child: command.child,
-        turn: command.turn,
-        method: 'turn_ended',
-        arguments: { ending: 'completed' },
-      },
+      kind: command.operation === 'stop' ? 'child_stopped' : 'backend_event',
+      payload:
+        command.operation === 'stop'
+          ? {
+              command_id: command.command_id,
+              child: command.child,
+              disposition: 'succeeded',
+              result: {},
+            }
+          : {
+              child: command.child,
+              turn: command.turn,
+              method: cursor ? 'vendor_session_cursor_rebound' : 'turn_ended',
+              arguments: cursor ? { vendor_session_cursor: cursor } : { ending: 'completed' },
+            },
     };
     const response = await receiver.post_items(receiver_id, {
       sender_id: receiver_sender,
       items: [{ envelope, sender_refusal: null }],
     });
-    expect(response.receipts[0]?.result).toMatchObject({ applied: true });
+    expect(response.receipts[0]?.result).toMatchObject(
+      command.operation === 'stop' ? { recorded: true } : { applied: true },
+    );
   }
   try {
     await sender.use_saved_credential(credential_file);
@@ -411,7 +422,9 @@ export async function prove_message_attachment_delivery(
       await expect(status(id, other_sender)).rejects.toThrow('No message receipt');
     }
 
-    await end_turn(text_prompt);
+    // A replacement process needs the session of the completed turn.
+    await report_event(text_prompt, 'attachment-session');
+    await report_event(text_prompt);
     const expected = [
       ...files,
       ['large.webm', video] as const,
@@ -431,7 +444,7 @@ export async function prove_message_attachment_delivery(
     });
     expect(outcome).toMatchObject({ disposition: 'succeeded' });
     await report(command, outcome);
-    await end_turn(command);
+    await report_event(command);
     await vi.waitFor(() =>
       expect(deliveries().map((row) => row.state)).toEqual([
         'delivered',
@@ -500,6 +513,14 @@ export async function prove_message_attachment_delivery(
     await expect_relay_status(
       uncertain.message_id,
       `held for a later turn · ${uncertain.message_id} · Queued until the recipient is free`,
+    );
+
+    const retry = await next_prompt();
+    expect(retry.child.child_id).not.toBe(uncertain_command.child.child_id);
+    await report(retry);
+    await report_event(retry);
+    await vi.waitFor(async () =>
+      expect(await status(uncertain.message_id, direct)).toMatchObject({ outcome: 'delivered' }),
     );
 
     const linux_started = performance.now();
