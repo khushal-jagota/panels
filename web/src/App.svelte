@@ -501,8 +501,12 @@
       // "Open it" is for one visit. The next one opens where the owner left Review.
       if (route.name !== "review") reviewRequest = null;
     });
-    const updateFailed = () => { showUpdateError(updatePlace, `Regular Staff could not open the ${computer} update. Try again.`); };
-    window.addEventListener("panels-update-open-failed", updateFailed);
+    const updateFailed = (event: Event) => {
+      // The app says it itself if nobody prevents that.
+      event.preventDefault();
+      showUpdateError(updatePlace, `Regular Staff could not open the ${computer} update. Try again.`);
+    };
+    window.addEventListener("regular-staff-update-open-failed", updateFailed);
     startChangeStream();
     startReleaseMonitor();
     return () => {
@@ -510,7 +514,7 @@
       stopHandoff();
       for (const stop of stopOutbox) stop();
       media.removeEventListener("change", syncCompact);
-      window.removeEventListener("panels-update-open-failed", updateFailed);
+      window.removeEventListener("regular-staff-update-open-failed", updateFailed);
       stopPages();
       stopChangeStream();
       stopReleaseMonitor();

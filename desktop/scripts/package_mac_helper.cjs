@@ -1,4 +1,4 @@
-// Build the migration tool inside the bundle before electron-builder signs nested code.
+// Build the window helper inside the bundle before electron-builder signs nested code.
 const { execFileSync } = require('node:child_process');
 const { mkdirSync } = require('node:fs');
 const { join } = require('node:path');
@@ -14,10 +14,5 @@ exports.afterPack = ({ appOutDir, electronPlatformName, packager }) => {
     'clang', '-arch', 'arm64', '-mmacosx-version-min=12.0', '-fobjc-arc', '-Wno-deprecated-declarations',
     '-framework', 'AppKit', '-framework', 'CoreGraphics', '-framework', 'Carbon', join(__dirname, '../mac/front_window.m'),
     '-o', join(helpers, 'front-window'),
-  ], { stdio: 'inherit' });
-  execFileSync('xcrun', [
-    'clang', '-arch', 'arm64', '-mmacosx-version-min=12.0', '-fobjc-arc', '-Wno-deprecated-declarations',
-    '-framework', 'AppKit', '-framework', 'CoreServices', join(__dirname, '../mac/rename.m'),
-    '-o', join(helpers, 'rename-app'),
   ], { stdio: 'inherit' });
 };

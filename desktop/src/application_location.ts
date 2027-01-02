@@ -1,24 +1,8 @@
 import { app, dialog } from 'electron';
-import { existsSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
-
-// ShipIt relaunches at the old path; Electron then waits for this process to exit before the
-// move, so the Dock cannot drop the pin.
-function renameInstalledApp(): boolean {
-  const bundle = resolve(process.execPath, '../../..');
-  if (!['Panels.app', 'Personnel.app'].includes(basename(bundle))) return true;
-  const destination = join(dirname(bundle), app.name + '.app');
-  if (destination === bundle || existsSync(destination)) return true;
-
-  if (process.argv.includes('--keep-install-name')) return true;
-  app.relaunch({ execPath: join(bundle, 'Contents/Helpers/rename-app'), args: [] });
-  app.exit(0);
-  return false;
-}
 
 export async function prepareApplicationLocation(): Promise<boolean> {
   if (process.platform !== 'darwin' || !app.isPackaged) return true;
-  if (app.isInApplicationsFolder()) return renameInstalledApp();
+  if (app.isInApplicationsFolder()) return true;
 
   const { response } = await dialog.showMessageBox({
     type: 'question',
