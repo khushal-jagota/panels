@@ -120,12 +120,12 @@ export function claimHolder({ holder, weight }: WaitingClaim): string {
   return `${name}, ${weight >= 0.8 ? "very sure" : weight >= 0.65 ? "fairly sure" : weight >= 0.5 ? "not very sure" : "a guess"}`;
 }
 
-/** The card stays until the memory is on or the person closes it. */
+/** Keep offering setup in rotation until memory is on or the person closes the card. */
 export function offerMemory(view: MemoryView | undefined, setupIsOpen: boolean): void {
   const id = "self-improving-staff";
   const state = view?.available && view.agents.length && !setupIsOpen ? setupState(view) : null;
   const card: SidebarCard | null = state === "new" || state === "unfinished" ? {
-    id, kind: "step", size: "medium", picture: "self-improving", title: "Give your staff a memory",
+    id, kind: "offer", size: "medium", picture: "self-improving", title: "Give your staff a memory",
     line: state === "new" ? "Say things once." : "Not on yet.", action: state === "new" ? "Set up" : "Continue",
     press: () => { visit(SETUP_HREF); },
   } : null;

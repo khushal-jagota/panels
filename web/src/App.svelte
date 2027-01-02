@@ -36,6 +36,8 @@
   import { offerWrapped, openMonth } from "./lib/wrapped/month.svelte";
   import { agentProgramCard } from "./lib/updates/agentPrograms.svelte";
   import { releasePageCard } from "./lib/updates/releasePage.svelte";
+  import { stories } from "../../server/sidebar/stories";
+  import { storyTurn } from "./lib/sidebarStories";
   import { sidebarQueue, sidebarRequests, type SidebarCard } from "./lib/sidebarCards";
   import ConnectionLine from "./components/phone/ConnectionLine.svelte";
   import InstallSteps from "./components/phone/InstallSteps.svelte";
@@ -80,7 +82,7 @@
   import { scrollPage } from "./lib/keyboard/scrollPage";
   import { enterSidebar } from "./lib/keyboard/sidebar";
   import HeldKeys from "./components/keyboard/HeldKeys.svelte";
-  import { toggleStageSidebar, wideLayout } from "./lib/stage/frame.svelte";
+  import { stageSidebar, toggleStageSidebar, wideLayout } from "./lib/stage/frame.svelte";
   import CommandMenu from "./components/keyboard/CommandMenu.svelte";
   import ShortcutSheet from "./components/keyboard/ShortcutSheet.svelte";
   import Tooltip from "./components/Tooltip.svelte";
@@ -315,6 +317,7 @@
   $effect(() => { if (updateError && !updateErrorStays(updateError, updatePlace)) updateError = null; });
   const isConnected = $derived($connectionStatus === "connected");
   $effect(() => { if (isConnected) updateError = null; });
+  let foreground = $state(!document.hidden);
   const sidebar = sidebarQueue();
   onDestroy(sidebar.destroy);
   let iPhoneOffered = $state(false);
@@ -340,16 +343,16 @@
   $effect(() => offerMemory(memory.data, memorySetupOpen));
   const wrapped = createQuery(() => ({ ...queries.wrapped(), enabled: iPhoneOffered && !!presented }));
   $effect(() => offerWrapped(wrapped.data));
-  // The last of the offers: it takes the place only after every other card had its turn.
+  // Wait for every source before rotating offers. Problems and setup never wait.
   const answered = (query: { isSuccess: boolean; failureCount: number }) => query.isSuccess || query.failureCount > 0;
   let othersAnswered = $state(false);
   $effect(() => {
     // The query library reports only the fields that were read before they changed, so read both from the start.
-    const wrap = answered(wrapped), staff = answered(memory);
+    const wrap = answered(wrapped), staff = answered(memory), services = answered(connections), version = answered(updates);
     // A failed question that runs again counts as open, and must not take the card away.
-    if (iPhoneOffered && presented && wrap && ($selfImprovingStaffIsShown === false || staff)) othersAnswered = true;
+    if (iPhoneOffered && presented && services && version && wrap && ($selfImprovingStaffIsShown === false || staff)) othersAnswered = true;
   });
-  $effect(() => offerPointing(othersAnswered && wideLayout.current));
+  $effect(() => offerPointing(wideLayout.current));
   blockPointing(() => shellBlocked || officeOpen);
   onDestroy(startPhoneTravel());
   let route = $state(currentPage());
@@ -404,7 +407,11 @@
     else if (state && state !== "offline" && state !== "unreachable") cards.push(updateCard(state, updates.data, desktopVersion, $updateStarting !== null));
     if (health) cards.push({ id: "navigation", kind: "notice", size: "slim", health,
       title: health === "saved_session" ? "Showing the last session" : `Navigation ${health}` });
-    sidebar.show(shellBlocked ? [] : [...cards, ...Object.values($sidebarRequests)]);
+    const wide = wideLayout.current;
+    const visible = foreground && !shellBlocked && !officeOpen && (wide ? !stageSidebar.hidden : phonePlace.layer === "sidebar");
+    const managers = stories.length ? presented?.managers.filter(manager => !manager.settled).length ?? 0 : 0;
+    sidebar.show(shellBlocked ? [] : [...cards, ...Object.values($sidebarRequests)],
+      othersAnswered && visible && sidebarRead, stories.length ? hasOffer => storyTurn(managers, wide, hasOffer, sidebar.dismiss) : undefined);
   });
   let reviewSelection = $state(0);
   const routeModule = $derived.by(() => {
@@ -530,6 +537,7 @@
 
 <svelte:window onpointerdown={onWindowPointerDown} onfocusin={onWindowFocusIn} />
 
+<svelte:document onvisibilitychange={() => foreground = !document.hidden} />
 <div class="shell" inert={shellBlocked || officeOpen} aria-busy={shellBlocked}>
   <ConnectionLine />
   <main class="shell-content">

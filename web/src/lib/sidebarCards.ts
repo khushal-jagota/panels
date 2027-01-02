@@ -28,8 +28,8 @@ export type SidebarCard = {
   /** `sending`: the connection is back and saved work is on its way. */
   phase?: "rest" | "running" | "sending" | "done";
   otherDevice?: boolean;
-  /** An offer that waits behind every other card. */
-  last?: boolean;
+  /** The same offer can have a new dismissal id each month. */
+  rotationKey?: string;
   statusAction?: "install" | "refresh" | "retry" | "reconnect" | "retry_machines";
   health?: string;
 };
@@ -55,7 +55,7 @@ function priority(card: SidebarCard) {
     case "notice": return 3;
     case "step": return card.otherDevice ? 5 : 4;
     case "cleanup": return 6;
-    case "offer": return card.last ? 8 : 7;
+    case "offer": return card.phase === "running" ? 7 : 8;
   }
 }
 
@@ -63,6 +63,7 @@ export function sidebarQueue(storage: Pick<Storage, "getItem" | "setItem"> = {
   getItem(key) { try { return localStorage.getItem(key); } catch { return null; } },
   setItem(key, value) { try { localStorage.setItem(key, value); } catch {} },
 }) {
+  // Undefined leaves the visit open. Null means the visit already had its turn.
   let step: string | null | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let confirmation: string | undefined;
@@ -70,16 +71,50 @@ export function sidebarQueue(storage: Pick<Storage, "getItem" | "setItem"> = {
   const visible = writable<SidebarCard | null>(null);
   let requests: SidebarCard[] = [];
 
-  function show(cards: SidebarCard[]) {
-    requests = cards;
+  let choosing = false;
+  // A null answer from the home gives this turn to a device offer.
+  let story: SidebarCard | null | undefined;
+  let ready = false;
+  let chooseStory: ((hasOffer: boolean) => Promise<SidebarCard | null>) | undefined;
+  const lastOffer = "sidebar.lastOffer";
+  const key = (card: SidebarCard) => card.rotationKey ?? card.id;
+
+  function render() {
+    const cards = requests;
     for (const id of finished) {
       if (!cards.some(card => card.id === id && leaves(card))) finished.delete(id);
     }
-    const next = cards.filter(card => !finished.has(card.id) &&
-      (!isStep(card) || ((step === undefined || step === card.id) && !storage.getItem(dismissedCard(card.id)))))
-      .sort((a, b) => priority(a) - priority(b))[0] ?? null;
-    if (next && isStep(next)) step = next.id;
-    else if (next && next.kind !== "notice" && step === undefined) step = null;
+    const available = cards.filter(card => !finished.has(card.id) &&
+      (!isStep(card) || !storage.getItem(dismissedCard(card.id))));
+    const urgent = (card: SidebarCard) => card.phase === "running" || card.phase === "done";
+    const first = available.filter(card => !isStep(card) || urgent(card) ||
+      (card.kind !== "offer" && step === undefined) || card.id === step)
+      .sort((a, b) => priority(a) - priority(b))[0];
+    let next: SidebarCard | null = first ?? null;
+    if (!next && story && step === story.id && ready) next = story;
+    if (!next && ready && step === undefined && !choosing) {
+      const offers = available.filter(card => card.kind === "offer")
+        .sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
+      if (chooseStory && story === undefined) {
+        choosing = true;
+        void chooseStory(offers.length > 0).catch(error => {
+          console.warn("Cannot read the sidebar stories", error);
+          return null;
+        }).then(chosen => {
+          choosing = false;
+          story = chosen;
+          if (story) step = story.id;
+          render();
+        });
+      } else if (offers.length) {
+        const last = storage.getItem(lastOffer) ?? "";
+        next = offers.find(card => key(card) > last) ?? offers[0];
+        storage.setItem(lastOffer, key(next));
+      }
+    }
+    // A resumed job keeps its retry action. Interrupting work must not replace an earlier choice.
+    if (next && isStep(next) && (!urgent(next) || step === undefined)) step = next.id;
+    else if (next && next.kind !== "notice" && step === undefined && !choosing) step = null;
     // A persisted update receipt can end earlier if the app reopened during the hold.
     const done = next && leaves(next) ? next.id : undefined;
     if (done !== confirmation) {
@@ -87,19 +122,24 @@ export function sidebarQueue(storage: Pick<Storage, "getItem" | "setItem"> = {
       confirmation = done;
       if (done) timer = setTimeout(() => {
         finished.add(done);
-        show(requests);
+        render();
       }, UPDATE_CONFIRMATION_MS);
     }
     visible.set(next);
   }
   return {
     subscribe: visible.subscribe,
-    show,
+    show(cards: SidebarCard[], canOffer = true, turn?: typeof chooseStory) {
+      requests = cards;
+      ready = canOffer;
+      chooseStory = turn;
+      render();
+    },
     dismiss(card: SidebarCard) {
       if (!isStep(card)) return;
       step = null;
       storage.setItem(dismissedCard(card.id), "1");
-      show(requests);
+      render();
     },
     destroy() { clearTimeout(timer); },
   };

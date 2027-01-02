@@ -58,6 +58,46 @@ function setupRequests(press: () => void) {
 }
 
 describe("the update cover and sidebar", () => {
+  it("waits for the visible sidebar, rotates independent of arrival order and keeps a story through interruptions", async () => {
+    const storage = new Map<string, string>();
+    const open = () => sidebarQueue({ getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) });
+    const offer = (id: string): SidebarCard => ({ id, kind: "offer", title: id, size: "medium" });
+    const a = offer("a"), b = offer("b"), story = offer("story");
+    const first = open();
+    first.show([b], false);
+    expect(get(first)).toBeNull();
+    first.show([b, a]);
+    expect(get(first)).toBe(a);
+    first.show([a, b]);
+    expect(get(first)).toBe(a);
+    const second = open();
+    second.show([a, b]);
+    expect(get(second)).toBe(b);
+    second.dismiss(b);
+    expect(get(second)).toBeNull();
+    const third = open();
+    const choose = vi.fn(async () => story);
+    const notice: SidebarCard = { ...a, id: "notice", kind: "notice" };
+    third.show([a], false, choose);
+    third.show([a, notice], true, choose);
+    expect(choose).not.toHaveBeenCalled();
+    third.show([a, b], true, choose);
+    third.show([a], true, choose);
+    await vi.waitFor(() => expect(get(third)).toBe(story));
+    third.show([a, { ...b, id: "work", phase: "running" }], true, choose);
+    expect(get(third)?.id).toBe("work");
+    third.show([a], true, choose);
+    expect(get(third)).toBe(story);
+    third.dismiss(story);
+    expect(get(third)).toBeNull();
+    expect(choose).toHaveBeenCalledOnce();
+    const resumed = open();
+    resumed.show([{ ...a, phase: "running" }], true, choose);
+    const retry = { ...a, action: "Try again" };
+    resumed.show([retry], true, choose);
+    expect(get(resumed)).toBe(retry);
+  });
+
   it("shows one sidebar card through an outage, an update, dismissal and completion on another device, dates the sticker offer, and carries a month from its offer to its page", async () => {
     const failed = at("failed", { attempt, allowed_actions: ["retry"] });
     expect(updatePresentation({ ...base, status: undefined }).state).toBeNull();
