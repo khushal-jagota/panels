@@ -7,6 +7,7 @@ import {
 } from './configuration.ts';
 
 export const IDLE_SWEEP = `export default async ({ idle_agents, memory, ask_agent, wake }) => {
+  const accountId = 'ACCOUNT_ID';
   const rows = await idle_agents({ minutes: 60 });
   const seen = new Set(memory.seen);
   const notes = [];
@@ -14,7 +15,7 @@ export const IDLE_SWEEP = `export default async ({ idle_agents, memory, ask_agen
     let answer;
     try {
       ({ answer } = await ask_agent({
-        account_id: 'ACCOUNT_ID', model: 'claude-haiku-5-5', reasoning: 'low',
+        account_id: accountId, model: 'claude-haiku-5-5', reasoning: 'low',
         text: JSON.stringify(row),
         question: 'Can the wait end? Flag missed replies or requests nobody sent. If evidence is missing, choose unclear.',
         answers: ['valid', 'stuck', 'unclear'],
@@ -49,6 +50,7 @@ export default async ({ read, wake, finish }) => {
 Keep a position in mail and check a batch at a time.
 
 export default async ({ memory, read, ask_agent, wake }) => {
+  const accountId = 'ACCOUNT_ID';
   // One look does only a part. The rest waits in the memory for the next look.
   let { checkpoint, queue = [], faults = [] } = memory;
   if (queue.length < 10) {
@@ -58,7 +60,7 @@ export default async ({ memory, read, ask_agent, wake }) => {
   }
   for (const mail of queue.splice(0, 10)) {
     const { answer } = await ask_agent({
-      account_id: 'ACCOUNT_ID', model: 'claude-haiku-5-5', reasoning: 'low',
+      account_id: accountId, model: 'claude-haiku-5-5', reasoning: 'low',
       text: mail.sender + ': ' + mail.subject,
       question: 'Does this mail report a fault in the app?',
       answers: ['yes', 'no'],
