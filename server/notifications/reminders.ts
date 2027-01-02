@@ -16,7 +16,7 @@ export function enqueue_reminder(
   notification: ReminderNotification,
   now: number,
 ): void {
-  withdraw_reminder(tx, recipient_id, name);
+  withdraw_reminder(tx, name);
   tx.run(
     `INSERT INTO notification_reminders(tag,recipient_id,name,content,created_at)
      VALUES(?,?,?,?,?)`,
@@ -24,6 +24,6 @@ export function enqueue_reminder(
   );
 }
 
-export function withdraw_reminder(tx: TransactionSql, recipient_id: string, name: string): void {
-  tx.run('DELETE FROM notification_reminders WHERE recipient_id=? AND name=?', [recipient_id, name]);
+export function withdraw_reminder(tx: TransactionSql, name: string): void {
+  tx.run('DELETE FROM notification_reminders WHERE name=?', [name]);
 }
