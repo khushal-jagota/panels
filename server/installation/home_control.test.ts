@@ -30,6 +30,7 @@ import {
 import { ReleaseCommandTimedOut } from '../environments/release/process.ts';
 import { with_installer_lock } from '../environments/write_admission.ts';
 import { mac_installation_paths, plist } from '../executor/machine/platform.ts';
+import { claude_saved_paths } from '../drivers/claude/saved_paths.ts';
 import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { MachineServerLink } from '../server_link/machine.ts';
@@ -71,6 +72,26 @@ import {
   joined_machine_unit,
   unit_command,
 } from './service_definition.ts';
+
+/** The keychain of a Mac, by the name of each entry. No test reads the one of this computer. */
+const keychain = vi.hoisted(() => new Map<string, string>());
+vi.mock('node:child_process', async (original) => {
+  const real = await original<typeof import('node:child_process')>();
+  const security = (args: string[], input?: string) => {
+    const name = args[args.indexOf('-s') + 1]!;
+    const copy = args[0] === '-i' ? / -s "([^"]+)" -X "([^"]+)"/.exec(input!)! : null;
+    const found = copy !== null || keychain.has(name);
+    const stdout = args[0] === 'find-generic-password' ? `${keychain.get(name)}\n` : '';
+    if (copy) keychain.set(copy[1]!, Buffer.from(copy[2]!, 'hex').toString());
+    if (args[0] === 'delete-generic-password') keychain.delete(name);
+    return { status: found ? 0 : 44, stdout };
+  };
+  const spawnSync = (file: string, args: string[], options?: { input?: string }) =>
+    file === '/usr/bin/security'
+      ? security(args, options?.input)
+      : real.spawnSync(file, args, options);
+  return { ...real, spawnSync };
+});
 
 type System = 'linux' | 'darwin';
 const ports = new Set<number>();
@@ -982,6 +1003,14 @@ async function home_moves(system: System): Promise<void> {
     earlier_executor_link_socket_path(join(t.f.usual, 'data/planner.db')),
   );
   const with_joined = t.f.snapshot();
+  /** The entry of an added account of Claude, whose name has the path of its folder. */
+  const entry_of = (machine: string, account: string) => {
+    const folder = join(machine, 'agent-accounts/claude', account);
+    mkdirSync(folder, { recursive: true });
+    return claude_saved_paths.keychain_entries!(folder)[0]!;
+  };
+  keychain.clear();
+  keychain.set(entry_of(join(t.f.usual, 'machine/data'), 'acc_first'), 'first');
   const first = t.programs();
   const { from: old, to: now } = t.plan.root;
   t.write_during_it();
@@ -998,6 +1027,9 @@ async function home_moves(system: System): Promise<void> {
   const linux = system === 'linux';
   // The joined machine beside the home gets its own new names later, in its own update.
   const new_joined = joined_moves(t.f, old_joined);
+  keychain.set(entry_of(join(now, 'machine/data'), 'acc_later'), 'later');
+  const joined_entry = entry_of(new_joined.root, 'acc_joined');
+  keychain.set(joined_entry, 'joined');
   {
     // An update came after the move. While it runs, the answer is no and nothing changes.
     const attempt = join(now, 'data/update-attempt.json');
@@ -1038,6 +1070,16 @@ async function home_moves(system: System): Promise<void> {
       }),
     );
     assert(existsSync(join(new_joined.root, MOVED_FOLDERS_FILE)));
+    // The folder of the joined machine starts with the name of the home's folder, and it stays.
+    if (!linux)
+      assert.deepEqual(
+        Object.fromEntries(keychain),
+        Object.fromEntries([
+          [entry_of(join(old, 'machine/data'), 'acc_first'), 'first'],
+          [entry_of(join(old, 'machine/data'), 'acc_later'), 'later'],
+          [joined_entry, 'joined'],
+        ]),
+      );
     assert.equal(
       readFileSync(join(old, 'data/files/managers/m/later.md'), 'utf8'),
       `See ${old}/data.\n`,
