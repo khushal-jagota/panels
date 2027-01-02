@@ -465,6 +465,43 @@ struct ConversationTranscriptRow: View {
         } else if let body = row.body, body.kind == "message_to_agent" {
             agentMessage(ConversationItemPresentation.messageSent(body, name: agentName(body.recipient, label: nil)), body: body,
                          failure: ConversationItemPresentation.sentFailureSentence(body.deliveryFailure), principal: body.recipient)
+        } else if let body = row.body, let memory = body.memory {
+            ConversationItemRow(line: ConversationItemLine(mark: .icon(.regularStaff), status: memory.running ? .running : .done,
+                                                           label: memory.label, preview: memory.preview), open: $open) {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(memory.steps.indices, id: \.self) { index in
+                        let step = memory.steps[index]
+                        let expanded = openedRows?.isOpen("\(row.id)|memory-\(index)") ?? .constant(false)
+                        let icon: ConversationItemIconName = step.label.contains("Look") ? .search :
+                            (step.slug != nil || step.label == "Gave it" ? .read : .edit)
+                        let line = ConversationItemLine(mark: .icon(icon), status: step.running == true ? .running : .done,
+                                                        label: step.label, preview: step.preview, ended: step.ended, failed: step.failed == true)
+                        ConversationItemRow(line: line, nested: true, open: expanded) {
+                            if let slug = step.slug {
+                                if expanded.wrappedValue {
+                                    CurrentMemoryPage(slug: slug, api: model.composer.persistenceAPI)
+                                }
+                            } else {
+                                ConversationItemWords {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        ForEach(step.lines.indices, id: \.self) { i in
+                                            Text(verbatim: (i > 0 || step.label == "Gave it" ? "• " : "") + step.lines[i])
+                                        }
+                                        if step.lines.isEmpty { Text(verbatim: step.preview) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if model.lens == .full {
+                        ConversationItemRow(line: ConversationItemLine(mark: .icon(.read), label: "Whole text"), nested: true,
+                                            open: openedRows?.isOpen("\(row.id)|memory-original") ?? .constant(false)) {
+                            ConversationItemWords { piecesWithStrip }
+                        }
+                    }
+                }.padding(.leading, 8).padding(.trailing, 4).padding(.bottom, 8)
+            }
+            .accessibilityIdentifier("conversation-regular-staff-message")
         } else if let body = row.body, body.isPrompt, !row.own, body.isFromRegularStaff {
             ConversationItemRow(line: ConversationItemPresentation.regularStaffMessage(memoryPages: body.memoryPages), open: $open) {
                 ConversationItemWords { piecesWithStrip }
@@ -795,5 +832,25 @@ private struct ConversationManagerRow: View {
                     lookup = .deleted
                 } catch { }
             }
+    }
+}
+
+private struct CurrentMemoryPage: View {
+    private struct Page: Decodable, Sendable { let text: String }
+    let slug: String
+    let api: APIClient?
+    @State private var text = "Loading…"
+
+    var body: some View {
+        ScrollView {
+            Text(verbatim: text).frame(maxWidth: .infinity, alignment: .leading).padding(14)
+        }
+        .frame(maxHeight: 300)
+        .background(RegularStaffTheme.Item.well, in: RoundedRectangle(cornerRadius: 8))
+        .padding(6)
+        .task(id: slug) {
+            let page: Page? = try? await api?.get("/api/memory/current-page", query: [.init(name: "slug", value: slug)])
+            text = page.flatMap { $0.text.isEmpty ? nil : $0.text } ?? "This page is unavailable."
+        }
     }
 }

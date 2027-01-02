@@ -37,7 +37,7 @@ export function sends_regular_staff_message(payload: ToolCallStartedEventPayload
     .some((part) => /^(?:panels|staff)\s+send-message(?:\s|$)/.test(part.trim()));
 }
 
-function shell_command(payload: ToolCallStartedEventPayload): string {
+export function shell_command(payload: ToolCallStartedEventPayload): string {
   if (payload.detail !== null && payload.detail.startsWith('{')) {
     try {
       const input: unknown = JSON.parse(payload.detail);

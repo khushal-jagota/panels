@@ -185,6 +185,7 @@ export function _body(
   if (value === null) {
     throw new Error('Source does not produce a view row');
   }
+  if (value.kind === 'prompt' && row.memory) value.memory = row.memory;
   return value;
 }
 

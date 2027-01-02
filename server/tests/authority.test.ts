@@ -221,13 +221,18 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         copyFileSync(path, join(memory_folder.files, target, basename(path)));
       },
       use: async (name, input) =>
-        name === 'get_page' && /^(?:media|voice-notes)\//.test((input as { slug: string }).slug)
-          ? {
-              is_error: (input as { slug: string }).slug === 'media/' + 'b'.repeat(64),
-              text: JSON.stringify(input),
-              notices: [],
-            }
-          : { is_error: false, text: name, notices: [] },
+        name === 'get_page' && (input as { slug: string }).slug === 'books/gone'
+          ? { is_error: true, text: 'page_not_found', notices: [] }
+          : name === 'get_page' && (input as { slug: string }).slug === 'books/atlas'
+            ? { is_error: false, text: JSON.stringify({ content: 'Atlas' }), notices: [] }
+            : name === 'get_page' &&
+                /^(?:media|voice-notes)\//.test((input as { slug: string }).slug)
+              ? {
+                  is_error: (input as { slug: string }).slug === 'media/' + 'b'.repeat(64),
+                  text: JSON.stringify(input),
+                  notices: [],
+                }
+              : { is_error: false, text: name, notices: [] },
       bring: async () => null,
       night: async () => null,
       read: async () => {},
@@ -602,12 +607,21 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       activity: 'on',
       problem: { kind: 'no_model' },
     });
+    expect((await app.inject('/api/memory/current-page?slug=books%2Fgone')).json()).toEqual({
+      text: 'This page no longer exists.',
+    });
     for (const [headers, allowed] of [
       [workerHeaders, true],
       [managerHeaders, true],
       [chiefHeaders, true],
       [{ authorization: 'Bearer invalid' }, false],
     ] as const) {
+      const page = await app.inject({
+        url: '/api/memory/current-page?slug=books%2Fatlas',
+        headers,
+      });
+      expect(page.statusCode).toBe(allowed ? 200 : 400);
+      if (allowed) expect(page.json()).toEqual({ text: 'Atlas' });
       for (const name of ['get_page', 'put_page']) {
         const url = `/api/memory/commands/${name}`;
         const answer = await app.inject({ method: 'POST', url, headers, payload: { slug: 'a' } });
