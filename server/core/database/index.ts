@@ -309,6 +309,8 @@ interface ReadAccessOptions {
   busyTimeoutMs?: number;
   /** How many compiled statements the connection keeps. */
   statementLimit?: number;
+  /** Optional SQLite page cache size in KiB for long-lived screen readers. */
+  cacheSizeKiB?: number;
 }
 export function createReadAccess(path: string, options: ReadAccessOptions = {}): ReadAccess {
   return createConfiguredReadAccess(path, options);
@@ -357,8 +359,8 @@ function createConfiguredReadAccess(
       connection.pragma('foreign_keys = ON');
       connection.pragma('recursive_triggers = ON');
     }
-    // Negative sizes are KiB: give read connections 64 MiB instead of SQLite's 2 MiB default.
-    connection.pragma('cache_size = -65536');
+    if (options.cacheSizeKiB !== undefined)
+      connection.pragma(`cache_size = -${Math.trunc(options.cacheSizeKiB)}`);
   } catch (error) {
     try {
       cleanup.close();
@@ -439,7 +441,7 @@ function openDatabase(
     writer.pragma(role === 'main' ? 'cache_size = -262144' : 'cache_size = -8192');
     // Checkpoint on the background thread before a foreground save reaches SQLite's 1,000-page threshold.
     if (role === 'results') writer.pragma('wal_autocheckpoint = 512');
-    reader = createReadAccess(path);
+    reader = createReadAccess(path, role === 'main' ? { cacheSizeKiB: 65536 } : {});
   } catch (error) {
     writer.close();
     throw error;
