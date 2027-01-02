@@ -185,9 +185,12 @@ export type SeriesDays = 'only_this' | 'this_and_following' | 'whole_series';
  * change, because an undo has no words.
  */
 export interface EventData {
-  /** Null for an event that is no day of a series. */
+  /** Null for an event that does not repeat, and for the series itself. */
   readonly day: OriginalStart | null;
-  /** Null if `day` is null, or if the author did not say. Then the writer asks with `choose`. */
+  /**
+   * What a change of `day` means. Null if `day` is null. Also null if the author did not say, and
+   * then the writer asks with `choose`.
+   */
   readonly days: SeriesDays | null;
   readonly fields: ChangedFields;
 }

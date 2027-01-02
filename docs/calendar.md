@@ -28,6 +28,9 @@ Regular Staff keeps a fast copy of Google and Outlook calendars in the home. Goo
 
 A change of an event goes through the one way in of [`server/things/`](things.md), as each change does. That form says who, when and the state. `EventData` is the part inside: the fields that change, and which days of a series. To make an event, `saw` is null and `wants` has the fields. To delete one, or one day, `wants` is null and `saw` names the day. If it is not clear which days or which account is meant, the writer asks, and the answer comes back as `EventWords`.
 
+- "This and following" is one change with `days: 'this_and_following'`. The writer makes two lines from it, the new series and the end of the old one, with the same `together`. So an undo takes back both or none.
+- The record joins lines of one act that are about the same field. So the `field` of a line about one day also names the day, as `when@2027-01-12T09:30:00Z`. Otherwise two days of one series that change in one act become one line, and an undo brings back the wrong day.
+
 ## A service
 
 - It gets a `Speak` for each call, and asks only through it. So it does not know who asks, and it opens no login. The way to speak comes from Connections, whose `run` can also throw, for example when an account is not approved. Who makes the `Speak` turns that into a failed answer.
