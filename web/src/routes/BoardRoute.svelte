@@ -165,7 +165,7 @@
     const active=new Set([...workspace.managers.filter(item=>item.archived_at==null),...workspace.settledManagers].map(item=>item.id));
     untrack(()=>forgetArchived(active));
   });
-  let presentation = $state<WorkspaceRailPresentation>({rail:buildWorkspaceRail([]), settledOpen:false});
+  let presentation = $state.raw<WorkspaceRailPresentation>({rail:buildWorkspaceRail([]), settledOpen:false});
   let railScroll = $state<HTMLElement | null>(null);
   const managerCards = () => [...(railScroll?.querySelectorAll<HTMLElement>(".manager-card:not(.chief)") ?? [])];
   // Manager cards differ in height, so the gaps around them are an estimate from the first cards.

@@ -32,7 +32,8 @@ let wait: ReturnType<typeof setTimeout> | undefined, lookBack: ReturnType<typeof
 let editor: { pop: HTMLElement; hero: AvatarMotion } | null = null;
 let installed = false;
 
-const motionOff = () => matchMedia("(prefers-reduced-motion: reduce)");
+let motionQuery: MediaQueryList | null = null;
+const motionOff = () => (motionQuery ??= matchMedia("(prefers-reduced-motion: reduce)"));
 const reduced = () => motionOff().matches || document.hidden;
 
 function paint(o: AvatarMotion) { paintFelt(o.el, o.px, o.role, o.look, o, TILT_ROOM); }

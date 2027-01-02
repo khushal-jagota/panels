@@ -144,7 +144,9 @@ function layer(kind: number, look: FeltLook, mini: boolean, full: boolean): HTML
   const { colour: col, markStep, blackAndWhite } = look, tone = blackAndWhite ? undefined : look.tone, colourDyes = AVATAR_COLOURS.length * 4 + 2;
   const plainKey = blackAndWhite ? colourDyes - 2 + (mini ? 1 : 0) : col * 4 + (markStep === "lit" ? 3 : markStep === "rest" ? 2 : mini ? 1 : 0);
   const dyeKey = plainKey + colourDyes * (tone === "softer" ? 2 : tone ? 1 : 0);
-  const key = kind * colourDyes * 3 + dyeKey, cache = full ? large : layers, limit = full ? 3 : 40;
+  // Large-card sidebar mode draws 104px avatars (px > 80) with both "rest" and "lit" states,
+  // so keep enough large layers to avoid 344x344 Oklab thrashing during hover/scroll animations.
+  const key = kind * colourDyes * 3 + dyeKey, cache = full ? large : layers, limit = full ? 48 : 40;
   const cached = cache.get(key);
   if (cached) { cache.delete(key); cache.set(key, cached); return cached; }
   const { image, packed } = workspace();

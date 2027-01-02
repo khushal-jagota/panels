@@ -15,13 +15,23 @@ const drafts = $state<Record<string, Look>>({});
 export function setDraft(owner: AvatarOwner, look: Look) { drafts[ownerKey(owner)] = look; }
 export function clearDraft(owner: AvatarOwner) { delete drafts[ownerKey(owner)]; }
 
+const managersById = new WeakMap<AvatarsResponse, Map<string, ManagerAvatarEntry>>();
+function managerEntry(data: AvatarsResponse, id: string): ManagerAvatarEntry | null {
+  let index = managersById.get(data);
+  if (!index) {
+    index = new Map(data.managers.map((entry) => [entry.id, entry]));
+    managersById.set(data, index);
+  }
+  return index.get(id) ?? null;
+}
+
 export function savedEntry(data: AvatarsResponse | undefined, owner: AvatarOwner): Entry | null {
   if (owner.kind === "sticker") {
     const look = stickerLook(owner.id);
     return look && { ...look, avatar_default: look.avatar, colour_default: look.colour };
   }
   if (!data) return null;
-  return owner.kind === "chief" ? data.chief : data.managers.find((entry) => entry.id === owner.id) ?? null;
+  return owner.kind === "chief" ? data.chief : managerEntry(data, owner.id);
 }
 export function shownAvatar(data: AvatarsResponse | undefined, owner: AvatarOwner): Look | null {
   const entry = savedEntry(data, owner);
