@@ -40,3 +40,5 @@ People supplies the `people.ties` writer. Each tie has a stable ID. A return to 
 Inside People, `ties_of` takes a viewer and either page. It returns the tie, the label for that side and the input for Placing. Messages travel from the first page to the second for jobs and deal roles. A custom kind supplies both labels and its own message setting. Placing uses the full history, including jobs with no known start. Both supplied dates count as whole local days.
 
 The writer checks the previous value again during the write, including for Undo. A group succeeds or stops together. Restore leaves jobs alone. Things owns the change record and chooses the act to undo.
+
+Inside People, `tie_kinds(sql, viewer)` lists the built-in and custom kinds available to the viewer. A tie stores the kind ID. A custom kind has one record for both labels and the message setting. Pass that record through `tie_change` to create, edit or remove it. Its change line names the kind, so Undo applies once for all ties that use it. Remove or reassign those ties before deleting the kind.
