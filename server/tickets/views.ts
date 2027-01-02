@@ -431,6 +431,7 @@ function summary_records(
   sql: ReadSql,
   search: string | null,
   listed: ListedTickets,
+  limit_offset?: { limit: number; offset: number },
 ): SummaryRecord[] {
   const match = search ? text_index_match(search) : null;
   const text = search && match === null ? ',t.recap,t.field_values,t.pending_proposal' : '';
@@ -440,13 +441,31 @@ function summary_records(
     match === null
       ? ''
       : ' AND (t.integrity_error_reason IS NOT NULL OR t.id IN (SELECT ticket_id FROM ticket_search_documents WHERE id IN (SELECT rowid/4 FROM ticket_search WHERE ticket_search MATCH ?)))';
+  const paging = limit_offset ? ' LIMIT ? OFFSET ?' : '';
+  const all_params: (string | number)[] = match === null ? [...params] : [...params, match];
+  if (limit_offset) all_params.push(limit_offset.limit, limit_offset.offset);
+  if (limit_offset && match === null) {
+    // Pick and order the page from the covering index first, then look up JSON and joins only for
+    // the rows on this page.
+    return sql.all<SummaryRecord>(
+      `SELECT t.id,r.value,t.done_at,p.name AS project_name,m.title AS manager_title,h.name AS machine_name FROM (SELECT t.id,t.done_at,t.created_at,t.manager_id FROM tickets t INDEXED BY idx_tickets_list WHERE ${where} AND EXISTS (SELECT 1 FROM navigation_records r WHERE r.kind='ticket' AND r.id=t.id) ORDER BY t.done_at IS NOT NULL,t.done_at DESC,t.created_at,t.id LIMIT ? OFFSET ?) t CROSS JOIN navigation_records r INDEXED BY sqlite_autoindex_navigation_records_1 ON r.kind='ticket' AND r.id=t.id LEFT JOIN ${ORDINARY_MANAGERS} m ON m.id=t.manager_id LEFT JOIN projects p ON p.id=json_extract(r.value,'$.project_id') LEFT JOIN machines h ON h.machine_id=json_extract(r.value,'$.machine_id') ORDER BY t.done_at IS NOT NULL,t.done_at DESC,t.created_at,t.id`,
+      all_params,
+    );
+  }
   // The index picks and orders the Tickets, then each summary is one lookup. Left to choose, SQLite
   // walks through the long text of every Ticket to its `done_at`, or builds an index of every
   // summary for one request. So the query names both steps.
   return sql.all<SummaryRecord>(
-    `SELECT t.id,r.value,t.done_at,p.name AS project_name,m.title AS manager_title,h.name AS machine_name${text} FROM tickets t INDEXED BY idx_tickets_list CROSS JOIN navigation_records r INDEXED BY sqlite_autoindex_navigation_records_1 ON r.kind='ticket' AND r.id=t.id LEFT JOIN ${ORDINARY_MANAGERS} m ON m.id=t.manager_id LEFT JOIN projects p ON p.id=json_extract(r.value,'$.project_id') LEFT JOIN machines h ON h.machine_id=json_extract(r.value,'$.machine_id') WHERE ${where}${found} ORDER BY t.done_at IS NOT NULL,t.done_at DESC,t.created_at,t.id`,
-    match === null ? params : [...params, match],
+    `SELECT t.id,r.value,t.done_at,p.name AS project_name,m.title AS manager_title,h.name AS machine_name${text} FROM tickets t INDEXED BY idx_tickets_list CROSS JOIN navigation_records r INDEXED BY sqlite_autoindex_navigation_records_1 ON r.kind='ticket' AND r.id=t.id LEFT JOIN ${ORDINARY_MANAGERS} m ON m.id=t.manager_id LEFT JOIN projects p ON p.id=json_extract(r.value,'$.project_id') LEFT JOIN machines h ON h.machine_id=json_extract(r.value,'$.machine_id') WHERE ${where}${found} ORDER BY t.done_at IS NOT NULL,t.done_at DESC,t.created_at,t.id${paging}`,
+    all_params,
   );
+}
+function summary_record_count(sql: ReadSql, listed: ListedTickets): number {
+  const { where, params } = listed_where(listed);
+  return sql.get<{ count: number }>(
+    `SELECT count(*) AS count FROM tickets t CROSS JOIN navigation_records r ON r.kind='ticket' AND r.id=t.id WHERE ${where}`,
+    params,
+  )!.count;
 }
 /** How many done and backlogged Tickets a live list hides, when index filters suffice. */
 function hidden_counts(
@@ -523,7 +542,7 @@ export function list_ticket_summaries_by_flags(
   checkPage(page);
   const matches: Json[] = [];
   const live_only = filters.active || !filters.include_terminal;
-  const records = summary_records(sql, filters.search, {
+  const listed: ListedTickets = {
     manager: filters.manager,
     manager_id,
     project_id,
@@ -536,7 +555,24 @@ export function list_ticket_summaries_by_flags(
         ? true
         : null,
     is_backlogged: filters.active ? false : filters.is_backlogged,
-  });
+  };
+  const sql_paged =
+    !filters.active &&
+    filters.search === null &&
+    filters.ticket_statuses.length === 0 &&
+    filters.excluded_ticket_statuses.length === 0 &&
+    filters.excluded_stages.length === 0 &&
+    (filters.stages.length === 0 || (filters.stages.length === 1 && filters.stages[0] === 'done'));
+  const total = sql_paged ? summary_record_count(sql, listed) : null;
+  const records =
+    total === 0
+      ? []
+      : summary_records(
+          sql,
+          filters.search,
+          listed,
+          sql_paged ? { limit: page.limit, offset: page.offset } : undefined,
+        );
   for (const row of records) {
     const v = JSON.parse(row.value) as Json;
     if (!in_manager(filters, v)) continue;
@@ -592,8 +628,8 @@ export function list_ticket_summaries_by_flags(
       activity_at: row.done_at ?? v.updated_at,
     });
   }
-  const tickets = matches.slice(page.offset, page.offset + page.limit);
-  return { tickets, page: pageFacts(matches.length, tickets.length, page) };
+  const tickets = sql_paged ? matches : matches.slice(page.offset, page.offset + page.limit);
+  return { tickets, page: pageFacts(total ?? matches.length, tickets.length, page) };
 }
 export interface TicketSummaryMatch {
   row: Json;

@@ -109,16 +109,17 @@ export function manager_deletion_blocks(sql: ReadSql, manager_id: string) {
     [manager_id, manager_id],
   );
 }
-export function blocked_ticket_ids(sql: ReadSql): Set<string> {
-  return new Set(
-    sql
-      .all<{
-        blocked_ticket_id: string;
-      }>(
-        "SELECT DISTINCT b.blocked_ticket_id FROM ticket_blocks b JOIN tickets blocker ON blocker.id=b.blocking_ticket_id WHERE blocker.stage != 'done' ORDER BY b.blocked_ticket_id",
-      )
-      .map((r) => r.blocked_ticket_id),
-  );
+export function blocked_ticket_ids(sql: ReadSql, manager_id?: string): Set<string> {
+  const rows =
+    manager_id === undefined
+      ? sql.all<{ blocked_ticket_id: string }>(
+          "SELECT DISTINCT b.blocked_ticket_id FROM ticket_blocks b JOIN tickets blocker ON blocker.id=b.blocking_ticket_id WHERE blocker.stage != 'done' ORDER BY b.blocked_ticket_id",
+        )
+      : sql.all<{ blocked_ticket_id: string }>(
+          "SELECT DISTINCT b.blocked_ticket_id FROM ticket_blocks b JOIN tickets child ON child.id=b.blocked_ticket_id JOIN tickets blocker ON blocker.id=b.blocking_ticket_id WHERE child.manager_id=? AND blocker.stage != 'done' ORDER BY b.blocked_ticket_id",
+          [manager_id],
+        );
+  return new Set(rows.map((r) => r.blocked_ticket_id));
 }
 export function is_blocked(sql: ReadSql, id: string): boolean {
   return (

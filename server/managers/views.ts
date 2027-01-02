@@ -1,7 +1,8 @@
 import { cloud_view } from '../cloud/view.ts';
 import { manager_conversation_history } from '../conversation/history/read.ts';
 import { apply_work_attention } from '../work_attention.ts';
-import { ORDINARY_MANAGERS } from './supervisors.ts';
+import { manager_agent_key, ORDINARY_MANAGERS } from './supervisors.ts';
+import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import { OWNER, PlannerError } from '../core/contracts.ts';
@@ -53,13 +54,61 @@ export function list_managers(
   archived = false,
 ): Record<string, unknown>[] {
   return sql
-    .all<{ id: string }>(
-      `SELECT id FROM ${ORDINARY_MANAGERS} WHERE archived_at IS ${archived ? 'NOT NULL' : 'NULL'}` +
-        (project_id === null ? '' : ' AND project_id=?') +
-        ` ORDER BY ${archived ? 'archived_at DESC' : 'sidebar_position'},id`,
+    .all<{
+      id: string;
+      title: string;
+      settled: number;
+      archived_at: number | null;
+      recap: string;
+      recap_updated_at: number | null;
+      page_revision: number;
+      page_character_count: number;
+      project_id: string | null;
+      project_name: string | null;
+      manager_backend: string;
+      manager_model: string;
+      manager_reasoning_effort: string | null;
+      manager_account_id: string | null;
+      conversation_id: string | null;
+      created_at: number;
+      updated_at: number;
+    }>(
+      `SELECT m.id,m.title,m.settled,m.archived_at,m.recap,m.recap_updated_at,m.page_revision,
+        CASE WHEN m.page IS NULL THEN 0 ELSE length(m.page) END AS page_character_count,
+        m.project_id,p.name AS project_name,m.manager_backend,m.manager_model,
+        m.manager_reasoning_effort,m.manager_account_id,a.conversation_id,m.created_at,m.updated_at
+       FROM ${ORDINARY_MANAGERS} m
+       LEFT JOIN projects p ON p.id=m.project_id
+       LEFT JOIN agents a ON a.agent_key='manager_'||m.id
+       WHERE m.archived_at IS ${archived ? 'NOT NULL' : 'NULL'}` +
+        (project_id === null ? '' : ' AND m.project_id=?') +
+        ` ORDER BY ${archived ? 'm.archived_at DESC' : 'm.sidebar_position'},m.id`,
       project_id === null ? [] : [project_id],
     )
-    .map((row) => manager_detail(sql, row.id));
+    .map((row) => ({
+      id: row.id,
+      title: row.title,
+      settled: Boolean(row.settled),
+      archived_at: row.archived_at,
+      recap: row.recap,
+      recap_updated_at: row.recap_updated_at,
+      page_revision: row.page_revision,
+      page_character_count: row.page_character_count,
+      project_id: row.project_id,
+      project: row.project_name,
+      manager: {
+        agent_key: manager_agent_key(row.id),
+        launch_configuration: {
+          employee_backend: parse_backend_instance_id(row.manager_backend),
+          employee_launch_model: row.manager_model,
+          employee_launch_reasoning_effort: row.manager_reasoning_effort,
+          employee_account_id: row.manager_account_id,
+        },
+        conversation_id: row.conversation_id ?? null,
+      },
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+    }));
 }
 export function list_manager_summaries(
   sql: ReadSql,
@@ -95,26 +144,38 @@ export function list_manager_summaries(
       (filters.settled === null ? '' : ` AND settled=${Number(filters.settled)}`);
   const count = count_where(state);
   const rows = sql
-    .all<{ id: string }>(
-      `SELECT id FROM ${ORDINARY_MANAGERS} WHERE ${state}${matching} ORDER BY ${archived ? 'archived_at DESC' : 'sidebar_position'},id LIMIT ? OFFSET ?`,
+    .all<{
+      id: string;
+      title: string;
+      settled: number;
+      archived_at: number | null;
+      project_id: string | null;
+      project_name: string | null;
+      created_at: number;
+      updated_at: number;
+      recap: string;
+      recap_updated_at: number | null;
+    }>(
+      `SELECT m.id,m.title,m.settled,m.archived_at,m.project_id,p.name AS project_name,
+        m.created_at,m.updated_at,m.recap,m.recap_updated_at
+       FROM ${ORDINARY_MANAGERS} m
+       LEFT JOIN projects p ON p.id=m.project_id
+       WHERE ${state}${matching} ORDER BY ${archived ? 'm.archived_at DESC' : 'm.sidebar_position'},m.id LIMIT ? OFFSET ?`,
       [...values, page.limit, page.offset],
     )
-    .map((row) => {
-      const item = read_manager(sql, row.id).item;
-      return {
-        id: item.id,
-        title: item.title,
-        settled: item.settled,
-        archived_at: item.archived_at,
-        project_id: item.project_id,
-        project: item.project_name,
-        created_at: item.created_at,
-        updated_at: item.updated_at,
-        recap: item.recap,
-        recap_preview: recap_preview(item.recap),
-        recap_updated_at: item.recap_updated_at,
-      };
-    });
+    .map((row) => ({
+      id: row.id,
+      title: row.title,
+      settled: Boolean(row.settled),
+      archived_at: row.archived_at,
+      project_id: row.project_id,
+      project: row.project_name,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+      recap: row.recap,
+      recap_preview: recap_preview(row.recap),
+      recap_updated_at: row.recap_updated_at,
+    }));
   const facts = pageFacts(count, rows.length, page);
   if (archived || filters.settled === true) return { managers: rows, page: facts };
   const not_shown: { settled?: number; archived?: number } = {};
@@ -138,7 +199,16 @@ export function read_manager_workspace(sql: ReadSql, id: string) {
   return result;
 }
 function manager_tickets(sql: ReadSql, id: string): Record<string, unknown>[] {
-  const blocked = blocked_ticket_ids(sql);
+  const blocked = blocked_ticket_ids(sql, id);
+  const parsed_workflows = new Map<string, ReturnType<typeof workflow_from_json>>();
+  const parse_workflow = (raw: string) => {
+    let parsed = parsed_workflows.get(raw);
+    if (!parsed) {
+      parsed = workflow_from_json(raw);
+      parsed_workflows.set(raw, parsed);
+    }
+    return parsed;
+  };
   return sql
     .all<
       {
@@ -162,8 +232,7 @@ function manager_tickets(sql: ReadSql, id: string): Record<string, unknown>[] {
     )
     .map((ticket) => {
       // Done has no gating field or stage ownership, so its workflow stays on disk.
-      const workflow =
-        ticket.workflow_json === null ? null : workflow_from_json(ticket.workflow_json);
+      const workflow = ticket.workflow_json === null ? null : parse_workflow(ticket.workflow_json);
       const stage = workflow && stage_definition(workflow, ticket.stage);
       const { stage_reviewers, ceiling_holder } = workflow
         ? review_plan(workflow, ticket.stage, JSON.parse(ticket.stage_reviewers))
