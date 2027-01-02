@@ -538,11 +538,13 @@ export function tickets_with_later_words(sql: ReadSql, date: string, time_zone: 
   return [...new Set(ids)];
 }
 /** A question of an agent gets its answer in a turn, so a turn or a prompt shows each one. */
+const CONVERSATIONS_AT_WORK_LOOKBACK_SECONDS = 86400;
+
 function conversations_at_work(sql: ReadSql, from: number, until: number): ReadonlySet<string> {
   const rows = sql.all<{ conversation_id: string }>(
-    `SELECT DISTINCT conversation_id FROM conversation_events
-     WHERE kind IN ('prompt','agent_turn_started','message_to_owner','message_to_agent','agent_message') AND created_at>=? AND created_at<?`,
-    [from, until],
+    `SELECT DISTINCT conversation_id FROM conversation_events INDEXED BY work_turn_dates
+     WHERE kind IN ('prompt','agent_turn_started') AND created_at>=? AND created_at<?`,
+    [from - CONVERSATIONS_AT_WORK_LOOKBACK_SECONDS, until],
   );
   return new Set(rows.map(({ conversation_id }) => conversation_id));
 }
