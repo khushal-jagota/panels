@@ -29,6 +29,7 @@
     "graphql": "17.1.0",
     "https-proxy-agent": "9.1.0",
     "koffi": "3.3.7",
+    "libphonenumber-js": "1.13.19",
     "smol-toml": "1.9.1",
     "yaml": "2.8.1",
     "markdown-it": "15.0.3",
