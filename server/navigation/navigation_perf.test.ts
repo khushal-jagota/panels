@@ -10,6 +10,10 @@ import {
   JOURNAL_SCHEMA,
 } from '../executor/machine/storage/journal_schema.ts';
 import { RetentionTracker } from './delivery/retention.ts';
+import { ScopedDelivery } from './delivery/runtime.ts';
+import type { CurrentAuthority, CurrentViewSnapshot, ViewRequest } from '../shared/navigation.ts';
+import type { LiveFrame, LiveSink } from '../live_updates/contracts.ts';
+import { SCHEMA_VERSION, type NavigationAuthority } from './contracts.ts';
 import { reorderGroup } from './views/ordered.ts';
 import { binaryCompare, sortKey } from './views/ordering.ts';
 
@@ -156,6 +160,199 @@ describe('navigation engine and executor journal performance optimizations', () 
       ).toContain('commands_unpublished');
     } finally {
       sqlite.close();
+    }
+  });
+
+  test('ScopedDelivery reads present coverage for cache key and never serves a snapshot older than a stream', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'panels-nav-cache-rev-'));
+    const db = createDatabaseFromSeed(join(dir, 'test.sqlite'), application_schema_seed, () => {});
+    const delivery = new ScopedDelivery(db);
+    try {
+      db.write((tx) => {
+        tx.run(
+          "INSERT OR REPLACE INTO navigation_meta(singleton,epoch,revision,schema_version,scope) VALUES(1,'e1',10,?,'test')",
+          [SCHEMA_VERSION],
+        );
+      });
+      const authority: NavigationAuthority = {
+        validate: () => {},
+        watch: () => () => {},
+      } as unknown as NavigationAuthority;
+      const token = { permit: { installation_id: 'inst-1' } } as unknown as CurrentAuthority;
+      const makeSink = () => {
+        const frames: LiveFrame[] = [];
+        const sink: LiveSink = {
+          write: (frame) => {
+            if (frame) frames.push(frame);
+            return true;
+          },
+          drain: async () => {},
+          end: () => {},
+          on_closed: () => {},
+        };
+        return { sink, frames };
+      };
+      const makeRequest = (offset: number): ViewRequest =>
+        ({
+          profile: 'default',
+          locale: 'en-US',
+          windows: [
+            {
+              window_id: `w_${offset}`,
+              section: 'active_tickets',
+              owner: { kind: 'chief' },
+              offset,
+              limit: 10,
+            },
+          ],
+        }) as unknown as ViewRequest;
+      const makeSnapshot = (rev: number, windowId: string): CurrentViewSnapshot =>
+        ({
+          event: 'snapshot',
+          mode: 'full',
+          coverage: {
+            scope: 'test',
+            schema_version: SCHEMA_VERSION,
+            semantics: 'v1',
+            epoch: 'e1',
+            revision: String(rev),
+          },
+          content_version: `v-${rev}-${windowId}`,
+          content: {
+            records: [],
+            windows: [{ window_id: windowId, items: [], total: 0 }],
+            counts: {},
+            working_tickets: [],
+          },
+        }) as unknown as CurrentViewSnapshot;
+
+      // Stream A opens at rev 10 for window 0 -> caches rev 10 for window 0.
+      const sinkA = makeSink();
+      const req0 = makeRequest(0);
+      const streamA = delivery.open(sinkA.sink, authority, token, req0, () =>
+        makeSnapshot(10, 'w_0'),
+      );
+      await new Promise((r) => setTimeout(r, 10));
+      expect(JSON.parse(sinkA.frames[0]!.data).coverage.revision).toBe('10');
+
+      // Commit advances DB to rev 11 WITHOUT running poll().
+      db.write((tx) => {
+        tx.run('UPDATE navigation_meta SET revision=11 WHERE singleton=1');
+      });
+
+      // Stream B opens at rev 11 for window 1, then rescopes to window 0 (previously cached at rev 10).
+      const sinkB = makeSink();
+      const req1 = makeRequest(1);
+      const streamB = delivery.open(sinkB.sink, authority, token, req1, () =>
+        makeSnapshot(11, 'w_1'),
+      );
+      await new Promise((r) => setTimeout(r, 10));
+      expect(JSON.parse(sinkB.frames[0]!.data).coverage.revision).toBe('11');
+
+      let freshCalls = 0;
+      streamB.rescope(req0, () => {
+        freshCalls += 1;
+        return makeSnapshot(11, 'w_0');
+      });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(freshCalls).toBe(1);
+      const rescopeFrame = JSON.parse(sinkB.frames[sinkB.frames.length - 1]!.data);
+      expect(rescopeFrame.event).toBe('rescope');
+      expect(rescopeFrame.coverage.revision).toBe('11');
+
+      streamA.close();
+      streamB.close();
+    } finally {
+      delivery.close();
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('ScopedDelivery bounds cached snapshots when scrolling across many windows without a revision change', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'panels-nav-cache-cap-'));
+    const db = createDatabaseFromSeed(join(dir, 'test.sqlite'), application_schema_seed, () => {});
+    const delivery = new ScopedDelivery(db);
+    try {
+      db.write((tx) => {
+        tx.run(
+          "INSERT OR REPLACE INTO navigation_meta(singleton,epoch,revision,schema_version,scope) VALUES(1,'e1',1,?,'test')",
+          [SCHEMA_VERSION],
+        );
+      });
+      const authority: NavigationAuthority = {
+        validate: () => {},
+        watch: () => () => {},
+      } as unknown as NavigationAuthority;
+      const token = { permit: { installation_id: 'inst-1' } } as unknown as CurrentAuthority;
+      const sink: LiveSink = {
+        write: () => true,
+        drain: async () => {},
+        end: () => {},
+        on_closed: () => {},
+      };
+      const makeRequest = (offset: number): ViewRequest =>
+        ({
+          profile: 'default',
+          locale: 'en-US',
+          windows: [
+            {
+              window_id: `w_${offset}`,
+              section: 'active_tickets',
+              owner: { kind: 'chief' },
+              offset,
+              limit: 10,
+            },
+          ],
+        }) as unknown as ViewRequest;
+      const makeSnapshot = (windowId: string): CurrentViewSnapshot =>
+        ({
+          event: 'snapshot',
+          mode: 'full',
+          coverage: {
+            scope: 'test',
+            schema_version: SCHEMA_VERSION,
+            semantics: 'v1',
+            epoch: 'e1',
+            revision: '1',
+          },
+          content_version: `v-1-${windowId}`,
+          content: {
+            records: [],
+            windows: [{ window_id: windowId, items: [], total: 0 }],
+            counts: {},
+            working_tickets: [],
+          },
+        }) as unknown as CurrentViewSnapshot;
+
+      let readsForWindow0 = 0;
+      const req0 = makeRequest(0);
+      const stream = delivery.open(sink, authority, token, req0, () => {
+        readsForWindow0 += 1;
+        return makeSnapshot('w_0');
+      });
+      await new Promise((r) => setTimeout(r, 10));
+      expect(readsForWindow0).toBe(1);
+
+      // Scroll through 20 distinct windows at the same revision to exceed the 16-entry cache cap.
+      for (let i = 1; i <= 20; i++) {
+        stream.rescope(makeRequest(i), () => makeSnapshot(`w_${i}`));
+        await new Promise((r) => setTimeout(r, 5));
+      }
+
+      // Window 0 was evicted by the cap, so returning to it must read fresh rather than hit an unbounded cache.
+      stream.rescope(req0, () => {
+        readsForWindow0 += 1;
+        return makeSnapshot('w_0');
+      });
+      await new Promise((r) => setTimeout(r, 10));
+      expect(readsForWindow0).toBe(2);
+
+      stream.close();
+    } finally {
+      delivery.close();
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

@@ -296,10 +296,15 @@ class ScopedStream {
   get ended(): boolean {
     return this.closed;
   }
+  get coverage(): Coverage {
+    return this.previous.coverage;
+  }
 }
+const SNAPSHOT_CACHE_LIMIT = 16;
 export class ScopedDelivery {
   private readonly lifetime: HttpRequestScope;
   private previous: Coverage | null = null;
+  private cachedCoverageKey: string | null = null;
   private readonly streams = new Set<ScopedStream>();
   private readonly snapshotCache = new Map<string, CurrentViewSnapshot>();
   private readonly retentionTracker = new RetentionTracker();
@@ -346,6 +351,7 @@ export class ScopedDelivery {
       const changed = compact(this.previous) !== compact(value.coverage);
       if (changed) {
         this.previous = value.coverage;
+        this.cachedCoverageKey = `${value.coverage.epoch}:${value.coverage.revision}`;
         this.snapshotCache.clear();
         for (const stream of this.streams) stream.notify(value);
       }
@@ -359,19 +365,39 @@ export class ScopedDelivery {
     token: CurrentAuthority,
     request: ViewRequest,
     snapshot: () => CurrentViewSnapshot,
+    streamCoverage?: () => Coverage | undefined,
   ): () => CurrentViewSnapshot {
     const requestKey = `${compact(token)}:${compact(request)}`;
     return () => {
-      if (!this.previous) return snapshot();
-      const key = `${this.previous.epoch}:${this.previous.revision}:${requestKey}`;
+      const current = this.database.read((sql) => coverage(sql));
+      const coverageKey = `${current.epoch}:${current.revision}`;
+      if (this.cachedCoverageKey !== coverageKey) {
+        this.snapshotCache.clear();
+        this.cachedCoverageKey = coverageKey;
+      }
+      const key = `${coverageKey}:${requestKey}`;
       let value = this.snapshotCache.get(key);
-      if (!value) {
+      if (value) {
+        this.snapshotCache.delete(key);
+        this.snapshotCache.set(key, value);
+      } else {
         value = snapshot();
         if (
-          value.coverage.epoch === this.previous.epoch &&
-          value.coverage.revision === this.previous.revision
-        )
+          value.coverage.epoch === current.epoch &&
+          value.coverage.revision === current.revision
+        ) {
+          if (this.snapshotCache.size >= SNAPSHOT_CACHE_LIMIT)
+            this.snapshotCache.delete(this.snapshotCache.keys().next().value!);
           this.snapshotCache.set(key, value);
+        }
+      }
+      const held = streamCoverage?.();
+      if (
+        held &&
+        value.coverage.epoch === held.epoch &&
+        Number(value.coverage.revision) < Number(held.revision)
+      ) {
+        return snapshot();
       }
       return value;
     };
@@ -385,7 +411,7 @@ export class ScopedDelivery {
     windowDeltas = false,
   ): { close(): void; rescope(request: ViewRequest, snapshot: () => CurrentViewSnapshot): void } {
     let stream: ScopedStream | undefined;
-    const read = this.cachedSnapshot(token, request, snapshot);
+    const read = this.cachedSnapshot(token, request, snapshot, () => stream?.coverage);
     try {
       const initial = read();
       stream = new ScopedStream(
@@ -409,7 +435,10 @@ export class ScopedDelivery {
     return {
       close: () => stream?.close(),
       rescope: (nextRequest, next) =>
-        stream?.rescope(nextRequest, this.cachedSnapshot(token, nextRequest, next)),
+        stream?.rescope(
+          nextRequest,
+          this.cachedSnapshot(token, nextRequest, next, () => stream?.coverage),
+        ),
     };
   }
   close(): void {
