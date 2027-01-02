@@ -2503,6 +2503,15 @@ const assertions: Record<string, UpgradeAssertion> = {
       ],
     };
   },
+  ts_20270319_page_words() {
+    return {
+      read: (sql) => [
+        sql.all('SELECT id FROM page_word_saves'),
+        sql.all('SELECT page_id FROM page_word_copies'),
+      ],
+      expected: [[], []],
+    };
+  },
   ts_20270318_hot_partial_indexes() {
     // Hot partial and secondary indexes keep queries off full-table scans without changing data.
     const plan = (sql: ReadSql, query: string, params: readonly (string | number)[] = []) =>

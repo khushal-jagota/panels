@@ -4,7 +4,6 @@ import {
   page_definition,
   page_links,
   page_words,
-  with_block_ids,
   write_markdown,
   type PageDocument,
   type PageMark,
@@ -413,26 +412,36 @@ ${'> '.repeat(120)}deep down
   );
 });
 
-test('a link names the block where it stands, and a block keeps its id', () => {
-  let count = 0;
-  const new_id = () => `n${++count}`;
-  const source =
-    'See [Autumn \\[draft\\] \\*plan\\*](#/docs/page/p1)\n\n![x](#/docs/file/f1)\n\n- [my **own** words](#/docs/page/p2?at=b3) [out](https://example.com)\n';
-  const page = with_block_ids(read_markdown(source, things), new_id);
-  const thing_at = (kind: string, id: string, part: string | null = null): PageThing => ({
-    kind,
-    id,
-    part,
+test('a link names the block where it stands', () => {
+  const at = (id: string, block: PageNode): PageNode => ({
+    ...block,
+    attrs: { ...block.attrs, id },
   });
-  expect(page_links(page, things.read_address)).toEqual([
-    { block: 'n1', to: thing_at('page', 'p1') },
-    { block: 'n2', to: thing_at('file', 'f1') },
-    { block: 'n3', to: thing_at('page', 'p2', 'b3') },
+  const page = page_of(
+    at('n1', paragraph('See ', thing('thing_link', 'page', 'p1'))),
+    at('n2', thing('thing_block', 'file', 'f1')),
+    {
+      type: 'bulletList',
+      content: [
+        item(
+          at(
+            'n3',
+            paragraph(
+              words('my ', link('#/docs/page/p2?at=b3')),
+              words('own', link('#/docs/page/p2?at=b3'), { type: 'bold' }),
+              words('out', link('https://example.com')),
+            ),
+          ),
+        ),
+      ],
+    },
+  );
+  expect(page_links(checked(page), things.read_address)).toEqual([
+    { block: 'n1', to: { kind: 'page', id: 'p1', part: null } },
+    { block: 'n2', to: { kind: 'file', id: 'f1', part: null } },
+    { block: 'n3', to: { kind: 'page', id: 'p2', part: 'b3' } },
   ]);
   expect(page_words(page, name_of).map(({ block }) => block)).toEqual(['n1', 'n2', 'n3']);
-  const copied = { ...page, content: [...page.content, page.content[0]!] };
-  const ids = with_block_ids(copied, new_id).content.map((block) => block.attrs?.id);
-  expect(ids).toEqual(['n1', 'n2', undefined, 'n4']);
 });
 
 test('a page refuses a link that runs a script', () => {

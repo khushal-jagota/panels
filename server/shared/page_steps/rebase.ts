@@ -14,7 +14,7 @@ export interface UnsentStep {
 const mirrors_of = (tr: Transform) =>
   tr.mapping as unknown as { setMirror(first: number, second: number): void };
 
-function try_step(tr: Transform, step: Step): boolean {
+export function try_step(tr: Transform, step: Step): boolean {
   try {
     return !tr.maybeStep(step).failed;
   } catch {

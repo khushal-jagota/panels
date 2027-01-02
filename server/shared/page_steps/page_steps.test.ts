@@ -1,8 +1,7 @@
 import { Step } from 'prosemirror-transform';
 import { expect, test } from 'vitest';
-import { page_schema } from './index.ts';
+import { START_OF_PAGE, page_schema, type PageSave } from './index.ts';
 import { words_in, write_at_random, type RandomHome } from './testing/random_writing.ts';
-import type { SentSteps } from './window_line.ts';
 
 function home_in_memory(): RandomHome {
   let page = page_schema.node(
@@ -14,22 +13,24 @@ function home_in_memory(): RandomHome {
       ]),
     ),
   );
-  const saves: (SentSteps & { at: number })[] = [];
-  let at = 0;
+  const saves: PageSave[] = [];
   return {
-    save: (_author, sent) => {
-      if (sent.at !== at) return false;
-      for (const json of sent.steps) {
+    save: (_author, { place, client, steps }) => {
+      if (place !== (saves.at(-1)?.id ?? START_OF_PAGE)) return false;
+      for (const json of steps) {
         const { doc, failed } = Step.fromJSON(page_schema, json).apply(page);
         if (!doc) throw new Error(failed!);
         page = doc;
       }
       page.check();
-      saves.push({ at, client: sent.client, steps: JSON.parse(JSON.stringify(sent.steps)) });
-      at += sent.steps.length;
+      saves.push({
+        id: `s${saves.length}`,
+        client,
+        steps: JSON.parse(JSON.stringify(steps)) as unknown[],
+      });
       return true;
     },
-    since: (from) => saves.filter((save) => save.at >= from),
+    since: (place) => saves.slice(saves.findIndex(({ id }) => id === place) + 1),
     page: () => page,
   };
 }

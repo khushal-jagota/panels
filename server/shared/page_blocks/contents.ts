@@ -6,10 +6,8 @@ import type {
   PageThing,
   PageThings,
 } from './contracts.ts';
-import { page_definition } from './definition.ts';
 import { thing_of } from './write_inline.ts';
 
-const has_id = (node: PageNode): boolean => 'id' in (page_definition.nodes[node.type].attrs ?? {});
 const id_of = (node: PageNode): string | null => (node.attrs?.id as string | undefined) ?? null;
 
 /** The blocks that hold words or a thing, in the order of the page. */
@@ -63,18 +61,4 @@ export function page_links(
     }
     return links;
   });
-}
-
-/** Gives an id to each block that has none, or that has the id of a block before it. */
-export function with_block_ids(page: PageDocument, new_id: () => string): PageDocument {
-  const seen = new Set<string>();
-  const visit = (node: PageNode): PageNode => {
-    const content = node.content ? { content: node.content.map(visit) } : {};
-    if (!has_id(node)) return { ...node, ...content };
-    const held = id_of(node);
-    const id = held === null || seen.has(held) ? new_id() : held;
-    seen.add(id);
-    return { ...node, attrs: { ...node.attrs, id }, ...content };
-  };
-  return { ...page, content: page.content.map(visit) };
 }

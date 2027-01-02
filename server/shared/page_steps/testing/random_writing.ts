@@ -1,14 +1,13 @@
 import type { Node } from 'prosemirror-model';
 import { EditorState, type Transaction } from 'prosemirror-state';
 import { findWrapping, liftTarget } from 'prosemirror-transform';
-import { MoveStep, page_schema } from '../index.ts';
+import { MoveStep, START_OF_PAGE, page_schema, type PageSave, type StepsToSend } from '../index.ts';
 import { page_line, place_of, receive, steps_to_send } from '../window_line.ts';
-import type { SentSteps, StepsToSend } from '../window_line.ts';
 
 export interface RandomHome {
   /** False if the steps do not start at the newest place. */
   save(author: string, sent: StepsToSend): boolean;
-  since(at: number): readonly SentSteps[];
+  since(place: string): readonly PageSave[];
   page(): Node;
 }
 /** What the writers did, to compare with the page at the end. */
@@ -60,7 +59,7 @@ export function write_at_random(
     written.add(word);
     return word;
   };
-  const start = home.since(0).reduce((at, { steps }) => at + steps.length, 0);
+  const start = home.since(START_OF_PAGE).at(-1)?.id ?? START_OF_PAGE;
   const windows = ['person', 'person', 'agent_1', 'agent_2'].map((author, index) => ({
     author,
     state: EditorState.create({
