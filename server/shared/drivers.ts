@@ -23,6 +23,8 @@ export type DriverPresentation = {
   /** A sentence to show before a sign-out. */
   sign_out_warning?: string;
   several_accounts?: boolean;
+  switches_chat_account?: boolean;
+  /** Compatibility with older apps and homes. */
   offers_add_account?: true;
 };
 

@@ -353,12 +353,12 @@ enum LaunchModelOwner: Hashable, Sendable {
 
     /// An edit of the level alone keeps the saved model's own ID. The home needs a named model,
     /// so one that was never set goes with its name.
-    func next(_ picks: ModelChoice, on card: TicketBackend, accounts: AgentAccounts? = nil) -> EmployeeConfiguration? {
+    func next(_ picks: ModelChoice, on card: TicketBackend) -> EmployeeConfiguration? {
         guard let row = picks.picked(in: card) else { return nil }
         let saved = card.backendKey == opened.employeeBackend ? opened.employeeLaunchModel : nil
         let model = saved.flatMap { card.keeps($0, picked: row.id) ? $0 : nil } ?? row.id
         return .init(employeeBackend: card.backendKey, employeeLaunchModel: model, employeeLaunchReasoningEffort: picks.effort.isEmpty ? nil : picks.effort,
-                     employeeAccountId: card.accountToSave(replacing: opened.employeeAccountId, of: opened.employeeBackend, in: accounts))
+                     employeeAccountId: card.account?.accountId ?? card.backendKey)
     }
 
     func isStored(_ next: EmployeeConfiguration, using client: APIClient) async throws -> Bool {

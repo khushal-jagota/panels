@@ -453,6 +453,7 @@ struct DriverPresentation: Decodable, Sendable, Equatable {
     var icon: Icon? = nil
     var accentColor: String? = nil
     var checksForUpdates: Bool? = nil
+    var switchesChatAccount: Bool? = nil
     var signsOut: Bool? = nil
     /// Nothing proves that its sign-out ends the login at the provider. Older homes omit it.
     var providerCanListLogin: Bool? = nil

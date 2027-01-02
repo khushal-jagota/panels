@@ -139,7 +139,7 @@ export function resolveComposerRunControls(
       model: shownModel || null,
       reasoningEffort: shownEffort || null,
       backends: input.backends,
-      backendLocked: input.conversationExists,
+      backendLocked: input.conversationExists && backendKey === input.backendKey,
       conversationAccountId: input.accountId,
       models: catalog.models,
       backendEffortOptions: catalog.effortOptions,
