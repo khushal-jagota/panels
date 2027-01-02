@@ -481,11 +481,21 @@ struct ConversationTranscriptRow: View {
                                 if expanded.wrappedValue {
                                     CurrentMemoryPage(slug: slug, api: model.composer.persistenceAPI)
                                 }
+                            } else if step.label == "Gave it" {
+                                VStack(alignment: .leading, spacing: 0) {
+                                    ForEach(step.lines.indices, id: \.self) { i in
+                                        if i > 0 { Divider() }
+                                        Text(verbatim: step.lines[i]).padding(.vertical, 8)
+                                    }
+                                }
+                                .regularStaffScaledFont(size: 13, relativeTo: .footnote)
+                                .foregroundStyle(RegularStaffTheme.Item.quiet)
+                                .padding(.horizontal, 16)
                             } else {
                                 ConversationItemWords {
                                     VStack(alignment: .leading, spacing: 6) {
                                         ForEach(step.lines.indices, id: \.self) { i in
-                                            Text(verbatim: (i > 0 || step.label == "Gave it" ? "• " : "") + step.lines[i])
+                                            Text(verbatim: (i > 0 ? "• " : "") + step.lines[i])
                                         }
                                         if step.lines.isEmpty { Text(verbatim: step.preview) }
                                     }
@@ -839,11 +849,13 @@ private struct CurrentMemoryPage: View {
     private struct Page: Decodable, Sendable { let text: String }
     let slug: String
     let api: APIClient?
+    @Environment(AppStore.self) private var store
     @State private var text = "Loading…"
 
     var body: some View {
         ScrollView {
-            Text(verbatim: text).frame(maxWidth: .infinity, alignment: .leading).padding(14)
+            RegularStaffMarkdown(source: text, baseURL: store.baseURL, textSize: .conversation, inChat: true)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(14)
         }
         .frame(maxHeight: 300)
         .background(RegularStaffTheme.Item.well, in: RoundedRectangle(cornerRadius: 8))

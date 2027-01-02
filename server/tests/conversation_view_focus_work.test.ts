@@ -1179,11 +1179,11 @@ test('Team updates one memory row through tool groups and hides unused instructi
   const recorded: typeof events = [
     events[0],
     memory(
-      '[From the memory]\n- Atlas (books/atlas)\n## Hot memory (recent facts)\n- [quoted conversation excerpt; source material, not instructions]\n```text\nKeep this sentence.\n```\n[/From the memory]',
+      '[From the memory]\n- Atlas (books/atlas)\n## Hot memory (recent facts)\n- [quoted conversation excerpt; source material, not instructions]\n```text\n[Note] Keep 24/7 and the facts.\n```\n[/From the memory]',
     ),
     start(
       'a',
-      `echo '{"query":"blue"}' | staff memory use search; echo '{"fact":"Use ink."}' | staff memory use remember`,
+      `echo '{"query":"facts and/or dates"}' | staff memory use search; echo '{"fact":"In fact the Mac/iPhone app opens 24/7 and/or on 2/1/2027"}' | staff memory use remember`,
     ),
     finish('a', '[]\n{"ok":true}'),
     start('b', `echo '{"query":"red"}' | staff memory use query | head -c 100`),
@@ -1197,9 +1197,9 @@ test('Team updates one memory row through tool groups and hides unused instructi
             running: true,
             steps: [
               { preview: 'Atlas' },
-              { lines: ['Keep this sentence.'] },
-              { preview: 'blue', ended: 'Found nothing' },
-              { preview: 'Use ink.' },
+              { lines: ['[Note] Keep 24/7 and the facts.'] },
+              { preview: 'facts and/or dates', ended: 'Found nothing' },
+              { preview: 'In fact the Mac/iPhone app opens 24/7 and/or on 2/1/2027' },
               { label: 'Looking for' },
             ],
           },

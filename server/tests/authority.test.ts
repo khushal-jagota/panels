@@ -224,7 +224,13 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         name === 'get_page' && (input as { slug: string }).slug === 'books/gone'
           ? { is_error: true, text: 'page_not_found', notices: [] }
           : name === 'get_page' && (input as { slug: string }).slug === 'books/atlas'
-            ? { is_error: false, text: JSON.stringify({ content: 'Atlas' }), notices: [] }
+            ? {
+                is_error: false,
+                text: JSON.stringify({
+                  content: '## Atlas\n\n- **Mac/iPhone** 24/7\n- [Facts](https://example.org/a/b)',
+                }),
+                notices: [],
+              }
             : name === 'get_page' &&
                 /^(?:media|voice-notes)\//.test((input as { slug: string }).slug)
               ? {
@@ -621,7 +627,10 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         headers,
       });
       expect(page.statusCode).toBe(allowed ? 200 : 400);
-      if (allowed) expect(page.json()).toEqual({ text: 'Atlas' });
+      if (allowed)
+        expect(page.json()).toEqual({
+          text: '## Atlas\n\n- **Mac/iPhone** 24/7\n- [Facts](https://example.org/a/b)',
+        });
       for (const name of ['get_page', 'put_page']) {
         const url = `/api/memory/commands/${name}`;
         const answer = await app.inject({ method: 'POST', url, headers, payload: { slug: 'a' } });

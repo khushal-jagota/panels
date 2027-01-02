@@ -18,16 +18,16 @@
           {#snippet details()}
             {#if step.slug}
               <MemoryPage slug={step.slug} {part}/>
-            {:else}
-              <div class="words">
-                {#if step.label === "Gave it"}
-                  <ul>{#each step.lines as line}<li>{line}</li>{/each}</ul>
-                {:else}
-                  <p>{step.lines[0] ?? step.preview}</p>
-                  {#if step.lines.length > 1}
+            {:else if step.label === "Gave it"}
+              <div class="remembered">
+                {#each step.lines as line}<p>{line}</p>{/each}
+              </div>
+          {:else}
+            <div class="words">
+                <p>{step.lines[0] ?? step.preview}</p>
+                {#if step.lines.length > 1}
                     <ul>{#each step.lines.slice(1) as line}<li>{line}</li>{/each}</ul>
                   {/if}
-                {/if}
               </div>
             {/if}
           {/snippet}
@@ -45,6 +45,9 @@
   .steps :global(.cv-item.is-nested) { margin: 0 0 2px; }
   .steps :global(.cv-item.is-nested > .cv-item-row) { height: 32px; padding: 0 8px; }
   .steps :global(.cv-item-preview) { flex: 0 1 auto; max-width: none; }
+  .remembered { margin: 2px 16px 0 32px; color: var(--cv-t2); font: 13px/20px var(--cv-font); overflow-wrap: anywhere; }
+  .remembered p { padding: 8px 0; }
+  .remembered p + p { border-top: 1px solid var(--cv-line); }
   .words { margin: 2px 12px 8px 32px; overflow-wrap: anywhere; color: var(--cv-t2); font: 14px/21px var(--cv-font); }
   p, li { white-space: pre-wrap; }
   .steps :global(.cv-item.is-nested:has(.page)) { background: none; }
@@ -53,6 +56,6 @@
   li + li { margin-top: 6px; }
   @media(max-width:560px) {
     .steps { padding: 0 4px 8px 8px; }
-    .words { margin-left: 16px; }
+    .words, .remembered { margin-left: 16px; }
   }
 </style>

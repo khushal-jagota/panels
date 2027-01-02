@@ -37,9 +37,8 @@ export function supplied(text: string): MemoryStep[] {
       const sentence = words(
         line
           .slice(2)
-          .replace(/\s*\[[^\]]*\/[^\]]*\]\s*(?=\([0-9.]+\)$)/, '')
-          .replace(/^(?:\[[^\]]*\]\s*)+/, '')
-          .replace(/\s*\([^()]*\d\.\d+\)$/, ''),
+          .replace(/\s*\[[^\]]*\/[^\]]*\]\s*\([01]\.\d+\)$/, '')
+          .replace(/^\[(?:open_thread|thread)\]\s*/, ''),
       );
       if (sentence) sentences.push(sentence);
     }
