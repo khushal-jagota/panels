@@ -2,7 +2,7 @@
 
 The notebook holds pages, labels and lists. Each row of a list is a page, so one page can stand in many lists without a copy. A person or a company is a page with a label. No label and no list is special in the code.
 
-**Only the form stands so far.** No call gives an answer yet, and no screen uses it.
+**No call gives an answer yet.** The screen shows invented pages in the same form (`web/src/lib/notebook/invented.svelte.ts`).
 
 - [`server/shared/notebook.ts`](../server/shared/notebook.ts): all that the home and the screens both use. What stands in the notebook, each change, each question and its answer.
 - [`server/notebook/index.ts`](../server/notebook/index.ts): the one door for other parts of the home. What they call, and what they hand in.
@@ -49,5 +49,15 @@ Some values move on when nobody changes anything, such as the next day of a seri
 - **A given field**, such as "last contact". It gives a value for each page, and until when it holds. The notebook shows, sorts and filters it like any other. An empty value can also hold only until a time.
 - **Linked dates**, for the kind `event`. A `linked_date` field shows the date of the thing in the field that it follows. The notebook stores none of these dates. It picks the next one, or the last one if all are over.
 - **`days_changed`**, which hears in the same write that a date with "Remind me on the day" changed. The other part then asks `marked_days`. The notebook sends no reminder.
+
+## On the screen
+
+`web/src/lib/notebook/index.ts` is the one door of the list of pages and, later, of the page. `npm run check` refuses each other file of the folder.
+
+- **The list of pages comes up out of the dock** with the icon "Docs and files". It stays from page to page. It goes down on its icon, for More and for a page outside the notebook. Escape does not close it. A link from elsewhere lights the icon and does not bring the list up. Back brings it up again if it stood open there.
+- **Each act shows at once.** `tree.ts` puts the changes that the home does not have yet on top of its last answer. So a new, a moved and a deleted page need no state of their own.
+- **A page that the home refused stays** in the list with a mark and the reason. A right click saves it as a page of its own, with a new id and its words, or throws it away. A refused move goes back, and the line under the row says why.
+- **Folded pages are asked for one level ahead,** so a page opens at once.
+- `home.ts` holds all that the notebook asks of the home. The real calls take the place of the invented ones there.
 
 _Last verified: 2027-01-02._

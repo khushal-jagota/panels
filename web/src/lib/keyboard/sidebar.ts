@@ -16,7 +16,7 @@ const FOLLOW_MS = 110;
 const MARK = "data-sidebar-keys";
 function rows(): HTMLElement[] {
   const all = document.querySelectorAll<HTMLElement>(
-    ".workspace-rail a.item-head, .workspace-rail a[data-ticket-id], [data-stage-drawer-box] :is(a[href], button), [data-stage-bottom-row] :is(a, button)");
+    ".workspace-rail a.item-head, .workspace-rail a[data-ticket-id], [data-stage-drawer-box] :is(a[href], button):not([tabindex='-1']), [data-stage-bottom-row] :is(a, button)");
   return [...all].filter((row) => !row.closest("[inert]") && row.checkVisibility({ visibilityProperty: true }));
 }
 const inSidebar = (element: Element | null): boolean => element?.closest(".workspace-rail, [data-stage-bottom-card]") != null;
@@ -86,6 +86,9 @@ function open(row: HTMLElement): void {
 export function sidebarKey(event: KeyboardEvent): boolean {
   if (!sidebarHasKeys() || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false;
   const all = rows(), at = all.indexOf(document.activeElement as HTMLElement), { key } = event;
+  const fold = key === "ArrowRight" && all[at]?.ariaExpanded === "false" || key === "ArrowLeft" && all[at]?.ariaExpanded === "true"
+    ? all[at]!.parentElement?.querySelector<HTMLElement>("[data-fold]") : null;
+  if (fold) { fold.click(); event.preventDefault(); return true; }
   const step = key === "ArrowDown" ? 1 : key === "ArrowUp" ? -1 : 0;
   if (step) follow(all[(at + step + all.length) % all.length]);
   else if (key === "ArrowLeft") { /* Nothing is further left. */ }

@@ -4210,7 +4210,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
       /* setup */
       button.join, button.home,
       /* sidebar */
-      .identity, .worker-row, .settled-row, .settings-sections-item, [data-size="slim"] > .card-button, .action[data-request-recap-action]:not(.popover-panel *),
+      .identity, .worker-row, .settled-row, .settings-sections-item, .notebook-row, [data-size="slim"] > .card-button, .action[data-request-recap-action]:not(.popover-panel *),
       /* pages */
       .disclosure-row, a.page-line, a.list-row, button.list-row, .settings-row--link, .package-card:not(:has(button:hover)), .make-package, .machine-swatches button, .sign-in-machine, .github-code button, .settings-model-control .listbox-picker-trigger, .file-wait-again, .pick, button.tile, .stage-path-item, .question-remove, .proposal-shape, .usage-card-refresh, .clear[data-clear],
       .page-actions-trigger, .request-recap-action, .pv-act, .ticket-artifact-step, .media-viewer-button, .avatar-editor-tool, .avatar-editor-pick, .avatar-editor .swatch,
@@ -4255,7 +4255,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   :is(#key, .command-row.current):hover { background:none; }
 
   /* Selected, or its menu is open: held down. */
-  :is(#key, .settings-sections-item[aria-current], :is(.chat-foot, .settings-model-control) .listbox-picker-trigger.is-open, button.tile[aria-checked="true"], button.home[aria-checked="true"], .avatar-editor-pick[aria-checked="true"],
+  :is(#key, .settings-sections-item[aria-current], .notebook-row.here, :is(.chat-foot, .settings-model-control) .listbox-picker-trigger.is-open, button.tile[aria-checked="true"], button.home[aria-checked="true"], .avatar-editor-pick[aria-checked="true"],
     .button[aria-haspopup][aria-expanded="true"], .stage-reviewer [data-reviewer-heading][aria-expanded="true"], :is(.chat-add-btn, .cv-icon-button, .cv-message-menu-more, .chat-qrow-more, .provider-filter-key)[aria-expanded="true"]):not([data-key="down"]) {
     background:var(--key-held); box-shadow:var(--key-held-shadow); color:var(--tone-strong); transition:var(--key-motion);
   }

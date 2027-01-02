@@ -20,7 +20,7 @@ beforeEach(() => {
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduced-motion"), addEventListener() {}, removeEventListener() {} }));
   states = { "event:ev_1": { is: "there", name: "Lunch", line: "" }, "ticket:t_00000001": { is: "there", name: "Paint the door", line: "" } };
   handInThings({
-    screens: { event: { name: "event", view: () => import("./fixtures/things/NoteView.svelte") }, ticket: { no: "It has a page" } },
+    screens: { event: { name: "event", view: () => import("./fixtures/things/NoteView.svelte") }, ticket: { no: "It has a page" }, page: { no: "Not here" }, label: { no: "Not here" }, list: { no: "Not here" } },
     describe: ({ kind, id }) => ({ queryKey: ["thing", kind, id], queryFn: () => states[`${kind}:${id}`] ?? { is: "gone" } as ThingState }),
     right: { button: RightButton, panel: RightPanel },
     below: Below,

@@ -57,6 +57,7 @@
   import { seamColourOf } from "../lib/avatars/avatars.svelte";
   import { stagePackageColour, stageSidebar, wideLayout, type StageDrawer } from "../lib/stage/frame.svelte";
   import type { SettingsSection } from "../lib/settings/address";
+  import { NOTEBOOK } from "../lib/notebook";
   import { layoutChangesJump } from "../lib/pageMove/artifactViewer.svelte";
   import { createSidebarMotion } from "../lib/stage/sidebarMotion";
   import { userGroupsSinceLeft, type GroupVisit } from "../lib/groupsLeft";
@@ -468,6 +469,7 @@
     else if (phonePlace.on && !phonePlace.layer) goOut();
     else leaveFile(workspaceAddress(address.selection, null, address.selectedConversationId), moves);
   }
+  const PLACES = { docs: NOTEBOOK };
   const chiefHref = workspaceAddress({ kind: "chief" });
   function ticketHref(id: string, insideItemId: string | null): string {
     return workspaceAddress(insideItemId ? { kind: "ticket", id, openedFromManagerId: insideItemId } : { kind: "ticket", id });
@@ -605,7 +607,7 @@
                the workspace cannot load. -->
           {#if railStatus}<div class="rail-status" bind:offsetHeight={railStatusHeight}>{@render railStatus()}</div>{/if}
           </div>
-          <StageBottomCard {place} {reviewCount} {onReview} {selectReview} {settingsSection} bind:drawer />
+          <StageBottomCard {place} {reviewCount} {onReview} {selectReview} {settingsSection} pages={PLACES} bind:drawer />
         </section>
         <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
         <div tabindex="0" class="rail-grip" role="separator" aria-label="Resize workspace panel" aria-orientation="vertical" aria-valuemin={RAIL_MIN_WIDTH} aria-valuemax={RAIL_MAX_WIDTH} aria-valuenow={Math.round(measuredRailWidth)} onpointerdown={resizePointer} onpointermove={resizeMove} onpointerup={finishResize} onpointercancel={finishResize} onlostpointercapture={finishResize} onkeydown={resizeKey} ondblclick={() => setWidth(null)}></div>

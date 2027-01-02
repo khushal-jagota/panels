@@ -3,7 +3,7 @@ import { parseWorkspaceAddress, workspaceAddress, type WorkspaceAddress } from "
 import { parseSettingsPath } from "./settings/address";
 import { read_address, type ThingAddress, type ThingKind } from "../../../server/shared/thing_address";
 
-type OtherName = "workspace" | "review" | "settings" | "preview" | "what-has-changed" | "unknown";
+type OtherName = "workspace" | "review" | "settings" | "preview" | "what-has-changed" | "docs" | "unknown";
 /** Pane keys never key the persistent shell. */
 export type ShellDestination = {
   [Name in OtherName]: { name: Name; params: Record<string, string>; key: string; hash: string; workspace?: WorkspaceAddress }
@@ -45,7 +45,7 @@ export function parseShellDestination(incoming: string): ShellDestination {
     params.section = place.section;
     if (place.detail !== null) params.detail = place.detail;
     if (place.chosen) params.chosen = "true";
-  } else if (!["review", "preview", "what-has-changed"].includes(name) || segments.length > 1) return unknown();
+  } else if (!["review", "preview", "what-has-changed", "docs"].includes(name) || segments.length > 1) return unknown();
   // The tabs of Usage are one page, which keeps the period and the filter.
   // Review with a file open is still Review.
   const key = params.section === "usage" ? "settings/usage" : name === "review" ? "review" : `${segments.join("/")}${query}`;
