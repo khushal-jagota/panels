@@ -41,8 +41,8 @@
   } = $props();
 </script>
 
-<svg width={size} height={size} viewBox="0 0 16 16" aria-hidden={!says} role={says ? "img" : undefined} aria-label={says}><path d={paths[name]} /></svg>
+<svg width={size} height={size} viewBox="0 0 16 16" aria-hidden={!says} role={says ? "img" : undefined} aria-label={says}><path d={paths[name]} stroke-width={name === "more" ? 2 : 1.3} /></svg>
 
 <style>
-  svg { flex:none; display:block; fill:none; stroke:currentColor; stroke-width:1.3; stroke-linecap:round; stroke-linejoin:round; }
+  svg { flex:none; display:block; fill:none; stroke:currentColor; stroke-linecap:round; stroke-linejoin:round; }
 </style>

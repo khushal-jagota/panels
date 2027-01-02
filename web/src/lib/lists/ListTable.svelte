@@ -208,7 +208,6 @@
   .head:focus-visible { outline-offset:-2px; }
   .head:disabled { cursor:default; }
   .head span { overflow:hidden; text-overflow:ellipsis; }
-  .head[aria-expanded="true"] { color:var(--tone-strong); }
   .number .head { justify-content:flex-end; }
   .before::before, .after::after { content:""; position:absolute; z-index:1; top:2px; bottom:2px; left:-1px; width:2px; border-radius:2px; background:var(--accent-bright); }
   .after::after { left:auto; right:-1px; }
