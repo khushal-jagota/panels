@@ -11,13 +11,36 @@ const isSaved = (page: Page, sha: string) => expect.poll(
 ).toContain(sha);
 
 // The app saves what it read a second later.
-const pageIsSaved = (page: Page, key: string) => expect.poll(() => page.evaluate(() => new Promise<string>((resolve) => {
+const pageIsSaved = (page: Page, key: string) => expect.poll(() => page.evaluate((targetKey) => new Promise<string>((resolve) => {
   const opening = indexedDB.open('panels-saved-session', 1);
   opening.onsuccess = () => {
-    const saved = opening.result.transaction('saved').objectStore('saved').get('last');
-    saved.onsuccess = () => { opening.result.close(); resolve(JSON.stringify(saved.result ?? null)); };
+    const db = opening.result;
+    if (!db.objectStoreNames.contains('saved')) { db.close(); resolve('null'); return; }
+    const store = db.transaction('saved').objectStore('saved');
+    const metaReq = store.get('meta');
+    metaReq.onsuccess = () => {
+      const meta = metaReq.result as { build?: string; queryHashes?: string[] } | undefined;
+      if (!meta || typeof meta.build !== 'string' || !Array.isArray(meta.queryHashes) || !meta.queryHashes.includes(targetKey)) {
+        db.close();
+        resolve('null');
+        return;
+      }
+      const queryReq = store.get(`q:${targetKey}`);
+      queryReq.onsuccess = () => {
+        const entry = queryReq.result as { build?: string; query?: unknown } | undefined;
+        db.close();
+        if (!entry || entry.build !== meta.build || !entry.query) {
+          resolve('null');
+          return;
+        }
+        resolve(JSON.stringify({ meta, query: entry.query }));
+      };
+      queryReq.onerror = () => { db.close(); resolve('null'); };
+    };
+    metaReq.onerror = () => { db.close(); resolve('null'); };
   };
-})), { timeout: WAIT_MS }).toContain(key);
+  opening.onerror = () => resolve('null');
+}), key), { timeout: WAIT_MS }).toContain(key);
 
 // Risk: a phone keeps an old release after an update, or loses what was typed when the old one leaves.
 test('the app on a phone starts with no server, and an old saved release gives way to the new one', async ({ serverFactory, newContext }) => {
