@@ -443,7 +443,6 @@
   function wrote(thread: HTMLDivElement): void { controller.wrote(thread.scrollTop, thread.scrollHeight - thread.clientHeight); }
 
   function onContentChange(): void {
-    if (threadElement) place(threadElement);
     requestReconciliation();
   }
   let contentObserver: MutationObserver | null = null;

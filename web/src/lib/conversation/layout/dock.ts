@@ -85,14 +85,18 @@ export function conversationDock(host: HTMLElement): { destroy(): void } {
     reader.inert = false;
     reader.removeAttribute('aria-hidden');
   }
+  let structureDirty = true;
   function measure(): void {
     frame = 0;
-    const nextPane = host.querySelector<HTMLElement>('[data-conversation-pane]');
-    if (nextPane !== pane) { if (pane) sizes.unobserve(pane); pane = nextPane; if (pane) sizes.observe(pane); }
-    const nextComposer = host.querySelector<HTMLElement>('[data-conversation-composer]');
-    if (nextComposer !== composer) { if (composer) sizes.unobserve(composer); composer = nextComposer; if (composer) sizes.observe(composer); }
-    reader = host.querySelector<HTMLElement>('.ticket-reading, .manager-reading');
-    layer = pane?.closest<HTMLElement>('.conversation-layer') ?? null;
+    if (structureDirty || (pane && !pane.isConnected) || (composer && !composer.isConnected) || (reader && !reader.isConnected)) {
+      structureDirty = false;
+      const nextPane = host.querySelector<HTMLElement>('[data-conversation-pane]');
+      if (nextPane !== pane) { if (pane) sizes.unobserve(pane); pane = nextPane; if (pane) sizes.observe(pane); }
+      const nextComposer = host.querySelector<HTMLElement>('[data-conversation-composer]');
+      if (nextComposer !== composer) { if (composer) sizes.unobserve(composer); composer = nextComposer; if (composer) sizes.observe(composer); }
+      reader = host.querySelector<HTMLElement>('.ticket-reading, .manager-reading');
+      layer = pane?.closest<HTMLElement>('.conversation-layer') ?? null;
+    }
     const menuOpen = !!pane?.querySelector('.chat-menu, .chat-add-menu, .listbox-picker-panel, .chat-overflow-menu');
     const publish = (bounds: ReturnType<typeof visibleHostBounds>): void => {
       set('--conversation-visible-top', bounds.top);
@@ -264,11 +268,31 @@ export function conversationDock(host: HTMLElement): { destroy(): void } {
   }
   function measureNow(): void { cancelAnimationFrame(frame); measure(); }
   function schedule(): void { if (!frame) frame = requestAnimationFrame(measure); }
+  const insideThread = (target: EventTarget | Node | null): boolean =>
+    target instanceof Element && target.closest('.chat-thread, [data-conversation-content]') !== null;
+  const onScroll = (event: Event): void => {
+    const target = event.target;
+    if (target instanceof Element && target.closest('.chat-thread, .active-work-scroll') !== null) return;
+    schedule();
+  };
   const sizes = new ResizeObserver(schedule);
   const children = new MutationObserver(records => {
-    if (records.some(record => record.type === 'attributes' && record.attributeName === 'data-conversation-state')) {
-      measureNow();
-    } else schedule();
+    let stateAttr = false;
+    let relevant = false;
+    for (const record of records) {
+      if (record.type === 'attributes' && record.attributeName === 'data-conversation-state') {
+        stateAttr = true;
+        relevant = true;
+        break;
+      }
+      if (!insideThread(record.target)) {
+        relevant = true;
+        if (record.type === 'childList') structureDirty = true;
+      }
+    }
+    if (!relevant) return;
+    if (stateAttr) measureNow();
+    else schedule();
   });
   sizes.observe(host);
   children.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-conversation-state', 'data-rest-pending'] });
@@ -281,7 +305,7 @@ export function conversationDock(host: HTMLElement): { destroy(): void } {
   host.addEventListener('pointermove', pointer);
   host.addEventListener('pointerleave', pointer);
   const stopViewport = observeVisibleViewport(measureNow);
-  window.addEventListener('scroll', schedule, true);
+  window.addEventListener('scroll', onScroll, true);
   schedule();
   return { destroy() {
     cancelAnimationFrame(frame);
@@ -297,7 +321,7 @@ export function conversationDock(host: HTMLElement): { destroy(): void } {
     host.removeEventListener('pointermove', pointer);
     host.removeEventListener('pointerleave', pointer);
     stopViewport();
-    window.removeEventListener('scroll', schedule, true);
+    window.removeEventListener('scroll', onScroll, true);
     delete host.dataset.conversationDockState;
     endTransition();
   } };
