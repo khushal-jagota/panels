@@ -87,7 +87,38 @@ async function proveDockArtifactRetention(
     await expect(settledDock).toHaveCount(1, { timeout: WAIT_MS });
   }
 
-  await editDraftAndReturnToPreview('Keep this draft through full conversation');
+  const message = 'Keep this draft through full conversation';
+  await editDraftAndReturnToPreview(message);
+  if (layout === 'desktop' && label !== 'chief') {
+    const sidebar = page.locator('[data-stage-sidebar-button]:visible');
+    await settleArtifactDock(page);
+    const original = (await iframe.boundingBox())!;
+    async function checkLayout(hidden: boolean): Promise<void> {
+      await expect(sidebar).toHaveAccessibleName(hidden ? 'Show sidebar' : 'Hide sidebar');
+      await expect(iframe).toBeVisible();
+      await settleArtifactDock(page);
+      await expect(draft).toHaveValue(message);
+      await draft.click({ trial: true });
+      const preview = (await iframe.boundingBox())!;
+      expect(preview.y + preview.height).toBeLessThanOrEqual((await draft.boundingBox())!.y + 1);
+      expect(preview.x + preview.width).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
+      if (hidden) {
+        expect(preview.width).toBeGreaterThan(original.width);
+        const button = (await sidebar.boundingBox())!;
+        expect((await artifact.locator('.ticket-artifact-opened').boundingBox())!.x).toBeGreaterThanOrEqual(button.x + button.width);
+      } else {
+        expect(preview.width).toBeCloseTo(original.width, 0);
+      }
+    }
+    await sidebar.click();
+    await checkLayout(true);
+    await artifact.locator('[data-ticket-artifact-close]').click();
+    await expect(artifact).toHaveCount(0);
+    await page.locator('a:visible[href*="index.html"]').first().click();
+    await checkLayout(true);
+    await sidebar.click();
+    await checkLayout(false);
+  }
   await settleArtifactDock(page);
   await frame.locator('[data-retained-form]').fill('Keep this artifact value');
   await frame.locator('[data-bottom-control]').click({ timeout: WAIT_MS });
@@ -122,7 +153,7 @@ async function proveDockArtifactRetention(
   await expect(pane).toHaveAttribute('data-conversation-state', 'rest', { timeout: WAIT_MS });
   await expect(settledDock).toHaveCount(1, { timeout: WAIT_MS });
   await settleArtifactDock(page);
-  await expect(draft).toHaveValue('Keep this draft through full conversation');
+  await expect(draft).toHaveValue(message);
   expect(
     await iframe.evaluate((node) => node === (window as unknown as TestWindow).__retainedArtifactFrame),
   ).toBe(true);
@@ -574,6 +605,7 @@ test('test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner', 
   await expect(approvalCard.locator('[data-reviewer-heading]')).toContainText('The Boss');
   await expect(approvalCard.locator('[data-reviewer-heading] [data-felt]')).toBeVisible();
   await approvalCard.locator('a[href*="proposal-note.md"]').click();
+  await page.locator('[data-stage-sidebar-button]').click();
 
   const artifact = page.locator('[data-ticket-artifact]');
   const bar = artifact.locator('[data-artifact-bar]');

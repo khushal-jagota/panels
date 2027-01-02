@@ -588,6 +588,7 @@ test('a pasted proposal note keeps the artifact decisions at the bottom', async 
     await page.locator('a[href*="proof.md"]').first().click();
     const input = page.locator('[data-artifact-bar] [data-review-revision-input]');
     await input.waitFor();
+    if (viewport.width > 720) await page.locator('[data-stage-sidebar-button]').click();
     await settleAnimations(page);
     await input.click();
     await page.evaluate(async () => navigator.clipboard.writeText(Array.from({ length: 150 }, (_, i) => `Pasted line ${i}: words in the note.`).join('\n')));
