@@ -2,6 +2,7 @@ import { shown_catalog } from "../../../server/connections/catalog/index.ts";
 import { build } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { usageAliases } from "../../usage-aliases.mjs";
+import { pagePackages } from "../../page-packages.mjs";
 import { fileURLToPath } from "node:url";
 import { readFileSync, readdirSync } from "node:fs";
 
@@ -29,6 +30,7 @@ export async function workspace(inter) {
     define: { __SERVICE_CATALOG__: JSON.stringify(shown_catalog(new Set())) },
     logLevel: "error",
     resolve: {
+      dedupe: pagePackages,
       alias: [
         // Serve the app's two icon sheets relative to this preview, only when used.
         {
