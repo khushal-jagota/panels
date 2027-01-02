@@ -9,7 +9,7 @@ import type { EventMutation } from '../../conversation/record/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { RequestContext } from '../../core/contracts.ts';
 import { NotTaken } from '../../core/http/not_taken.ts';
-import type { Database, ReadSql } from '../../core/database/contracts.ts';
+import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { chat_of_cards, origin_conversation } from '../../request_cards/origin.ts';
 import type {
   CloudAccount,
@@ -97,6 +97,11 @@ export interface AccountsRuntime {
 export class Accounts {
   readonly people = new PeopleAccounts();
 
+  private stop_people(tx: TransactionSql, account_id: string): void {
+    this.runtime.permissions.take_back_built_in(tx, account_id, PEOPLE);
+    this.people.account_gone(tx, account_id);
+  }
+
   async let_people_read(account_id: string, on: boolean): Promise<ConnectionAccount> {
     const { database, permissions, cards } = this.runtime;
     await cards.shield_operation(async () =>
@@ -104,7 +109,7 @@ export class Accounts {
         const row = data.read_account(tx, account_id);
         if (!people_can_read(row.service)) throw invalid('People cannot read this account.');
         if (on) permissions.approve_built_in(tx, account_id, PEOPLE, 'reading');
-        else this.people.account_gone(tx, permissions, account_id);
+        else this.stop_people(tx, account_id);
       }),
     );
     return this.show(account_id);
@@ -646,7 +651,7 @@ export class Accounts {
       if (current) {
         // Here, because the User can still answer a card until the last one is closed.
         if (!is_same) {
-          this.people.account_gone(tx, permissions, current.account_id);
+          this.stop_people(tx, current.account_id);
           permissions.end_trust(tx, current.account_id);
         }
         const marked = current.provider_account_id;
@@ -769,7 +774,7 @@ export class Accounts {
             `${task_count} ${task_count === 1 ? 'Ticket still uses' : 'Tickets still use'} this account. You can disconnect it after their cloud computers are deleted.`,
             { task_count },
           );
-        this.people.account_gone(tx, this.runtime.permissions, account_id);
+        this.stop_people(tx, account_id);
         data.stop_account(tx, account_id, this.runtime.now());
       });
       const { service, provider_account_id: person } = row;

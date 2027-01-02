@@ -1,5 +1,4 @@
 import type { TransactionSql } from '../../core/database/contracts.ts';
-import type { Permissions } from '../../connections/permissions/index.ts';
 
 export const PEOPLE = { built_in: 'people', name: 'People' };
 type Cleanup = (tx: TransactionSql, account_id: string) => void;
@@ -12,8 +11,7 @@ export class PeopleAccounts {
     this.cleanups.add(clear);
   }
 
-  account_gone(tx: TransactionSql, permissions: Permissions, account_id: string): void {
-    permissions.take_back_built_in(tx, account_id, PEOPLE);
+  account_gone(tx: TransactionSql, account_id: string): void {
     const reads = this.reading.get(account_id);
     this.reading.delete(account_id);
     for (const read of reads ?? []) read.abort();
