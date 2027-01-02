@@ -131,6 +131,7 @@ export function createManagedMarkdownSurface(
   let lastPaintedSource: string | typeof SOURCE_UNSET = SOURCE_UNSET;
   let dirtySincePaint = false;
   let parsing: AbortController | null = null;
+  let pendingStreamingInput: ReadOnlyRenderInput | null = null;
   let stopVirtualDocument: (() => void) | null = null;
   let renderGeneration = 0;
   let finishedBlocks: FinishedBlocks | null = null;
@@ -138,8 +139,9 @@ export function createManagedMarkdownSurface(
   function rendered(): void { rendering = false; options.onRendered?.(); options.presentation?.rendered(); }
   let documentRegion: ReturnType<typeof ManagedMarkdownRegion> | null = null;
 
-  function cancelReadOnlyWork(): void {
+  function cancelReadOnlyWork(keepPendingStreaming = false): void {
     renderGeneration += 1;
+    if (!keepPendingStreaming) pendingStreamingInput = null;
     parsing?.abort(); parsing = null;
     stopVirtualDocument?.(); stopVirtualDocument = null;
     unmountAllPreviews();
@@ -244,12 +246,20 @@ export function createManagedMarkdownSurface(
   }
 
   function updateReadOnly(input: ReadOnlyRenderInput): void {
-    if (repaintStreaming(input)) { rendered(); return; }
+    if (repaintStreaming(input)) { pendingStreamingInput = null; rendered(); return; }
     finishedBlocks = null;
-    const next = { ...input, source: presentedSource(host, input.source) };
+    const agentText = presentsAgentText(host);
+    const streaming = host.closest(".c2-streaming") !== null;
+    const rawWindowed = agentText && rendersInWindows(input.source);
+    if (rawWindowed && streaming && parsing !== null) {
+      pendingStreamingInput = input;
+      return;
+    }
+    pendingStreamingInput = null;
+    const next = rawWindowed ? input : { ...input, source: presentedSource(host, input.source) };
     rendering = true;
     options.presentation?.begin();
-    if (!rendersInWindows(next.source)) {
+    if (!rawWindowed && !rendersInWindows(next.source)) {
       cancelReadOnlyWork();
       resetVisibleContentHeight(host);
       repaint(next.source, next);
@@ -269,7 +279,7 @@ export function createManagedMarkdownSurface(
     function reveal(render: (target: HTMLElement) => void): void {
       if (painted) {
         holdVisibleContentHeight(host);
-        cancelReadOnlyWork();
+        cancelReadOnlyWork(true);
         generation = renderGeneration;
         disconnectObserver(); host.replaceChildren();
         documentRegion = mount(ManagedMarkdownRegion, { target: host });
@@ -278,12 +288,18 @@ export function createManagedMarkdownSurface(
         if (destroyed || generation !== renderGeneration) return;
         render(target);
         rendered();
+        const queued = pendingStreamingInput;
+        pendingStreamingInput = null;
+        if (queued && !destroyed) updateReadOnly(queued);
       });
     }
-    parseMarkdownInWorker(next.source, controller.signal).then(document => {
+    const workerOptions = rawWindowed ? { agentText: true, streaming } : undefined;
+    parseMarkdownInWorker(next.source, controller.signal, workerOptions).then(document => {
       if (destroyed || controller.signal.aborted || generation !== renderGeneration) return;
       parsing = null;
-      reveal(target => renderLargeDocument(target, document, next));
+      reveal(target => {
+        renderLargeDocument(target, document, next);
+      });
     }).catch(error => {
       if (destroyed || controller.signal.aborted || generation !== renderGeneration) return;
       parsing = null;
