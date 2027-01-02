@@ -48,9 +48,9 @@ export const notebook_pages_step: SchemaStepBody = {
       content TEXT,
       contact_key TEXT,
       since INTEGER NOT NULL,
-      PRIMARY KEY(page_id,field_id)
+      PRIMARY KEY(field_id,page_id)
     ) WITHOUT ROWID`);
-    tx.run('CREATE INDEX idx_notebook_values_field ON notebook_values(field_id,page_id)');
+    tx.run('CREATE INDEX idx_notebook_values_page ON notebook_values(page_id)');
     tx.run(`CREATE INDEX idx_notebook_values_contact ON notebook_values(contact_key)
       WHERE contact_key IS NOT NULL`);
     tx.run(`CREATE TABLE notebook_choices_reached (
