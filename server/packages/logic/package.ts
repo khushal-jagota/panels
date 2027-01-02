@@ -1,4 +1,5 @@
 /** The list service bundles this file, so it must not reach the database or the machine. */
+import { parse_setup } from './setup.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { is_record } from '../../core/records.ts';
 import { parse_avatar_choice, parse_colour } from '../../managers/logic/avatar_choice.ts';
@@ -274,12 +275,23 @@ export function parse_package_text(raw: unknown): PackageText {
   return text_parts(parts(raw, TEXT_KEYS, 'the ready Manager'), false);
 }
 /** Only an official package can hold a card with its own HTML. */
-export function parse_package(raw: unknown, official = false): Package {
+export function parse_package(
+  raw: unknown,
+  official = false,
+  catalog?: ReadonlySet<string>,
+): Package {
   require_size(raw);
   require_seen_characters(raw);
-  const value = parts(raw, [...TEXT_KEYS, 'avatar', 'colour'], 'the ready Manager');
+  const optional =
+    catalog && is_record(raw) ? ['connections', 'scripts'].filter((key) => key in raw) : [];
+  const value = parts(raw, [...TEXT_KEYS, 'avatar', 'colour', ...optional], 'the ready Manager');
   const avatar = parse_avatar_choice(value.avatar);
   const colour = parse_colour(value.colour);
   if (!avatar || !colour) return fail('The ready Manager needs an avatar and a color.');
-  return { ...text_parts(value, official), avatar, colour };
+  return {
+    ...text_parts(value, official),
+    ...(catalog && parse_setup(value, catalog)),
+    avatar,
+    colour,
+  };
 }

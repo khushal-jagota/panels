@@ -16,7 +16,24 @@ export interface PackageTicketType {
   line: string;
   definition: PackageWorkerType;
 }
+export interface PackageConnection {
+  name: string;
+  purpose: string;
+  optional: boolean;
+  services: string[];
+}
+export interface PackageScript {
+  name: string;
+  description: string;
+  source: string;
+  schedule:
+    | { every_minutes: number }
+    | ({ times: string[] } & import('../schedules/contracts.ts').Timing['repeat']);
+  reads: { connection: string; services: string[] }[];
+}
 export interface PackageText {
+  connections?: PackageConnection[];
+  scripts?: PackageScript[];
   title: string;
   line: string;
   how_it_works: string;
