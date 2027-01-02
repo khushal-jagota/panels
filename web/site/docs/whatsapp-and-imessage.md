@@ -15,7 +15,7 @@ An agent reads the five chats and tells you who comes. For the others, it writes
 2. Press **Scan a code**.
 3. On your phone, open WhatsApp, then **Linked devices**, then **Link a device**, and scan the code.
 
-This links your whole account, with its chats and groups. WhatsApp decides how much of your older history comes along. WhatsApp can restrict an account that uses other apps than its own, so use it as you would yourself: for real answers to people that you know.
+This links your whole account, with its chats and groups. WhatsApp decides how much of your older history comes along.
 
 For messages from a business number, connect WhatsApp Business Cloud API with a key from Meta.
 

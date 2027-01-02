@@ -32,7 +32,7 @@ A task for Claude's cloud starts at once. At the first one, Regular Staff makes 
 
 - **It pushes its code by itself.** A Worker in Claude's cloud or Codex Cloud can push to GitHub without a question, also if you set GitHub to **Ask before changes** in [[Connections]].
 - **It merges when you allow it.** It can bring its finished change into your code, also into the main branch. **Merge a pull request** in [[Connections]] decides that, as for every other Worker: it goes ahead, asks you first, or is off.
-- **Workers in Claude's cloud can read the answers of one another.** All their answers are in `regular-staff-answers`. If the answers of one project must stay apart, run that project somewhere else, for example on your own computer.
+- **Workers in Claude's cloud can read the answers of one another.** All their answers are in `regular-staff-answers`.
 
 ## How it feels different
 
