@@ -5,7 +5,7 @@ import type { SchemaStepBody } from './contracts.ts';
  * No row holds the cause, so all work that failed gets its tries again.
  */
 export const learning_tries_step: SchemaStepBody = {
-  revision: 'ts_20270310_learning_tries',
+  revision: 'ts_20270311_learning_tries',
   apply(tx) {
     tx.run(`UPDATE learning_work SET attempts=0,next_try_at=0,
       state=CASE WHEN state<>'set_aside' THEN state WHEN note IS NULL THEN 'read' ELSE 'file' END

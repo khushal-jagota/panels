@@ -32,7 +32,7 @@ function maintenance_setup() {
     start: () =>
       fixture.core.start_conversation(
         new ConversationStartRequest({
-          account_id: null,
+          account_id: 'codex',
           conversation_id: 'core',
           model: 'model',
           workspace_folder: '/workspace',
@@ -177,7 +177,7 @@ test('shutdown detaches retiring children concurrently and retains an unconfirme
   await f.send('work');
   await f.core.start_conversation(
     new ConversationStartRequest({
-      account_id: null,
+      account_id: 'codex',
       conversation_id: 'other',
       model: 'model',
       workspace_folder: '/workspace',

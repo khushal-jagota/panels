@@ -80,22 +80,19 @@ export function runs_on_first_account(sql: ReadSql, machine_id: string): boolean
   return machine_id === CLOUD_DESTINATION || uses_home_sign_ins(sql, machine_id);
 }
 
-/**
- * The account that a start uses. `null` means that nobody named one, so the default runs. With a
- * machine, the answer also says whether the code of that machine can run the account. `runs_on`
- * leaves that question to the start.
- */
+/** Fill a new choice before saving it. */
+export function initial_account(sql: ReadSql, program: string, runs_on?: string): string {
+  if (runs_on !== undefined && runs_on_first_account(sql, runs_on)) return program;
+  return read_rows(sql, 'backend_key=? AND is_default=1', program)[0]?.account_id ?? program;
+}
 export function account_for_start(
   sql: ReadSql,
-  named: { program: string; account_id: string | null; machine_id?: string; runs_on?: string },
+  named: { program: string; account_id: string; machine_id?: string; runs_on?: string },
 ): AccountForStart {
   const { program, machine_id, runs_on = machine_id } = named;
   const from_home = runs_on !== undefined && runs_on_first_account(sql, runs_on);
-  if (from_home && named.account_id === null) return { account_id: program };
-  const account_id =
-    named.account_id ??
-    list_accounts(sql, program).find((account) => account.is_default)?.account_id ??
-    program;
+  const account_id = named.account_id;
+  if (!account_id) return { refusal: 'Choose an account.' };
   // The first account is the login that the machine has itself. It needs no row and no new code.
   const account = find_account(sql, account_id);
   if (account === undefined && account_id !== program)
@@ -181,7 +178,10 @@ export function account_refusal_for_move(
   named: { program: string; account_id: string | null; machine_id: string },
 ): string | null {
   const { program, machine_id } = named;
-  const start = account_for_start(sql, named);
+  const start = account_for_start(sql, {
+    ...named,
+    account_id: named.account_id ?? initial_account(sql, program, machine_id),
+  });
   const refusal =
     'refusal' in start
       ? start.refusal

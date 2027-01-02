@@ -119,8 +119,7 @@ export class ConversationStartRequest {
   readonly conversation_id: string;
   readonly model: string;
   readonly backend_key: BackendInstanceId | null;
-  /** Null: the first account of the program. The caller finds the default account. */
-  readonly account_id: string | null;
+  readonly account_id: string;
   readonly reasoning_effort: string | null;
   readonly role_materials: ConversationRoleMaterials | null;
   readonly workspace_folder: string | null;
@@ -132,7 +131,7 @@ export class ConversationStartRequest {
     conversation_id: string;
     model: string;
     backend_key?: BackendInstanceId | null;
-    account_id: string | null;
+    account_id: string;
     reasoning_effort?: string | null;
     role_materials?: ConversationRoleMaterials | null;
     workspace_folder?: string | null;

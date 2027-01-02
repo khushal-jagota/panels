@@ -9,6 +9,7 @@ on:
         value: ${{ jobs.install.outputs.attempt }}
     inputs:
       runner: {type: string, required: false}
+      system: {description: linux or darwin. Both without it., type: string, required: false}
       home_artifact_id: {type: string, required: false}
       home_build_artifact_id: {type: string, required: false}
       machine_artifact_id: {type: string, required: false}
@@ -34,7 +35,7 @@ on:
         type: string
 
 concurrency:
-  group: first-install-${{ inputs.runner }}-${{ github.workflow }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && github.run_id) || github.ref }}
+  group: first-install-${{ inputs.runner }}${{ inputs.system }}-${{ github.workflow }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && github.run_id) || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -192,7 +193,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: ${{ fromJSON(inputs.runner && format('["{0}"]', inputs.runner) || inputs.replay_system == 'linux' && '["ubuntu-24.04"]' || inputs.replay_system == 'darwin' && '["macos-15"]' || '["ubuntu-24.04","macos-15"]') }}
+        runner: ${{ fromJSON(inputs.runner && format('["{0}"]', inputs.runner) || (inputs.system || inputs.replay_system) == 'linux' && '["ubuntu-24.04"]' || (inputs.system || inputs.replay_system) == 'darwin' && '["macos-15"]' || '["ubuntu-24.04","macos-15"]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 70
     defaults:
@@ -226,6 +227,9 @@ jobs:
             sudo systemctl start "user@$(id -u).service"
             echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
             echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
+            # Node calls this zone Asia/Calcutta. Debian 13 has no file with that name.
+            sudo timedatectl set-timezone Asia/Kolkata
+            sudo rm -f /usr/share/zoneinfo/Asia/Calcutta
           else
             test "$(uname -m)" = arm64
             brew install icu4c pkgconf
@@ -234,7 +238,7 @@ jobs:
           scripts/dev npm --prefix server ci
           nice -n 15 python3 scripts/regular_staff_install_test.py
       - name: Exercise both home names in the app, moves, recovery and removal
-        if: runner.os == 'macOS' && github.event_name == 'workflow_dispatch'
+        if: runner.os == 'macOS' && (github.event_name == 'workflow_dispatch' || inputs.system)
         run: |
           nice -n 15 npm --prefix desktop ci --ignore-scripts
           nice -n 15 node desktop/node_modules/typescript/bin/tsc -p desktop
@@ -270,6 +274,12 @@ jobs:
           set -euo pipefail
           umask 077
           build_started=$SECONDS
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            # The event can name an older base than the test merge, and the package build refuses that.
+            jq --arg base "$(git rev-parse HEAD^1)" '.pull_request.base.sha = $base' \
+              "$GITHUB_EVENT_PATH" > "$FIRST_INSTALL_ROOT/event.json"
+            GITHUB_EVENT_PATH="$FIRST_INSTALL_ROOT/event.json"
+          fi
           # The Linux build starts and stops real agents. That needs a delegated cgroup, because the
           # runner service cgroup is not writable.
           scope=()

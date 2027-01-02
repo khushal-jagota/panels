@@ -16,7 +16,7 @@ import {
   keep_card,
   keep_allowance,
 } from './account_readings/index.ts';
-import { account_for_start } from '../agent_accounts/index.ts';
+import { account_for_start, initial_account } from '../agent_accounts/index.ts';
 import { decode_machine_snapshot } from '../executor/backend_snapshot.ts';
 import { conversation_machine_id } from '../machines/conversation_machine.ts';
 import type { BackendCardRead, BackendSnapshot } from './snapshot/contracts.ts';
@@ -43,7 +43,11 @@ function key_of(machine_id: string, backend_key: string, account_id: string): Ac
 }
 /** The card that a choice of a model reads: of the named account, or of the default one. */
 function chosen_card(sql: ReadSql, machine: string, program: string, account_id: string | null) {
-  const answer = account_for_start(sql, { program, account_id, runs_on: machine });
+  const answer = account_for_start(sql, {
+    program,
+    account_id: account_id ?? initial_account(sql, program, machine),
+    runs_on: machine,
+  });
   return read_account(
     sql,
     key_of(machine, program, 'account_id' in answer ? answer.account_id : account_id!),
@@ -525,7 +529,11 @@ export async function discover_model(
   if (model) return model;
   const source = sources.get(database)?.(machine);
   const account = database.read((sql) =>
-    account_for_start(sql, { program: backend, account_id, machine_id: machine }),
+    account_for_start(sql, {
+      program: backend,
+      account_id: account_id ?? initial_account(sql, backend, machine),
+      machine_id: machine,
+    }),
   );
   return default_choice(
     source && 'account_id' in account

@@ -71,7 +71,7 @@ async function home(chats: number, managers = 0) {
     const conversation_id = `chat-${n}`;
     await core.start_conversation(
       new ConversationStartRequest({
-        account_id: null,
+        account_id: 'codex',
         conversation_id,
         model: 'model',
         workspace_folder: '/w',
