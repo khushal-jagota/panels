@@ -1,4 +1,13 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import {
+  writeFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
@@ -31,10 +40,10 @@ function setup(
     ran.push({ program, args, input, write_id: environment?.REGULAR_STAFF_WRITE_ID });
     return { stderr: '', ...answer(args) };
   };
-  const open = () => {
+  const open = (execute: RunProgram = run) => {
     const record = open_record(folder);
     return create_requests({
-      ...{ record, run, artifacts, folder, checkout: root },
+      ...{ record, run: execute, artifacts, folder, checkout: root },
       async ask_machine(question, write_id) {
         const answer = { request_id: '', result: null, error: null };
         if (question === 'forget_answer') return answer;
@@ -67,7 +76,7 @@ function setup(
   const facts = () => JSON.parse(readFileSync(join(folder, 'record.json'), 'utf8')) as Facts;
   const saved = (place = 1) => facts().open!.requests[place];
   const changed = () => facts().turn?.changed ?? false;
-  return { root, artifacts, folder, ran, ask, saved, changed };
+  return { root, artifacts, folder, ran, ask, saved, changed, open };
 }
 const block = (value: unknown) => '```staff\n' + JSON.stringify(value) + '\n```';
 
@@ -287,6 +296,7 @@ test('a request cannot leave its table or its artifacts', async () => {
     ['ticket propose --body-file /etc/hostname', 'x'],
     ['ticket propose --stage needs_other', 'x'],
     ['send-message --owner --file /etc/hostname', 'x'],
+    ['send-message --owner --file artifacts/x --file ../x', 'x'],
     ['ticket propose', '![x](artifacts/../other.png)'],
     ['ticket propose', '![x](artifacts/%2e%2e/other.png)'],
     ['ticket propose', '<img src="artifacts/&#46;&#46;/other.png">'],
@@ -319,4 +329,60 @@ test('a request cannot leave its table or its artifacts', async () => {
   symlinkSync(join(root, 'chat'), join(artifacts, 'out'));
   expect(await ask('ticket propose', '![x](artifacts/out/record.json)', 5)).toMatch(/^Refused/);
   expect(ran).toEqual([]);
+});
+
+test('a binary file travels both ways outside the text budget and attaches by its saved name', async () => {
+  const { root, artifacts, open } = setup(() => {
+    throw Error('unexpected command');
+  });
+  const remote = join(root, 'remote.git');
+  const path = join(root, 'original');
+  const bytes = Buffer.alloc(210000, 255);
+  bytes[0] = 0;
+  writeFileSync(path, bytes);
+  execFileSync('git', ['init', '-q', '--bare', remote]);
+  let privacy = 'false';
+  const calls: string[][] = [];
+  const worker = open(async (program, args) => {
+    const ok = (stdout: string) => ({ code: 0, stdout, stderr: '' });
+    if (program === 'gh') return ok(args[1] === 'user' ? 'example' : privacy);
+    if (program === 'staff') {
+      calls.push([...args]);
+      return ok(args[0] === 'file' ? JSON.stringify({ path }) : 'done');
+    }
+    const local = args.map((arg) =>
+      arg === 'https://github.com/example/regular-staff-answers.git' ? remote : arg,
+    );
+    return ok(execFileSync('git', local, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
+  });
+  let place = 0;
+  const ask = (command: string, text: string | null = null) =>
+    worker.run_request(
+      { command, text },
+      ++place,
+      async () => 'needs_count',
+      new AbortController().signal,
+    );
+  expect(await ask('file get /files/test')).toContain('public');
+  privacy = 'true';
+  const instruction = await ask('file get /files/test');
+  const ref = instruction.match(/refs\/heads\/claude\/files-[a-f0-9-]+/)![0];
+  const commit = execFileSync('git', ['-C', remote, 'rev-parse', ref], { encoding: 'utf8' }).trim();
+  const offer = await ask('file upload photo.png');
+  const id = offer.match(/file receive ([a-f0-9-]+)/)![1]!;
+  execFileSync('git', ['-C', remote, 'branch', 'claude/files-' + id, commit]);
+  expect(await ask('file receive ' + id + ' ' + '0'.repeat(40))).toContain('another commit');
+  expect(await ask('file receive ' + id + ' ' + commit)).toContain('Saved artifacts/photo.png');
+  expect(readFileSync(join(artifacts, 'photo.png')).equals(bytes)).toBe(true);
+  await ask('file put note.html', '<p>Ferry</p>');
+  await ask('send-message --owner --file artifacts/photo.png --file artifacts/note.html', 'Files');
+  expect(calls.at(-1)).toEqual([
+    'send-message',
+    '--owner',
+    '--file',
+    join(artifacts, 'photo.png'),
+    '--file',
+    join(artifacts, 'note.html'),
+  ]);
+  expect(await ask('ticket propose', '![Photo](artifacts/photo.png)')).toBe('done');
 });

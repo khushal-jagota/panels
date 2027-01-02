@@ -1,11 +1,11 @@
-/** The files of the Ticket that a cloud Worker reads and writes. Text only. */
+/** The files of the Ticket that a cloud Worker reads and writes. Text and attachments. */
 import { closeSync, openSync, constants, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile, readdir, realpath, stat } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import type { Outcome } from './read.ts';
 
 export const RESULT_BYTES = 200 * 1024;
-const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+export const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 
 const ROUNDS = 10;
 /** The text with percent signs and HTML entities read. Null: it hides them in too many rounds. */
@@ -43,15 +43,15 @@ export async function check_paths(text: string, artifacts: string): Promise<stri
   }
   return null;
 }
-export async function read_text_file(path: string): Promise<string> {
+export async function read_text_file(path: string): Promise<string | null> {
   const { size } = await stat(path);
-  if (size > RESULT_BYTES)
-    return `Refused: the file has ${size} bytes, and the limit is ${RESULT_BYTES}.`;
+  if (size > RESULT_BYTES) return null;
   const bytes = await readFile(path);
+  if (bytes.includes(0)) return null;
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
-    return 'Refused: the file is not text.';
+    return null;
   }
 }
 /** Writes all parts so far as one file. A part with the same number replaces the earlier one. */

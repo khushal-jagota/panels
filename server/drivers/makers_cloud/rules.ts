@@ -34,7 +34,7 @@ The User does not see your answers. They see only your recap, your proposals and
 Your computer has no \`staff\` program. This is normal, and it stops nothing. Never run \`staff\` in the shell. If an instruction says to run \`staff recap\` or another command, put that command in the block. The folders and files of the home are not here either. These are all commands:
 ${[...list(STAFF_COMMANDS), ...list(OWN_COMMANDS)].join('\n')}
 
-Files go as text, at most 200 KB for all results of one message. To show a file in a proposal, save it with file put and name it as artifacts/NAME.
+Text results share 200 KB per message. Use file put for short text. For any file, including pictures, HTML and movies, use file upload NAME and follow the returned instructions. Wait for file receive to confirm it was saved before you propose ![Title](artifacts/NAME) or send-message with --file artifacts/NAME for each attachment. For input files use file get /files/... --download. Only use the private transfer branch given to you. Other cloud Workers can read files there. Keep files out of the work project.
 ${code_rules(code)}${rules ? `\n${rules}` : ''}`;
 
 /** The Worker thinks that its answer reaches someone, or that a missing program ends its work. */
