@@ -27,7 +27,15 @@ function revision(sql: ReadSql, kind: string, id: string): string {
 export class ChiefResources implements ResourceProvider {
   capture(sql: ReadSql, _request: FastifyRequest, key: string): ResourceSnapshot | null {
     if (key === '/api/workers') return content_snapshot(read_worker_roster(sql));
-    if (key === '/api/skills') return content_snapshot(read_skills_home(sql));
+    if (key === '/api/skills') {
+      const row = sql.get<{ count: number; sum: number }>(
+        "SELECT COUNT(*) AS count, COALESCE(SUM(revision), 0) AS sum FROM resource_source_versions WHERE source_kind='skill-body'",
+      );
+      return {
+        revision: `skills:${row?.count ?? 0}:${row?.sum ?? 0}`,
+        read: () => read_skills_home(sql),
+      };
+    }
     if (key === '/api/starting-files')
       return content_snapshot({ starting_files: read_starting_files(sql) });
     if (key === '/api/managers/chief/settings') {

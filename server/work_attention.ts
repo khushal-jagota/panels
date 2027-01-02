@@ -21,10 +21,17 @@ function empty_attention(): Omit<TicketPresentation, 'group' | 'needs'> {
 function settled(record: Record<string, unknown>): boolean {
   return !('integrity_error' in record) && (!!record.is_backlogged || ticketIsTerminal(record));
 }
-function count_needs(needs: TicketNeed[]): Partial<Record<TicketNeed, number>> {
+function count_needs(
+  needs: TicketNeed[],
+  settled_counts?: { backlog: number; done: number },
+): Partial<Record<TicketNeed, number>> {
   const counts: Partial<Record<TicketNeed, number>> = {};
   for (const need of TICKET_NEEDS) {
-    const count = needs.filter((value) => value === need).length;
+    let count = needs.filter((value) => value === need).length;
+    if (settled_counts) {
+      if (need === 'backlog') count += settled_counts.backlog;
+      else if (need === 'done') count += settled_counts.done;
+    }
     if (count) counts[need] = count;
   }
   return counts;
@@ -44,15 +51,30 @@ export function apply_work_attention(
   const manager_ids = new Set(managers.map((row) => String(row.id)));
   const requested = new Set(tickets.map((row) => String(row.id)));
   const ticket_ids = new Set(requested);
-  const { records, children, links, conversations } = (() => {
+  const { records, children, settled_counts, links, conversations } = (() => {
     const children = new Map<string, string[]>([...manager_ids].map((id) => [id, []]));
+    const settled_counts = new Map<string, { backlog: number; done: number }>();
     const links = new Map<string, string>();
     if (manager_ids.size) {
-      const ids = [...manager_ids].sort();
-      const placeholders = ids.map(() => '?').join(',');
+      const ids_json = JSON.stringify([...manager_ids].sort());
+      for (const row of sql.all<{ manager_id: string; backlog: number; done: number }>(
+        'SELECT manager_id, ' +
+          "COUNT(*) FILTER (WHERE stage != 'done' AND is_backlogged != 0) AS backlog, " +
+          "COUNT(*) FILTER (WHERE stage = 'done') AS done " +
+          'FROM tickets ' +
+          'WHERE manager_id IN (SELECT value FROM json_each(?)) ' +
+          'AND integrity_error_reason IS NULL ' +
+          "AND (stage = 'done' OR is_backlogged != 0) " +
+          'GROUP BY manager_id',
+        [ids_json],
+      )) {
+        settled_counts.set(row.manager_id, { backlog: row.backlog, done: row.done });
+      }
       for (const row of sql.all<{ id: string; manager_id: string }>(
-        `SELECT id, manager_id FROM tickets WHERE manager_id IN (${placeholders})`,
-        ids,
+        'SELECT id, manager_id FROM tickets ' +
+          'WHERE manager_id IN (SELECT value FROM json_each(?)) ' +
+          "AND (integrity_error_reason IS NOT NULL OR (stage != 'done' AND is_backlogged = 0))",
+        [ids_json],
       )) {
         children.get(row.manager_id)!.push(row.id);
         ticket_ids.add(row.id);
@@ -60,21 +82,20 @@ export function apply_work_attention(
       for (const row of sql.all<{ id: string; conversation_id: string | null }>(
         'SELECT m.id, a.conversation_id FROM managers m LEFT JOIN agents a ' +
           "ON a.agent_key='manager_'||m.id " +
-          `WHERE m.id IN (${placeholders})`,
-        ids,
+          'WHERE m.id IN (SELECT value FROM json_each(?))',
+        [ids_json],
       )) {
         if (row.conversation_id !== null) links.set(row.id, row.conversation_id);
       }
     }
     const records = new Map<string, Record<string, unknown>>();
     if (ticket_ids.size) {
-      const ids = [...ticket_ids].sort();
+      const ids_json = JSON.stringify([...ticket_ids].sort());
       for (const row of sql.all<{ id: string; value: string; parent_settled: number | null }>(
         'SELECT n.id,n.value,m.settled AS parent_settled FROM navigation_records n ' +
-          "LEFT JOIN managers m ON m.id=json_extract(n.value,'$.manager_id') WHERE n.kind='ticket' AND n.id IN (" +
-          ids.map(() => '?').join(',') +
-          ')',
-        ids,
+          "LEFT JOIN managers m ON m.id=json_extract(n.value,'$.manager_id') " +
+          "WHERE n.kind='ticket' AND n.id IN (SELECT value FROM json_each(?))",
+        [ids_json],
       ))
         records.set(row.id, { ...JSON.parse(row.value), parent_settled: row.parent_settled });
     }
@@ -86,6 +107,7 @@ export function apply_work_attention(
     return {
       records,
       children,
+      settled_counts,
       links,
       conversations: current_attention(sql, conversation_ids),
     };
@@ -123,6 +145,7 @@ export function apply_work_attention(
           const need = attention.get(child)?.needs;
           return need ? [need] : [];
         }),
+        settled_counts.get(id),
       ),
     });
   }
