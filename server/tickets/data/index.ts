@@ -788,7 +788,7 @@ export function file_current_proposal(
   if (copies_due(t))
     throw new PlannerError(
       'retry_later',
-      'Not filed. Regular Staff still copies the files of the proposal that was sent back. File again in a moment.',
+      'Not filed. Regular Staff still copies the files of the proposal that was sent back. Read staff ticket show --decision first. Wait for any User discussion to end before retrying.',
     );
   const wrong_stage =
     o.expected_stage != null &&
