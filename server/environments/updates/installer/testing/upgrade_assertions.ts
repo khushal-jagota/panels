@@ -2503,6 +2503,19 @@ const assertions: Record<string, UpgradeAssertion> = {
       ],
     };
   },
+  ts_20270319_custom_tools(tx) {
+    const exists = !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='connection_accounts'");
+    if (exists)
+      tx.run(`INSERT INTO connection_accounts(account_id,service,service_name,connector_service,auth_type,permission,custom_base,state,created_at,updated_at)
+      VALUES('custom-list','mail','Mail','mail','oauth','custom','none','active',1,1)`);
+    return {
+      read: (sql) =>
+        sql.all(
+          "SELECT permission,custom_base,custom_tools FROM connection_accounts WHERE account_id='custom-list'",
+        ),
+      expected: exists ? [{ permission: 'custom', custom_base: 'none', custom_tools: null }] : [],
+    };
+  },
   ts_20270318_hot_partial_indexes() {
     // Hot partial and secondary indexes keep queries off full-table scans without changing data.
     const plan = (sql: ReadSql, query: string, params: readonly (string | number)[] = []) =>

@@ -105,6 +105,7 @@ export class ConnectionOperations {
         );
       },
       ask_for_sign_in: async (asker, account_id) => await this.ask_again(asker, account_id),
+      all_tools: async (id) => this.all_tools(this.accounts.read(id)),
       tools: async (account_id, names) => await this.tools_named(account_id, names),
     });
     const { client, now, programs } = runtime;
@@ -176,6 +177,11 @@ export class ConnectionOperations {
       : undefined;
   }
   private async all_tools(row: AccountRow): Promise<ConnectorTool[]> {
+    const tools = await this.list_tools(row);
+    this.rule.remember_tools(row.account_id, tools);
+    return tools;
+  }
+  private async list_tools(row: AccountRow): Promise<ConnectorTool[]> {
     if (row.service === IMESSAGE) return mac_tools;
     if (message_service(row.service)) return message_tools;
     const listed = await this.runtime.client.tools(row.connector_service, row.mcp_address !== null);
@@ -414,6 +420,7 @@ export class ConnectionOperations {
             await this.cards.close_after_restore(restored_at);
           }
           await this.accounts.check(restored_at !== null);
+          await this.rule.fill_missing_lists();
           // Last, so a stop before this does the work again.
           if (restored_at !== null) this.runtime.restore_is_settled();
         })

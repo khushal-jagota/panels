@@ -140,6 +140,7 @@ export interface PermissionsRuntime {
   /** Asks for a sign-in in the chat of this agent, and gives the words for the agent. */
   ask_for_sign_in(asker: RequestContext, account_id: string): Promise<string>;
   /** The tools with these names. A name that the service does not have is left out. */
+  all_tools(account_id: string): Promise<AskedTool[]>;
   tools(account_id: string, names: readonly string[]): Promise<AskedTool[]>;
 }
 const invalid = (message: string): PlannerError => new PlannerError('validation', message);
@@ -245,15 +246,20 @@ export class Permissions {
     this.permits.set(permit, made_for);
     return permit;
   }
-  /**
-   * What the text of a script names, before its first run. A reading tool asks only if the User set
-   * it to "Ask", so no other tool needs a look.
-   */
+  /** New reads can ask even when the User has not made an explicit choice. */
   async named_in_script(account_ids: readonly string[], text: string): Promise<NamedAccount[]> {
     const { database, tools } = this.runtime;
     const found: NamedAccount[] = [];
     for (const account_id of account_ids) {
-      const { choices } = database.read((sql) => data.read_permissions(sql, account_id));
+      const permissions = database.read((sql) => data.read_permissions(sql, account_id));
+      if (permissions.permission === 'custom' && permissions.custom_base === 'none') {
+        const named = (await this.runtime.all_tools(account_id)).filter((t) =>
+          has_string(text, t.tool),
+        );
+        if (named.length) found.push({ account_id, tools: named });
+        continue;
+      }
+      const { choices } = permissions;
       const names = Object.keys(choices).filter(
         (tool) => choices[tool] === 'ask' && has_string(text, tool),
       );
@@ -699,6 +705,28 @@ export class Permissions {
   facts(sql: ReadSql, account_id: string): Facts {
     return data.read_facts(sql, account_id);
   }
+  /** Old homes kept only the exceptions. Never infer the original list from a single action. */
+  remember_tools(account_id: string, tools: readonly AskedTool[]): void {
+    const { database } = this.runtime;
+    if (!database.read((sql) => data.needs_list(sql, account_id))) return;
+    database.write((tx) =>
+      data.save_list(
+        tx,
+        account_id,
+        tools.map((t) => t.tool),
+      ),
+    );
+  }
+  async fill_missing_lists(): Promise<void> {
+    const { database, all_tools } = this.runtime;
+    for (const id of database.read(data.awaiting_lists)) {
+      try {
+        await all_tools(id);
+      } catch {
+        /* Retry on the next full lookup or account check. */
+      }
+    }
+  }
   /** Each tool with what it does now. */
   show<Tool extends AskedTool>(
     account_id: string,
@@ -719,7 +747,17 @@ export class Permissions {
     const { database, cards, now } = this.runtime;
     const row = database.read((sql) => read_account(sql, account_id));
     const names = Object.keys(change.choices);
-    const known = names.length ? await this.runtime.tools(account_id, names) : [];
+    const current = database.read((sql) => data.read_permissions(sql, account_id));
+    const first =
+      change.permission === 'custom' &&
+      current.permission === 'none' &&
+      current.custom_base === null;
+    const listed =
+      first ||
+      (change.permission === 'custom' && current.custom_base === 'none' && !current.custom_tools)
+        ? await this.runtime.all_tools(account_id)
+        : null;
+    const known = listed ?? (names.length ? await this.runtime.tools(account_id, names) : []);
     if (names.length) {
       const missing = names.filter((name) => !known.some(({ tool }) => tool === name));
       if (missing.length) throw invalid(`${row.service_name} has no tool ${missing.join(', ')}.`);
@@ -730,6 +768,15 @@ export class Permissions {
       read_account(tx, account_id);
       const before = data.read_permissions(tx, account_id);
       const next = change.permission ? with_permission(before, change.permission) : before;
+      if (
+        next.permission === 'custom' &&
+        next.custom_base === 'none' &&
+        !next.custom_tools &&
+        before.custom_base === null
+      ) {
+        if (!listed) throw invalid('The permissions changed. Choose Custom again.');
+        next.custom_tools = listed.map((t) => t.tool);
+      }
       if (names.length && next.permission !== 'custom')
         throw invalid('One tool can have its own choice only under Custom.');
       const after = { ...next, choices: { ...next.choices, ...change.choices } };

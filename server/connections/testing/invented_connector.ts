@@ -52,12 +52,14 @@ export class InventedConnector implements Connector {
   async rest() {
     await this.stop();
   }
+  extra_actions: [string, string][] = [];
   private actions(): readonly InventedAction[] {
     return [
       ['list_notes', 'read'],
       ['list_conversations', 'read'],
       [this.write_tool, 'write'],
       ['unlabelled', 'destructive'],
+      ...this.extra_actions,
     ].map(([name, operationType]) => ({
       ...{ name: name!, operationType: operationType!, description: name! },
       inputSchema: { type: 'object' },
