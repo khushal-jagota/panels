@@ -1,26 +1,47 @@
-import { dirname } from 'node:path';
-import { workerData } from 'node:worker_threads';
-import { answer_requests } from '../../core/request_worker.ts';
-import { register_test_root } from '../../core/test_paths.ts';
-import type { SearchCaller, SearchQuery, SearchResults } from './contracts.ts';
 import { open_search_database, search_messages_on } from './read.ts';
+import type { SearchCaller, SearchQuery, SearchResults } from './contracts.ts';
+
+type SearchDatabase = ReturnType<typeof open_search_database>;
 
 export interface SearchRequest {
+  id: number;
+  database_path: string;
   caller: SearchCaller;
   query: SearchQuery;
 }
 export type SearchResponse = { results: SearchResults } | { error: string };
+export interface SearchReply {
+  id: number;
+  response: SearchResponse;
+}
 
-const { database_path } = workerData as { database_path: string };
-// The main line already admitted this path. A test root that it registered is unknown here.
-register_test_root(dirname(database_path));
-const database = open_search_database(database_path);
+let opened_path: string | undefined;
+let database: SearchDatabase | undefined;
 
-answer_requests(({ caller, query }: SearchRequest): SearchResponse => {
+function reader_for(database_path: string): SearchDatabase {
+  if (database && opened_path === database_path) return database;
+  database?.close();
+  database = open_search_database(database_path);
+  opened_path = database_path;
+  return database;
+}
+
+process.on('message', ({ id, database_path, caller, query }: SearchRequest) => {
+  let response: SearchResponse;
   try {
-    const results = search_messages_on(database, caller, query);
-    return results === null ? { error: 'stale_cursor' } : { results };
+    const results = search_messages_on(reader_for(database_path), caller, query);
+    response = results === null ? { error: 'stale_cursor' } : { results };
   } catch (error) {
-    return { error: (error as NodeJS.ErrnoException).code ?? 'search_failed' };
+    response = { error: (error as NodeJS.ErrnoException).code ?? 'search_failed' };
+  }
+  const reply: SearchReply = { id, response };
+  process.send!(reply);
+});
+
+process.on('disconnect', () => {
+  try {
+    database?.close();
+  } finally {
+    process.exit(0);
   }
 });
