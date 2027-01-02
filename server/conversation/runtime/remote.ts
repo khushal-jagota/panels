@@ -204,8 +204,13 @@ export async function reconcile_remote_command(
     return;
   if (command.operation === 'cancel_running_turn')
     return settle_cancelled_steers(host, command, outcome);
-  if (command.operation === 'steer') {
+  if (
+    command.operation === 'steer' ||
+    (command.operation === 'write_prompt' &&
+      host.conversation_state(command.child.conversation_id)?.delivery_uncertain)
+  )
     await reconcile_recipient_native_result(host, command);
+  if (command.operation === 'steer') {
     const steered = host.conversation_state_for_admitted_remote_acknowledgement(
       command.child.conversation_id,
     );
@@ -437,7 +442,7 @@ export function initialize_retained_runs(
       state.running_turn = running;
       if (running !== null || pending) state.last_ended_turn_token = null;
       set_phase(state, running === null ? 'idle' : 'running');
-      // Without a recovered child the prompt settles as uncertain and is never sent again.
+      // Without a recovered child, recipient recovery checks the saved command.
       if (pending) resume_pending_admission(host, state, run, state.child);
     }
     restore_cancellation(host, state);
@@ -1032,7 +1037,7 @@ export async function kill_initial_delivery(
     const payloads = unsettled
       .filter((message) => !kept.includes(message))
       .map((message) =>
-        suppressed
+        suppressed || state.being_killed
           ? (refused_with_first_message(host, state, message) ??
             discarded_row(message, 'conversation_killed'))
           : uncertain_row(message, reservation.mode),
@@ -1066,7 +1071,7 @@ export async function kill_initial_delivery(
       await import('../contracts.ts');
     reservation.shutdown_fate = kept.length
       ? new PromptDeliveryQueued({ queue_position: 1 })
-      : suppressed
+      : suppressed || state.being_killed
         ? new PromptDeliverySuppressed({ reason: 'conversation_killed' })
         : new PromptDeliveryUncertain();
     state.last_ended_turn_token = reservation.token;

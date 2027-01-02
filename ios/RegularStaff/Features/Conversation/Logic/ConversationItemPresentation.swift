@@ -88,11 +88,10 @@ enum ConversationItemPresentation {
     static func messageReceived(_ body: ConversationBody, name: String) -> ConversationItemLine {
         let outcome: String? = switch body.kind {
         case "prompt_refused": "Not delivered"
-        case "prompt_uncertain": "Not confirmed"
         case "prompt_discarded": "Discarded"
         default: nil
         }
-        return ConversationItemLine(mark: .icon(.message), label: outcome == nil ? "Message received" : "Message",
+        return ConversationItemLine(mark: .icon(.message), label: outcome == nil && body.kind != "prompt_uncertain" ? "Message received" : "Message",
             preview: "from \(name)", ended: outcome, failed: body.kind == "prompt_refused")
     }
 

@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  belongsInQueueTray, confirmationMissing, hasNoConversation, homeHasTheSend, isInEarlierHistory, reduceSentMessages, sentMessageNote,
+  belongsInQueueTray, hasNoConversation, homeHasTheSend, isInEarlierHistory, reduceSentMessages, sentMessageNote,
   type SentMessage, type SentMessageFate, type SentMessageInput, type SentMessageState
 } from '../src/lib/conversation/sentMessages/fate';
 import { FILE_GONE_NOTE, SentMessageLedger, UPLOAD_RETRY_WAITS_MILLISECONDS } from '../src/lib/conversation/sentMessages/ledger.svelte';
@@ -44,7 +44,7 @@ describe('one input moves one fate', () => {
     ['home queues a send for a busy agent', { kind: 'sending' }, answer({ fate: 'queued', queue_position: 2 }), held(null, 2, 0)],
     ['the agent takes a send', { kind: 'sending' }, answer({ fate: 'started' }), { kind: 'delivered' }],
     ['the server refuses a send', { kind: 'sending' }, answer({ fate: 'refused', refusal_reason: 'conversation_closed' }), expect.objectContaining({ kind: 'refused' })],
-    ['nobody confirms a send', { kind: 'sending' }, answer({ fate: 'uncertain' }), { kind: 'uncertain' }],
+    ['nobody confirms a send', { kind: 'sending' }, answer({ fate: 'uncertain' }), { kind: 'accepted' }],
     ['an accept never moves a held message back', held('h', 1, 2), answer({ fate: 'accepted' }), held('h', 1, 2)],
     ['a settled message stays settled', { kind: 'delivered' }, answer({ fate: 'accepted' }), { kind: 'delivered' }],
     ['a request ends with no answer', { kind: 'sending' }, { kind: 'no_answer', messageId: 'm' }, { kind: 'no_answer' }],
@@ -128,12 +128,11 @@ describe('the server\'s held and pending lists', () => {
     expect(messages.every(belongsInQueueTray)).toBe(true);
   });
 
-  it('shows one unconfirmed message in the thread', () => {
+  it('keeps an old message in history without a warning', () => {
     const [entry] = view([message({ kind: 'uncertain' })], []);
     expect(entry?.fate).toEqual({ kind: 'uncertain' });
     expect(belongsInQueueTray(entry!)).toBe(false);
     expect(sentMessageNote(entry!)).toBeNull();
-    expect(confirmationMissing(entry!)).toBe(true);
   });
 
   it('shows another sender\'s accepted message once, names its pictures, and keeps one without an instant last', () => {
@@ -235,6 +234,25 @@ describe('the ledger', () => {
     expect(ledger.find('m')?.fate.kind).toBe('sending');
     await vi.advanceTimersByTimeAsync(1);
     expect(ledger.find('m')?.fate.kind).toBe('no_answer');
+  });
+
+  it('checks a lost answer before repeating the same request', async () => {
+    for (const arrived of [true, false]) {
+      const ledger = new SentMessageLedger('lost-' + arrived, {kind:'chief',id:'chief'});
+      const ids: string[] = [];
+      ledger.useTransport(async body => {
+        ids.push(body.sender_message_id!);
+        if (ids.length === 1) throw new Error('answer lost');
+        return {fate:'accepted',conversation_id:'c'};
+      });
+      await ledger.add(message({kind:'waiting'}));
+      await vi.waitFor(() => expect(ledger.find('m')?.fate.kind).toBe('no_answer'));
+      vi.mocked(readOwnerSend).mockResolvedValueOnce(arrived ? {message_id:'m',conversation_id:'c',outcome:'pending',refusal_reason:null,refusal_code:null,reason:null,conversation_removed:false} : null);
+      await ledger.check(['m']);
+      await vi.waitFor(() => expect(ledger.find('m')?.fate.kind).toBe('accepted'));
+      expect(ids).toEqual(arrived ? ['m'] : ['m','m']);
+    }
+    vi.mocked(readOwnerSend).mockReset();
   });
 
   it('never sends a message whose saved copy was refused', async () => {

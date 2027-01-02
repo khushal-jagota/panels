@@ -92,7 +92,7 @@ const message_outcomes: Readonly<Record<MessageStatusOutcome, string>> = {
   preparing_files: 'preparing files on the recipient machine',
   delivered: 'delivered',
   refused: 'delivery refused',
-  uncertain: 'delivery uncertain',
+  uncertain: 'recorded',
   discarded: 'discarded',
   recorded: 'recorded',
 };
@@ -927,7 +927,7 @@ function history_note(kind: HistoryMessageRows[string], payload: Body): string {
     case 'prompt_refused':
       return ` [Not delivered · ${payload.refusal_detail ?? payload.refusal_reason.replaceAll('_', ' ')}]`;
     case 'prompt_uncertain':
-      return ' [Delivery unconfirmed]';
+      return '';
     case 'prompt_discarded':
       return ' [Not delivered · no longer applicable]';
     case 'prompt':
@@ -1794,13 +1794,14 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         human += ` Startup ${scalar(fate)}.`;
         if (fate === 'queued' && startup.queue_position != null)
           human += ` Queue position: ${scalar(startup.queue_position)}.`;
-        if (['refused', 'uncertain', 'failed'].includes(fate)) {
+        if (['refused', 'failed'].includes(fate)) {
           const reason = startup.refusal_reason || startup.error;
           if (reason) human += ` ${scalar(reason)}`;
           human += `\nThe manager is saved. Inspect: ${CLI_COMMAND} manager show ${scalar(data.id)}`;
-          human += ['uncertain', 'failed'].includes(fate)
-            ? '\nCheck its conversation before any resend. Do not create it again.'
-            : `\nRetry on this manager: ${CLI_COMMAND} send-message --manager ${scalar(data.id)} --message "Start now."`;
+          human +=
+            fate === 'failed'
+              ? '\nCheck its conversation before any resend. Do not create it again.'
+              : `\nRetry on this manager: ${CLI_COMMAND} send-message --manager ${scalar(data.id)} --message "Start now."`;
         }
       }
       return emit(data, as_json, human);

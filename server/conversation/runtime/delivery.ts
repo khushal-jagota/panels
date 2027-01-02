@@ -1434,8 +1434,7 @@ async function deliver_and_record(
     }
   });
   if (receipt_save_gave_up) {
-    // The agent has this prompt, but its receipt save gave up. Record it as possibly
-    // delivered, so no sender resends it.
+    // Preserve native acceptance even if saving the full turn failed.
     await record_uncertainty_or_log(
       host,
       state,
@@ -1518,7 +1517,13 @@ async function record_delivery_uncertainty(
       const rows = await host.persist(state, () =>
         host.options.store.append_events(
           state.record.conversation_id,
-          refused ? [] : [uncertain_row(message, reservation.mode, failure_detail)],
+          refused
+            ? []
+            : [
+                reservation.prompt_accepted
+                  ? prompt_row(message, reservation.mode)
+                  : uncertain_row(message, reservation.mode, failure_detail),
+              ],
           {
             lifecycle: open_prompt_fact(host, reservation.token, S.unknown),
             recording_receipt: message.recording_receipt,

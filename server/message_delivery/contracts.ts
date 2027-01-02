@@ -1,6 +1,7 @@
 import type { Principal } from '../core/contracts.ts';
 import type { AnsweredPage } from '../conversation/message_pages/data.ts';
 import type { PromptDeliveryFate, RefusalCode } from '../conversation/contracts.ts';
+export const DELIVERY_RETRY_DELAYS_MS = [1000, 4000] as const;
 export class MessageRecordedToOwner {}
 export class MessageAcceptedForDelivery {}
 export interface MessageDeliveryResult {

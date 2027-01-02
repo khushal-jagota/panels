@@ -1023,6 +1023,26 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { tickets: 0 },
     };
   },
+  ts_20270315_message_history(tx) {
+    const present = tx.get("SELECT 1 FROM sqlite_schema WHERE name='messages'");
+    if (present) {
+      tx.run(`INSERT INTO messages(message_id,recipient_kind,recipient_id,target,state,attempt_id,payload)
+        VALUES ('old-question','chief','chief','{}','uncertain','old','{}')`);
+      tx.run(`INSERT INTO tickets(id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,workflow_json)
+        VALUES ('t_old_note','Note','codex','done','none','{}',1,1,'{"stages":[{"id":"done"}]}')`);
+      tx.run(`INSERT INTO ticket_step_attempts(ticket_id,stage,state,error_reason,opened_at,updated_at)
+        VALUES ('t_old_note','done','errored','delivery uncertain',1,2)`);
+    }
+    return {
+      read: (sql) => [
+        sql.all("SELECT state FROM messages WHERE message_id='old-question'"),
+        sql.all("SELECT state,error_reason FROM ticket_step_attempts WHERE ticket_id='t_old_note'"),
+      ],
+      expected: present
+        ? [[{ state: 'discarded' }], [{ state: 'waiting', error_reason: null }]]
+        : [[], []],
+    };
+  },
   ts_20270314_reviewer_accounts(tx) {
     if (!tx.get("SELECT 1 FROM sqlite_schema WHERE name='agent_accounts'"))
       return {
@@ -1629,7 +1649,7 @@ const assertions: Record<string, UpgradeAssertion> = {
             queue: [{ id: 'new' }],
             deliveries: [
               { id: 'old', state: 'discarded' },
-              { id: 'unsure', state: 'uncertain' },
+              { id: 'unsure', state: 'discarded' },
               { id: 'new', state: 'waiting' },
             ],
             chat: [
@@ -1849,8 +1869,8 @@ const assertions: Record<string, UpgradeAssertion> = {
           row('first in queue', 'waiting', 'first in queue'),
           row('sending', 'sending', 'sending'),
           row('not placed', 'waiting', 'not placed'),
-          row('uncertain', 'uncertain', 'uncertain', { fate: 'uncertain' }),
-          row('unsure in queue', 'uncertain', 'unsure in queue', { fate: 'uncertain' }),
+          row('uncertain', 'discarded', 'uncertain', { fate: 'recorded' }),
+          row('unsure in queue', 'discarded', 'unsure in queue', { fate: 'recorded' }),
           row(
             'refused',
             'refused',
@@ -1858,7 +1878,7 @@ const assertions: Record<string, UpgradeAssertion> = {
             { fate: 'refused', refusal_reason: 'backend_rejected_prompt', reason: 'Too long' },
             { digest: 'digest refused' },
           ),
-          row('old cleanup', 'uncertain', 'old cleanup', { fate: 'uncertain' }),
+          row('old cleanup', 'discarded', 'old cleanup', { fate: 'recorded' }),
           row(
             'from an agent',
             'delivered',

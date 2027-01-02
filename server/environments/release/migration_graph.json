@@ -501,6 +501,9 @@
     "ts_20270314_reviewer_accounts": [
       "ts_20270313_worker_type_accounts"
     ],
+    "ts_20270315_message_history": [
+      "ts_20270314_reviewer_accounts"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

@@ -540,7 +540,7 @@ async function no_agent_stays_idle(): Promise<void> {
   await stopped.next_start();
   await stopped.next_start();
   expect(stopped.told()).toEqual(['chat-1', 'chat-2']);
-  expect(stopped.deliveries()).toEqual(['started', 'started', 'uncertain']);
+  expect(stopped.deliveries()).toEqual(['started', 'started', 'queued']);
 
   const restored = await waiting();
   await restored.connect_and_stop();

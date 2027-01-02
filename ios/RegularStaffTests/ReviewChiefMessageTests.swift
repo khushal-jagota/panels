@@ -151,7 +151,7 @@ import XCTest
         await outbox.drain(api: api)
         page.refreshAttempt()
         XCTAssertEqual(page.attempt?.state, "sent")
-        XCTAssertEqual(page.unconfirmed?.undelivered.cause, .unconfirmed(sameID: false), "The home could not say that it arrived")
+        XCTAssertNil(page.unconfirmed)
         XCTAssertEqual(page.composer.draft, "Newer words")
         XCTAssertEqual(ReviewChiefProtocol.state.posts.count, 1)
         let post = try XCTUnwrap(ReviewChiefProtocol.state.posts.first)
