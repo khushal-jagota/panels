@@ -1023,6 +1023,48 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { tickets: 0 },
     };
   },
+  ts_20270312_schedule_accounts(tx) {
+    if (!tx.get("SELECT 1 FROM sqlite_schema WHERE name='agent_accounts'"))
+      return {
+        read: (sql) =>
+          sql.all(
+            "SELECT id FROM manager_schedules WHERE ticket IS NOT NULL AND json_extract(ticket,'$.input.employee_backend') IS NOT NULL AND json_extract(ticket,'$.input.employee_account_id') IS NULL",
+          ),
+        expected: [],
+      };
+    tx.run(`INSERT INTO agent_accounts(account_id,backend_key,name,owner_kind,owner_id,is_default,created_at)
+      VALUES ('orchard_work','orchard','Work','person','owner',1,1)`);
+    for (const machine of ['local', 'cloud']) {
+      const ticket = {
+        input: {
+          machine_id: machine,
+          employee_backend: 'orchard',
+          employee_account_id: null,
+          stage_reviewers: { pick: { kind: 'agent', id: 'orchard/model/low' } },
+        },
+        reviewers: { pick: { kind: 'agent', id: 'orchard@named/model/low' } },
+        workflow: { stages: [{ after_fail: [{ reviewer: 'orchard/family/model/high' }] }] },
+      };
+      tx.run(
+        "INSERT INTO manager_schedules(id,actor_kind,actor_id,name,timing,ticket,next_at) VALUES(?,'chief','chief',?,'{}',?,90)",
+        ['fruit_' + machine, machine, JSON.stringify(ticket)],
+      );
+    }
+    return {
+      read: (sql) =>
+        sql.all(`SELECT json_extract(ticket,'$.input.employee_account_id') AS worker,
+        json_extract(ticket,'$.input.stage_reviewers.pick.id') AS reviewer,
+        json_extract(ticket,'$.reviewers.pick.id') AS named,
+        json_extract(ticket,'$.workflow.stages[0].after_fail[0].reviewer') AS repair
+        FROM manager_schedules WHERE id IN ('fruit_local','fruit_cloud') ORDER BY id`),
+      expected: ['orchard', 'orchard_work'].map((worker) => ({
+        worker,
+        reviewer: `orchard@${worker}/model/low`,
+        named: 'orchard@named/model/low',
+        repair: `orchard@${worker}/family/model/high`,
+      })),
+    };
+  },
   ts_20270311_learning_tries(tx) {
     // All work that lost tries goes on by itself. Work that is done or waits for its day stays.
     // A home from before the notes has no such work, or reads it all again.

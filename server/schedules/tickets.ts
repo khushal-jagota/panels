@@ -1,3 +1,4 @@
+import { bind_schedule_accounts } from './accounts.ts';
 import { admitCommand } from '../core/authority/intake.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { TransactionSql } from '../core/database/contracts.ts';
@@ -73,6 +74,8 @@ export function save_ticket(
   if (!('worker_type' in changes) && !options.workflow)
     options.saved_preset = prior?.preset ?? prior?.workflow;
   const { context, workflow, preset, plan, m } = resolve_ticket_creation_context(sql, options);
+  if (input.employee_backend != null && !input.employee_account_id)
+    throw new PlannerError('validation', 'Choose an account for the scheduled Worker.');
   if (options.workflow) {
     const { label, guidance, stages, fields } = options.workflow;
     input.workflow = { label, guidance, stages, fields };
@@ -87,7 +90,7 @@ export function save_ticket(
   const machine = sql.get<{ name: string }>('SELECT name FROM machines WHERE machine_id=?', [
     context.machine_id,
   ])!.name;
-  return {
+  const saved = {
     input: { ...input, ...context.launch_configuration, machine_id: context.machine_id },
     workflow,
     preset: preset === workflow ? undefined : preset,
@@ -95,6 +98,15 @@ export function save_ticket(
     supervisor,
     machine,
   };
+  require_saved_accounts(saved);
+  return saved;
+}
+function require_saved_accounts(ticket: SavedTicket) {
+  if (!ticket.input.employee_backend || !ticket.input.employee_account_id)
+    throw new PlannerError('validation', 'Choose a program and account for the scheduled Worker.');
+  bind_schedule_accounts(ticket, (program) => {
+    throw new PlannerError('validation', `Choose an account for ${program} in the schedule.`);
+  });
 }
 
 export function create_scheduled_ticket(
@@ -103,6 +115,7 @@ export function create_scheduled_ticket(
   ticket: SavedTicket,
   now: number,
 ) {
+  require_saved_accounts(ticket);
   admitCommand(tx, actor, 'POST', '/api/tickets', {}, ticket.input);
   return write_create_ticket(tx, ticket.input, actor, now, ticket.preset ?? ticket.workflow)
     .id as string;

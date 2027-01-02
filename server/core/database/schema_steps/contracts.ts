@@ -1,3 +1,4 @@
+import { schedule_accounts_step } from './ts_20270312_schedule_accounts.ts';
 import { saved_accounts_step } from './ts_20270310_saved_accounts.ts';
 import { learning_tries_step } from './ts_20270311_learning_tries.ts';
 import { skill_index_step } from './ts_20270304_skill_index.ts';
@@ -321,6 +322,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   ticket_stage_files_step,
   saved_accounts_step,
   learning_tries_step,
+  schedule_accounts_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */
