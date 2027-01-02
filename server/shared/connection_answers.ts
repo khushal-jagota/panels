@@ -6,6 +6,18 @@ import type {
   ConnectionCardRowBody,
 } from './conversationView.ts';
 
+// Agent programs use allow_always for both session and permanent choices.
+export function sessionAnswer(label: string): string | null {
+  switch (label.trim().toLowerCase()) {
+    case 'always allow this session':
+    case 'allow for the rest of this session':
+    case 'approve for the rest of this session':
+      return 'Allowed for this session.';
+    default:
+      return null;
+  }
+}
+
 export type CardAnswer = 'once' | 'always' | 'everything' | 'allow_command' | 'decline';
 export interface CardAnswerChoice {
   value: CardAnswer;

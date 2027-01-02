@@ -57,7 +57,7 @@ struct PermissionCard: View {
     }
 
     @ViewBuilder private var mark: some View {
-        if let card, !card.service.isEmpty, card.type != "script" {
+        if let card, !card.service.isEmpty {
             ConnectionIcon(service: card.service, name: card.serviceName, size: result == nil ? 22 : 16)
         } else if card?.type == "cloud_setup" || title == "Use the internet" {
             Image(systemName: card?.type == "cloud_setup" ? "cloud" : "globe")

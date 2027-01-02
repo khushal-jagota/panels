@@ -44,7 +44,7 @@ Each question, Allow, Review, card of Connections and request for a key that wai
 - If cards wait already when the User starts to write from a place, one line says how many. Its button "Show them" posts them.
 - A key that the User gives goes to the store of saved keys. In Telegram the message with the key stays in the chat.
 - A page with live HTML comes as its words and a link. The User can write the answer to its form as words.
-- A permission starts with the action, the account or reason, and a link to the agent that asks. The request follows as text. Each answer has its own button, including choices that the app puts in a menu.
+- A permission starts with the action, the account or reason, and a link to the agent that asks. The request follows as text. Each answer has its own button, including choices that the app puts in a menu. An approval for the current session reads “Allowed for this session.”
 - A sign-in and the setup of cloud computers need the app. Their cards have “Connect in the app” or “Set up in the app” and “No”.
 
 ## Commands

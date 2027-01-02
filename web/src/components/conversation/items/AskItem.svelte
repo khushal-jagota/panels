@@ -1,9 +1,12 @@
 <script lang="ts" module>
   import { USER_ANSWER, USER_PERMISSION } from "../../../../../server/tickets/logic/status_presentation";
+  import { sessionAnswer } from "../../../../../server/shared/connection_answers";
   import type { PermissionAskOption } from "../../../lib/conversation/wire";
 
   export function permissionAnswerLabel(options: readonly PermissionAskOption[], answeredLabel: string | null): string {
     if (answeredLabel === null) return "Permission answered";
+    const session = sessionAnswer(answeredLabel);
+    if (session) return session;
     const kind = options.find((option) => option.label === answeredLabel)?.option_kind ?? null;
     if (kind === "allow_once") return "Permission allowed once";
     if (kind === "allow_always") return "Permission always allowed";

@@ -105,7 +105,7 @@ Antigravity reports an explicit async command as background work when that comma
 
 Machine code gives each agent a capability for its exact child and conversation. Every agent request crosses the authenticated machine relay. Before delivering a message with attachments, machine code downloads the files and verifies the server's identity. Reset revokes the old conversation's authority and preserves its notebook. Generic conversation starts cannot choose a privileged identity.
 
-The [mode of its agent program](#the-modes-of-an-agent-program) decides what a Worker, a Manager or The Boss can do without a question. Native restrictions can still require an answer through the permission cards.
+The [mode of its agent program](#the-modes-of-an-agent-program) decides what a Worker, a Manager or The Boss can do without a question. Native restrictions can still require an answer through the permission cards. Agent programs can use the same option kind for a permanent approval and a session approval. The closed card uses the chosen label to distinguish them.
 
 Plugins and MCP connections come from the backend's native account and workspace configuration on the execution machine. Those settings can also affect ordinary CLI sessions that share the account. The [permissions of Connections](connections.md#what-does-not-go-through-connections) do not cover these tools. Claude uses its settings files and MCP configuration, Codex uses `config.toml`, and Antigravity uses its native plugin controls and settings. Regular Staff exposes the capabilities that the backend reports. A plugin mention directs a message to an existing capability. Regular Staff publishes its shared role skills separately. See [Skills](skills.md).
 
