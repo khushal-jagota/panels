@@ -29,7 +29,7 @@ npm --prefix web ci
 node web/site/build.mjs
 ```
 
-The required web check runs it with `--check` and fails if `site/` is old. The build also writes the content security policy in `_headers`. It permits only our own scripts, by a hash for each inline one and as files of this website, and requests only to this website and the list. Edit the rest of `index.html` by hand, then run the build too, because the packages page takes its style, header mark and footer from there.
+The workspace files are build output. Leave them out of commits. Build before serving a local copy. The web check runs `--check` to compile the sample and compare the tracked pages and assets. The browser check opens a fresh upload in Chromium and waits for the embedded Review page to appear. The build also writes the content security policy in `_headers`. It permits only our own scripts, by a hash for each inline one and as files of this website, and requests only to this website and the list. Edit the rest of `index.html` by hand, then run the build too, because the packages page takes its style, header mark and footer from there.
 
 - `examples.ts` holds the names, lines and workers of our eight packages, for both pages. `example_guides.ts` holds what stands inside them. An official package in the live list replaces the example with the same `id` on the packages page. The landing page always shows the examples.
 - `section.html` turns the lockers on: change `data-show="screen"` to `data-show="lockers"`. A visitor downloads the pictures of only the one that is on.
@@ -62,13 +62,13 @@ The site lives at https://regularstaff.com. It is the Cloudflare Pages project
 `regularstaff.com` domain. Nothing deploys by itself: each publish is a direct
 upload from an approved revision of `staging`.
 
-To publish, copy this folder without `README.md`, then upload it:
+From a clean checkout of the approved revision, build a fresh upload. Use a new folder so no old files remain. The build includes the current workspace and leaves out held docs.
 
 ```sh
-mkdir -p "$TMPDIR/deploy"
-git archive origin/staging site | tar -x -C "$TMPDIR/deploy"
-rm "$TMPDIR/deploy/site/README.md"
-npx wrangler pages deploy "$TMPDIR/deploy/site" --project-name regularstaff --branch main
+npm --prefix web ci
+upload=$(mktemp -d "$TMPDIR/site.XXXXXXXX")
+node web/site/build.mjs --publish "$upload"
+npx wrangler pages deploy "$upload" --project-name regularstaff --branch main
 ```
 
 Upload `_headers` only together with the pages of the same build. It allows the inline scripts of exactly those pages.
