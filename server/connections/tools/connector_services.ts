@@ -32,6 +32,7 @@ export function connector_services(): Array<{
       }))
       // A few public services need no account, so there is nothing to connect.
       .filter(({ ways }) => ways.length > 0)
+      .concat({ service: 'zernio', name: 'Zernio', ways: ['sign_in', 'key'] })
       .concat({ service: IMESSAGE, name: 'iMessage', ways: ['sign_in'] })
       .concat({ service: PERSONAL_WHATSAPP, name: 'WhatsApp', ways: ['sign_in'] })
   );
