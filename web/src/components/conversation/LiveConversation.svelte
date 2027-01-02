@@ -67,7 +67,7 @@
   import { connectionStatus, onConnected } from "../../lib/liveSocket";
   import { isRegularStaffUnreachable, NOT_DONE_UNREACHABLE, NOT_SENT_UNREACHABLE, pressOnce, reachRegularStaff, shownReadError } from "../../lib/connectionSign";
   import { connectionNow, isRepeatedRead } from "../../lib/repeatedReads";
-  import SystemLine from "./SystemLine.svelte";
+  import EmptyConversation from "./EmptyConversation.svelte";
   import { mintSentMessageId } from "../../lib/conversation/outgoing";
   import { hasNoConversation, isInEarlierHistory, isKnownFromItsRowOnly, isMessageOutcomeRowKind, isWaitingOnTheRecord, type SentMessage } from "../../lib/conversation/sentMessages/fate";
   import { messageUploads, requestContent } from "../../lib/conversation/sentMessages/parts";
@@ -1309,12 +1309,6 @@
   {:else if !emptyState && !readOnly && nothingSaidYet}
     <!-- B8: an empty conversation says so in one system line, centred in the empty area
          over the composer in its usual place. The first message takes it away. -->
-    <div class="conversation-empty" data-conversation-empty data-conversation-empty-bare>
-      <SystemLine align="center">No messages yet</SystemLine>
-    </div>
+    <EmptyConversation />
   {/if}
 {/snippet}
-
-<style>
-  .conversation-empty { display: flex; align-items: center; justify-content: center; flex: 1 0 auto; align-self: stretch; }
-</style>

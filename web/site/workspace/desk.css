@@ -14,10 +14,6 @@
 .sample .pane {
   background: var(--paper-page);
 }
-.sample .local-dock {
-  flex: none;
-  padding: var(--space-3) var(--page-gutter) var(--space-4);
-}
 .sample .opts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -52,13 +48,6 @@
   color: var(--tone-secondary);
   font-size: 12px;
 }
-.sample .sent {
-  padding: 12px;
-  background: var(--paper-control);
-  border-radius: 12px;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
 @media (max-width: 720px) {
   .sample .review-keys[data-hand-hints] {
     display: none;
@@ -71,18 +60,6 @@
     font-size: 12px;
     overflow-wrap: anywhere;
   }
-}
-.local-dock.opened {
-  height: 70%;
-  display: flex;
-  flex-direction: column;
-}
-.local-messages {
-  overflow: auto;
-  flex: 1;
-}
-.local-dock [data-conversation-rest-bar] {
-  border-top: var(--border-hairline) solid var(--border-color);
 }
 .sample .ticket-title-text {
   margin: 0;

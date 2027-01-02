@@ -8,21 +8,23 @@
   import { queries } from "../../src/lib/queryCatalogue";
   import { reviewSeams } from "../../src/lib/stage/seams";
   import { newOnPage, stopMissedPresses, tooEarly } from "../../src/lib/review/pressAim";
-  import ConversationDockRow from "../../src/components/conversation/ConversationDockRow.svelte";
+  import ConversationPane from "../../src/components/conversation/ConversationPane.svelte";
+  import EmptyConversation from "../../src/components/conversation/EmptyConversation.svelte";
+  import { conversationDock } from "../../src/lib/conversation/layout/dock";
+  import { createConversationDismissal } from "../../src/lib/conversation/dismissal";
   import { sampleTransport } from "./transport";
   import { QueryClientProvider } from "@tanstack/svelte-query";
   import { provideNavigationApplication } from "../../src/lib/navigation/application.svelte";
 
   import PageTickets from "../../src/components/pageKit/PageTickets.svelte";
   import ArtifactsBand from "../../src/components/ArtifactsBand.svelte";
-  import ConversationComposer from "../../src/components/conversation/ConversationComposer.svelte";
   import HolderPageHeader from "../../src/components/pageHeader/HolderPageHeader.svelte";
   import TicketLifecycleControls from "../../src/components/TicketLifecycleControls.svelte";
   import CommandMenu from "../../src/components/keyboard/CommandMenu.svelte";
   import ShortcutSheet from "../../src/components/keyboard/ShortcutSheet.svelte";
   import HeldKeys from "../../src/components/keyboard/HeldKeys.svelte";
   import { installWorkspaceKeys } from "../../src/lib/keyboard/workspace";
-  import { registerShortcut, registerEscapeCloser } from "../../src/lib/keyboard/layer.svelte";
+  import { registerShortcut } from "../../src/lib/keyboard/layer.svelte";
   import { pageBox, pressDecision } from "../../src/lib/keyboard/pageBox";
   import { enterSidebar } from "../../src/lib/keyboard/sidebar";
   import AddIPhone from "../../src/components/AddIPhone.svelte";
@@ -160,7 +162,7 @@
   let page = $state("home"),
     manager = $state(team[0]),
     task = $state(tasks[3]),
-    opened = $state(false),
+    conversationState = $state("rest"),
     finalPage = $state(null),
     queue = $state([]),
     trail = $state([]),
@@ -229,8 +231,8 @@
     }
   });
   $effect(() => stopMissedPresses((target) => !!target.closest("[data-review-card]")));
-  function go(to) {
-    opened = false;
+  function go(to, chat = "rest") {
+    conversationState = chat;
     page = to;
     revisionUploads = [];
     draft = "";
@@ -343,14 +345,31 @@
       onReturn: resolved,
     },
   );
+  const dismissOutsideConversation = createConversationDismissal(() => {
+    conversationState = "rest";
+  }).surface;
+  function appendMessage(id, content, mode, messageId) {
+    messages[id] = [
+      ...(messages[id] ?? []),
+      {
+        messageId,
+        conversationId: id,
+        restored: false,
+        fate: { kind: "delivered" },
+        sentAtUnixMilliseconds: Date.now(),
+        senderLabel: "owner",
+        content,
+        mode,
+      },
+    ];
+    conversationState = "opened";
+  }
   function send() {
     if (!draft.trim()) return;
-    if (page === "home") manager = team[0];
-    const id = page === "task" ? task.id : manager.id;
-    messages[id] = [...(messages[id] || []), draft.trim()];
+    const text = draft.trim();
     draft = "";
-    if (page === "home") show(manager);
-    opened = true;
+    appendMessage("chief", [{ piece: "text", text }], "queue", crypto.randomUUID());
+    show(team[0]);
   }
   function destination(route) {
     // A keyboard round trip restores the card. Clicking Review starts at its summary.
@@ -367,7 +386,7 @@
       go("task");
     } else if (dest?.kind === "manager" || dest?.kind === "chief") {
       manager = team.find((m) => m.id === dest.id) || team[0];
-      go("manager");
+      go("manager", dest.kind === "chief" && page === "home" ? conversationState : "rest");
     } else if (dest?.kind === "none") {
       go("empty");
     } else if (route.name === "review") {
@@ -400,30 +419,11 @@
       document.querySelector("[data-deck-item]:not([data-deck-leaving]) " + selector);
     const keysFree = () => !button('[data-reviewer-heading][aria-expanded="true"]');
     const active = () => page === "review" && keysFree() && !tooEarly();
-    const open = {
-      available: () => (page === "manager" || page === "task") && !opened,
-      run: () => {
-        opened = true;
-        void tick().then(() => pageBox()?.focus({ preventScroll: true }));
-      },
-    };
     const stops = [
       installWorkspaceKeys(
         () => locationPage,
         () => false,
       ),
-      registerEscapeCloser(() => {
-        if (!opened) return false;
-        opened = false;
-        void tick().then(() =>
-          document
-            .querySelector(".local-dock [data-conversation-state-control]")
-            ?.focus({ preventScroll: true }),
-        );
-        return true;
-      }),
-      registerShortcut({ id: "conversation", ...open }),
-      registerShortcut({ id: "go", ...open }),
       registerShortcut({
         id: "box",
         available: () => locationPage.name === "review" && keysFree() && !!pageBox(),
@@ -615,7 +615,7 @@
 {#snippet body()}
   <div class="pane">
     {#if page === "manager"}
-      <div class="manager-page">
+      <div class="manager-page" use:conversationDock use:dismissOutsideConversation>
         <div class="manager-reading">
           <main class="manager-doc" data-page-scroll>
             <div class="manager-column">
@@ -643,7 +643,7 @@
       </div>
     {:else if page === "task"}
       <section class="ticket-screen" data-screen="ticket" data-ticket-id={task.id}>
-        <div class="ticket-page">
+        <div class="ticket-page" use:conversationDock use:dismissOutsideConversation>
           <div class="ticket-reading">
             <main class="ticket-doc" data-page-scroll>
               <header class="ticket-head">
@@ -742,33 +742,40 @@
 {/snippet}
 {#snippet dock(person)}
   {@const backend = backends.find((b) => b.backend_key === person.run.backendKey)}
-  <div class="local-dock" class:opened>
-    <ConversationDockRow
-      {opened}
-      status={{ kind: person.state === "working" ? "working" : "idle", clock: null }}
-      onToggle={() => (opened = !opened)}
-    />
-    {#if opened}<div class="local-messages">
-        {#each messages[person.id] || [] as msg}<p class="sent">{msg}</p>{/each}
-      </div>{/if}
-    <ConversationComposer
-      draftKey={person.id}
-      backendKey={person.run.backendKey}
-      current={person.run}
-      models={backend.available_models}
-      {backends}
-      effortOptions={backend.reasoning_effort_options}
-      worker={page === "task"}
-      onSend={async (content, mode, run) => {
-        if (run) person.run = run;
-        draft = content
-          .filter((piece) => piece.piece === "text")
-          .map((piece) => piece.text)
-          .join("\n");
-        send();
-        return "accepted";
-      }}
-    />
+  {@const worker = page === "task"}
+  {@const chief = person.id === "chief"}
+  {@const rows = messages[person.id] ?? []}
+  <div class="conversation-layer" data-artifact-origin="conversation">
+    <div class="conversation-column">
+      <ConversationPane
+        bind:conversationState
+        conversationId={person.id}
+        draftKey={person.id}
+        title={person.title}
+        roleLabel={worker ? "Worker" : chief ? "Chief" : "Manager"}
+        composerPlaceholder={worker
+          ? "Message Coding worker..."
+          : chief
+            ? "Message The Boss..."
+            : "Message " + person.title + "…"}
+        backendKey={person.run.backendKey}
+        current={person.run}
+        models={backend.available_models}
+        {backends}
+        effortOptions={backend.reasoning_effort_options}
+        outgoingMessages={rows}
+        ownSenderLabel="owner"
+        running={person.state === "working"}
+        onNewConversation={() => (messages[person.id] = [])}
+        onSend={async (content, mode, run, context) => {
+          if (run) person.run = run;
+          appendMessage(person.id, content, mode, context.messageId);
+          return "accepted";
+        }}
+      >
+        {#snippet emptyState()}<EmptyConversation />{/snippet}
+      </ConversationPane>
+    </div>
   </div>
 {/snippet}
 {#snippet composer(name)}
