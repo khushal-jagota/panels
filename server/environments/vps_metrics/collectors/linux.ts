@@ -82,6 +82,8 @@ function measure(value: number | null, unit: string, reason: string | null = nul
   return { value: value === null ? null : float(value), unit, reason };
 }
 
+const PROCESS_BATCH_SIZE = 32;
+
 export class LinuxCollector implements Collector {
   private previous = new Map<string, number>();
   private counters = new Map<string, number>();
@@ -341,16 +343,42 @@ export class LinuxCollector implements Collector {
     }
     const ticks = this.deps.clock_ticks(),
       pages = this.deps.page_size();
-    for (const name of paths) {
+    let io_permission_denied = 0;
+
+    type ProcessReadResult = {
+      record: ProcessRecord | null;
+      group?: [string, string];
+      errors: string[];
+      io_permission_denied: boolean;
+    };
+
+    const read_one = async (name: string): Promise<ProcessReadResult> => {
       const path = join(this.paths.proc_root, name);
+      const pid_errors: string[] = [];
+      let denied_io = false;
       try {
-        const text = await this.read(join(path, 'stat')),
+        const [stat_res, status_res, io_res, cgroup_res] = await Promise.allSettled([
+          this.read(join(path, 'stat')),
+          this.read(join(path, 'status')),
+          this.read(join(path, 'io')),
+          this.read(join(path, 'cgroup')),
+        ]);
+        if (stat_res.status === 'rejected') throw stat_res.reason;
+        const text = stat_res.value,
           start = text.indexOf('('),
           end = text.lastIndexOf(')');
         if (start < 0 || end < 0) fail('TypeError');
         const fields = words(text.slice(end + 2)),
           pid = integer(name),
           start_ticks = integer(field(fields, 19));
+        const final_stat = await this.read(join(path, 'stat')),
+          final_end = final_stat.lastIndexOf(')');
+        if (final_end < 0) fail('TypeError');
+        if (
+          JSON.stringify(integer(field(words(final_stat.slice(final_end + 2)), 19))) !==
+          JSON.stringify(start_ticks)
+        )
+          fail('TypeError');
         const identity = `${boot}:${JSON.stringify(pid)}:${JSON.stringify(start_ticks)}`;
         const metrics: Metrics = {
           cpu_percent: this.rate(
@@ -363,22 +391,23 @@ export class LinuxCollector implements Collector {
         };
         let uid: MetricNumber | null = null;
         try {
-          const row = lines(await this.read(join(path, 'status'))).find((line) =>
-            line.startsWith('Uid:'),
-          );
+          if (status_res.status === 'rejected') throw status_res.reason;
+          const row = lines(status_res.value).find((line) => line.startsWith('Uid:'));
           if (row === undefined) fail('RangeError');
           uid = integer(field(words(row!), 1));
         } catch (error) {
           ended_source_error(error, ['EIO', 'TypeError', 'RangeError'], true);
-          errors.push(`PID ${JSON.stringify(pid)} uid unavailable`);
+          pid_errors.push(`PID ${JSON.stringify(pid)} uid unavailable`);
         }
         let io: Record<string, number> = {},
           io_error: string | null = null;
         try {
-          io = pairs(await this.read(join(path, 'io')));
+          if (io_res.status === 'rejected') throw io_res.reason;
+          io = pairs(io_res.value);
         } catch (error) {
           io_error = ended_source_error(error, ['EIO', 'TypeError'], true);
         }
+        const is_io_permission_error = io_error === 'EACCES' || io_error === 'EPERM';
         for (const direction of ['read', 'write']) {
           const key = direction + '_bytes';
           if (key in io)
@@ -393,40 +422,58 @@ export class LinuxCollector implements Collector {
               'bytes_per_second',
               io_error ?? 'missing field',
             );
-            errors.push(`PID ${JSON.stringify(pid)} ${direction} io unavailable`);
+            if (is_io_permission_error) denied_io = true;
+            else pid_errors.push(`PID ${JSON.stringify(pid)} ${direction} io unavailable`);
           }
         }
         let group: string, kind: string;
         try {
-          [group, kind] = group_for(await this.read(join(path, 'cgroup')));
+          if (cgroup_res.status === 'rejected') throw cgroup_res.reason;
+          [group, kind] = group_for(cgroup_res.value);
         } catch (error) {
           ended_source_error(error, ['EIO'], true);
           group = kind = 'unassigned';
-          errors.push(`PID ${JSON.stringify(pid)} cgroup unavailable`);
+          pid_errors.push(`PID ${JSON.stringify(pid)} cgroup unavailable`);
         }
-        const final_stat = await this.read(join(path, 'stat')),
-          final_end = final_stat.lastIndexOf(')');
-        if (final_end < 0) fail('TypeError');
-        if (
-          JSON.stringify(integer(field(words(final_stat.slice(final_end + 2)), 19))) !==
-          JSON.stringify(start_ticks)
-        )
-          fail('TypeError');
-        groups.set(group, kind);
-        records.push({
-          identity: { boot_id: boot, pid, start_ticks },
-          parent_pid: integer(field(fields, 1)),
-          uid,
-          name: text.slice(start + 1, end),
-          state: field(fields, 0),
-          service: group,
-          metrics,
-        });
+        return {
+          record: {
+            identity: { boot_id: boot, pid, start_ticks },
+            parent_pid: integer(field(fields, 1)),
+            uid,
+            name: text.slice(start + 1, end),
+            state: field(fields, 0),
+            service: group,
+            metrics,
+          },
+          group: [group, kind],
+          errors: pid_errors,
+          io_permission_denied: denied_io,
+        };
       } catch (error) {
         ended_source_error(error, ['EIO', 'TypeError', 'RangeError'], true);
-        errors.push(`PID ${name} exited or stat unavailable`);
+        return {
+          record: null,
+          errors: [`PID ${name} exited or stat unavailable`],
+          io_permission_denied: false,
+        };
+      }
+    };
+
+    for (let i = 0; i < paths.length; i += PROCESS_BATCH_SIZE) {
+      const results = await Promise.all(paths.slice(i, i + PROCESS_BATCH_SIZE).map(read_one));
+      for (const result of results) {
+        if (result.record) {
+          if (result.group) groups.set(result.group[0], result.group[1]);
+          records.push(result.record);
+        }
+        if (result.io_permission_denied) io_permission_denied++;
+        if (result.errors.length) errors.push(...result.errors);
       }
     }
+    if (io_permission_denied > 0)
+      errors.push(
+        `${io_permission_denied} ${io_permission_denied === 1 ? 'process' : 'processes'} missing io permissions`,
+      );
     return [records, paths.length, errors, groups];
   }
   private async collect_slow(): Promise<void> {
