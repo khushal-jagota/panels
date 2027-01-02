@@ -17,8 +17,8 @@ let taking: Promise<void> | null = null;
 
 const same = (a: DOMRect, b: DOMRect) => a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height;
 
-function framesOnScreen(page: HTMLElement, pane: DOMRect): { frame: HTMLIFrameElement; box: DOMRect }[] {
-  return [...page.querySelectorAll("iframe")].flatMap((frame) => {
+function framesOnScreen(iframes: HTMLCollectionOf<HTMLIFrameElement>, pane: DOMRect): { frame: HTMLIFrameElement; box: DOMRect }[] {
+  return [...iframes].flatMap((frame) => {
     if (!frame.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return [];
     const box = frame.getBoundingClientRect();
     return box.width && box.height && box.top < pane.bottom && box.bottom > pane.top && box.left < pane.right && box.right > pane.left
@@ -27,12 +27,14 @@ function framesOnScreen(page: HTMLElement, pane: DOMRect): { frame: HTMLIFrameEl
 }
 
 /** Takes the pictures that the page needs before it leaves, unless they are newer than `maxAge`. Null when
- *  there is nothing to wait for. */
-export function pictureFrames(page: HTMLElement, maxAge = 0): Promise<void> | null {
-  if (!take || pageCover.up || page.querySelector(PRIVATE_PLACES)) return null;
+ *  there is nothing to wait for. Pass `waitMs = 0` to warm the capture without waiting. */
+export function pictureFrames(page: HTMLElement, maxAge = 0, waitMs = PICTURE_WAIT_MS): Promise<void> | null {
+  if (!take || pageCover.up) return null;
+  const iframes = page.getElementsByTagName("iframe");
+  if (iframes.length === 0 || page.querySelector(PRIVATE_PLACES)) return null;
   const pane = page.getBoundingClientRect(), now = performance.now();
-  const frames = framesOnScreen(page, pane);
-  if (frames.every(({ frame, box }) => {
+  const frames = framesOnScreen(iframes, pane);
+  if (frames.length === 0 || frames.every(({ frame, box }) => {
     const last = pictures.get(frame);
     return last && now - last.at < maxAge && same(last.box, box);
   })) return null;
@@ -50,12 +52,13 @@ export function pictureFrames(page: HTMLElement, maxAge = 0): Promise<void> | nu
     }).catch(() => {}).finally(() => { if (taking === mine) taking = null; });
     taking = mine;
   }
-  return Promise.race([taking, new Promise<void>((done) => { setTimeout(done, PICTURE_WAIT_MS); })]);
+  if (waitMs <= 0) return null;
+  return Promise.race([taking, new Promise<void>((done) => { setTimeout(done, waitMs); })]);
 }
 
-export function pictureThePage(maxAge: number): Promise<void> | null {
+export function pictureThePage(maxAge: number, waitMs = PICTURE_WAIT_MS): Promise<void> | null {
   const page = take && document.querySelector<HTMLElement>("[data-page-frame] > section");
-  return page ? pictureFrames(page, maxAge) : null;
+  return page ? pictureFrames(page, maxAge, waitMs) : null;
 }
 
 /** What stands for a frame in a copy: its last picture, or an empty box of its size. */
