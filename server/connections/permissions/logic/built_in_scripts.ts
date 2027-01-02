@@ -91,6 +91,20 @@ const MEMORY: Readonly<Record<string, ServiceReads>> = {
 const BUILT_IN_SCRIPTS: Readonly<
   Record<string, { own_switch: boolean; reads: Readonly<Record<string, ServiceReads>> }>
 > = {
+  people: {
+    own_switch: true,
+    reads: {
+      gmail: {
+        direct: [
+          '/users/me/profile',
+          '/users/me/history',
+          '/users/me/messages',
+          '/users/me/messages/*',
+          '/users/me/messages/*/attachments/*',
+        ],
+      },
+    },
+  },
   memory: { own_switch: true, reads: MEMORY },
   // The same Mac gives the contacts, and the person turns them on by themselves.
   memory_contacts: {
