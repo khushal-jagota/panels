@@ -1,6 +1,7 @@
 import { answer } from '../database_readers/reads.ts';
 import { SourceScheduleParticipant } from './scheduling.ts';
 import { control } from '../schedules/control.ts';
+import { due } from '../due/index.ts';
 import { run_due } from '../schedules/clock.ts';
 import { settings, save, schedule, stop } from '../schedules/data.ts';
 import { CHIEF, type Principal } from '../core/contracts.ts';
@@ -401,9 +402,22 @@ test('source clock is off by default and shares dispatcher ownership and the sto
       await inert.close({ deadline });
     }
     expect(start).not.toHaveBeenCalled();
+    const still_counts = vi.fn(async () => null);
+    database.write((tx) =>
+      due(
+        tx,
+        'visit',
+        { kind: 'event', id: 'visit' },
+        { kind: 'person', id: 'sam' },
+        context.clock.nowUnix(),
+      ),
+    );
     const admitted = compose_background_services(context, {
       dispatcher_owned: true,
-      areaLoops: { measureSources: true },
+      areaLoops: {
+        measureSources: true,
+        reminderParts: new Map([['event', { still_counts, went_out: () => null }]]),
+      },
     });
     // Exercise the real server composition. A failed source cannot starve the next participant.
     const now = context.clock.nowUnix();
@@ -430,6 +444,7 @@ test('source clock is off by default and shares dispatcher ownership and the sto
       // The server schedules its first tick immediately on startup.
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
       expect(database.read((sql) => schedule(sql, CHIEF, 'Orchard')).last_at).toBe(now);
+      expect(still_counts).toHaveBeenCalledOnce();
       expect(log).toHaveBeenCalledWith(expect.any(String), broken);
     } finally {
       log.mockRestore();

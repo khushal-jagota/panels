@@ -5,6 +5,7 @@ import { routes as watches } from './watches/routes.ts';
 import { WatchRunner } from './watches/runner.ts';
 import { routes as packages } from './packages/routes.ts';
 import { schedule_clock } from './schedules/clock.ts';
+import { reminder_clock, type ReminderPart } from './due/index.ts';
 import { observe_move_delivery } from './work_moves/delivery_events.ts';
 import { Runtime as SourceRuntime } from './measure_sources/runtime/supervisor.ts';
 import { observe_shutdown } from './conversation/shutdown.ts';
@@ -281,6 +282,7 @@ export function createAreasRuntime(
 /** The lifecycle composer opts into production loops at this composition point. */
 export interface AreaLoopOptions {
   measureSources?: boolean;
+  reminderParts?: ReadonlyMap<string, ReminderPart>;
 }
 export function composeAreaLoops(context: OwnedAreaContext, options: AreaLoopOptions = {}) {
   let sources: SourceScheduleLoop | undefined;
@@ -294,6 +296,10 @@ export function composeAreaLoops(context: OwnedAreaContext, options: AreaLoopOpt
       participants: [
         ...source_participants(context, new SourceRuntime(context.home_address)),
         schedule_clock,
+        reminder_clock(
+          options.reminderParts ?? new Map(),
+          context.conversationSystem?.write_admission,
+        ),
         new WatchRunner(context),
         ...(context.check_waits ? [context.check_waits] : []),
       ],

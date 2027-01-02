@@ -516,6 +516,9 @@
     "ts_20270319_notification_reminders": [
       "ts_20270318_hot_partial_indexes"
     ],
+    "ts_20270320_due_entries": [
+      "ts_20270319_notification_reminders"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],
