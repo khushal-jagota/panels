@@ -67,13 +67,15 @@ function add_months(number: number, by: number): number {
   return Date.UTC(y, m - 1 + by, Math.min(d, last)) / DAY_MS;
 }
 
+const first_weekday = (first: DateSettings['first_day']): number => (first === 'monday' ? 1 : 0);
+
 export const addDays = (day: Day, by: number): Day => day_of(number_of(day) + by);
 /** The same day of another month, or its last day if that month is shorter. */
 export const addMonths = (day: Day, by: number): Day => day_of(add_months(number_of(day), by));
 export const startOfMonth = (day: Day): Day => `${day.slice(0, 8)}01`;
 export function startOfWeek(day: Day, first: DateSettings['first_day']): Day {
   const number = number_of(day);
-  return day_of(number - ((parts(number).w - (first === 'monday' ? 1 : 0) + 7) % 7));
+  return day_of(number - ((parts(number).w - first_weekday(first) + 7) % 7));
 }
 /** The day and time at this instant in a time zone. */
 export function momentIn(time_zone: string, at: Date = new Date()): { day: Day; time: Time } {
@@ -160,9 +162,10 @@ function shifted(today: number, count: number, unit: string): number {
   if (name.startsWith('f')) return today + 14 * count;
   return add_months(today, name.startsWith('m') ? count : 12 * count);
 }
-/** This weekday in the week that is so many weeks away. A week starts on Monday here. */
-const in_week = (today: number, weeks: number, w: number): number =>
-  today - ((parts(today).w + 6) % 7) + 7 * weeks + ((w + 6) % 7);
+/** This weekday in the week that is so many weeks away. */
+function in_week(today: number, weeks: number, w: number, first: number): number {
+  return today - ((parts(today).w - first + 7) % 7) + 7 * weeks + ((w - first + 7) % 7);
+}
 /** Without a year it is the next one that comes, and a day of the last 60 days stays in the past. */
 function without_year(today: number, m: number, d: number): number | null {
   const { y } = parts(today);
@@ -189,7 +192,8 @@ function next_day_of_month(today: number, d: number, w?: number): number | null 
 type Found = RegExpExecArray;
 interface Form {
   readonly words: RegExp;
-  readonly day: (found: Found, today: number) => number | null;
+  /** `first` is the weekday on which a week starts. */
+  readonly day: (found: Found, today: number, first: number) => number | null;
   /** Counts only if the whole text is a date, such as "may" or "14". */
   readonly alone?: true;
   /** "friday" is a week later if its time is over. */
@@ -211,11 +215,12 @@ const FORMS: readonly Form[] = [
   form('tomorrow|tmrw?', (_, today) => today + 1),
   form('tom|tomo', (_, today) => today + 1, { alone: true }),
   form('yesterday', (_, today) => today - 1),
-  form(`${WEEKDAY},? in ${COUNT} weeks?`, ([, name, count], today) =>
-    in_week(today, count_of(count!), weekday_of(name!)),
+  form(`${WEEKDAY},? in ${COUNT} weeks?`, ([, name, count], today, first) =>
+    in_week(today, count_of(count!), weekday_of(name!), first),
   ),
-  form(`${WEEKDAY},? (?:of )?next week`, ([, name], today) => in_week(today, 1, weekday_of(name!))),
-  form(`next week,? (?:on )?${WEEKDAY}`, ([, name], today) => in_week(today, 1, weekday_of(name!))),
+  ...[`${WEEKDAY},? (?:of )?next week`, `next week,? (?:on )?${WEEKDAY}`, `next ${WEEKDAY}`].map(
+    (words) => form(words, ([, name], today, first) => in_week(today, 1, weekday_of(name!), first)),
+  ),
   form(
     `in ${COUNT} (days?|weeks?|fortnights?|months?|years?)(?:['’]s?)?(?: time)?`,
     ([, count, unit], today) => shifted(today, count_of(count!), unit!),
@@ -268,9 +273,6 @@ const FORMS: readonly Form[] = [
   form(`last ${WEEKDAY}`, ([, name], today) => {
     return today - ((parts(today).w - weekday_of(name!) + 6) % 7) - 1;
   }),
-  form(`next ${WEEKDAY}`, ([, name], today) => {
-    return today + ((weekday_of(name!) - parts(today).w + 6) % 7) + 1;
-  }),
   // "sat" and "sun" are also words, such as in "sun cream".
   ...[
     '(?:(?:this|coming) )?(Mon(?:day)?|Tue(?:s(?:day)?)?|Wed(?:s|nesday)?|Thu(?:rs?(?:day)?)?|Fri(?:day)?|Saturday|Sunday)',
@@ -294,14 +296,14 @@ interface Said {
   readonly part: string | undefined;
 }
 /** Each date in the words, in their order. */
-function days_in(words: string, today: number): Said[] {
+function days_in(words: string, today: number, first: number): Said[] {
   const all: Said[] = [];
   for (const { words: pattern, day, weekly, part } of FORMS)
     for (const found of words.matchAll(pattern)) {
       const from = found.index;
       const to = from + found[0].length;
       if (all.some((other) => from < other.to && other.from < to)) continue;
-      const number = day(found, today);
+      const number = day(found, today, first);
       if (number === null) continue;
       all.push({ from, to, day: number, weekly: weekly ?? false, part: part?.(found) });
     }
@@ -436,6 +438,7 @@ export function readDate(
   words: string,
   now: { readonly day: Day; readonly time: Time },
   wanted: Wanted,
+  first_day: DateSettings['first_day'],
 ): ReadDate | null {
   const today = number_of(now.day);
   const minute = Number(now.time.slice(0, 2)) * 60 + Number(now.time.slice(3));
@@ -448,7 +451,7 @@ export function readDate(
     guessed: ReadDate['guessed'],
   ): ReadDate => ({ ...start, until, rest: others(text, read), guessed });
 
-  const spoken = read_days(text, today, wanted === 'span');
+  const spoken = read_days(text, today, first_weekday(first_day), wanted === 'span');
   // Dates become blank before the times are read: "3-5 may" is no time.
   const blank = spoken
     ? text.slice(0, spoken.from) + ' '.repeat(spoken.to - spoken.from) + text.slice(spoken.to)
@@ -509,7 +512,7 @@ interface SpokenDays extends Said {
   /** Where "morning" in "friday morning" ends. */
   readonly part_to: number;
 }
-function read_days(text: string, today: number, span: boolean): SpokenDays | null {
+function read_days(text: string, today: number, first: number, span: boolean): SpokenDays | null {
   if (span) {
     const short = new RegExp(
       `(?<![\\w/.:-])(?:from )?(\\d{1,2})${TH}?\\.?\\s?(?:-|–|—|to|until)\\s?(\\d{1,2})${TH}?\\.?(?: of)? ?(${MONTH}\\.?(?:,? ${YEAR})?)${NO_MORE}`,
@@ -526,7 +529,7 @@ function read_days(text: string, today: number, span: boolean): SpokenDays | nul
       }
     }
   }
-  const all = days_in(text, today);
+  const all = days_in(text, today, first);
   if (span)
     for (const [index, first] of all.entries()) {
       const second = all[index + 1];

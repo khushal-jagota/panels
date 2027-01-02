@@ -5,8 +5,12 @@ import { momentIn, readDate, sayDate, startOfWeek, type Wanted } from './dates.t
 
 /** A Tuesday. */
 const NOW = { day: '2027-01-12', time: '10:20' };
-function read(words: string, wanted: Wanted): string | null {
-  const found = readDate(words, NOW, wanted);
+function read(
+  words: string,
+  wanted: Wanted,
+  first_day: 'monday' | 'sunday' = 'monday',
+): string | null {
+  const found = readDate(words, NOW, wanted, first_day);
   if (!found) return null;
   const say = (moment: { day: string; time: string | null }) =>
     `${moment.day}${moment.time === null ? '' : ` ${moment.time}`}`;
@@ -19,6 +23,7 @@ function read(words: string, wanted: Wanted): string | null {
 
 test.each([
   ['friday', '2027-01-15'],
+  ['next friday', '2027-01-22'],
   ['3 may', '2027-05-03'],
   ['may 3rd, 2028', '2028-05-03'],
   ['friday 3 may', '2027-05-03'],
@@ -63,6 +68,11 @@ test.each([
   ['trade fair monday to wednesday', '2027-01-18 to 2027-01-20 | trade fair'],
   ['out until friday', '2027-01-12 to 2027-01-15 | out'],
 ])('with an end: %s', (words, expected) => expect(read(words, 'span')).toBe(expected));
+
+test('the next week starts on the day that the person chose', () => {
+  expect(read('next sunday', 'day')).toBe('2027-01-24');
+  expect(read('next sunday', 'day', 'sunday')).toBe('2027-01-17');
+});
 
 test('words for a date follow the settings', () => {
   const late = { day: '2028-01-15', time: '13:30' };

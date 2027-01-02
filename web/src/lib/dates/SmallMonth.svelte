@@ -3,7 +3,7 @@
   import { addDays, addMonths, monthName, sayDate, startOfMonth, startOfWeek, weekdayNames, type Day } from "../../../../server/shared/dates.ts";
   import { createDateSettings } from "./dateSettings.svelte";
 
-  let { day, chosen = day, shown = [], marks, onpick }: {
+  let { day, chosen = day, shown = [], marks, onpick, onstand }: {
     /** The month of this day shows. */
     day: Day;
     /** The day with a ring. */
@@ -13,6 +13,8 @@
     /** Which days from `first` to `last` have a mark. */
     marks?: (first: Day, last: Day) => Iterable<Day>;
     onpick: (day: Day) => void;
+    /** The day that has the focus. Null when the focus leaves the days. */
+    onstand?: (day: Day | null) => void;
   } = $props();
 
   const settings = createDateSettings();
@@ -34,6 +36,8 @@
     PageUp: (from) => addMonths(from, -1),
     PageDown: (from) => addMonths(from, 1),
   };
+  /** Shows the month of `day` again, after a person looked at others. */
+  export function goBack(): void { at = day; }
   export function focus(): void { grid.querySelector<HTMLElement>('[tabindex="0"]')?.focus(); }
   async function keys(event: KeyboardEvent): Promise<void> {
     // The page has its own keys for Enter and the arrows.
@@ -54,7 +58,7 @@
     <button type="button" class="turn" aria-label="Month before" onclick={() => (at = addMonths(at, -1))}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6" /></svg></button>
     <button type="button" class="turn" aria-label="Month after" onclick={() => (at = addMonths(at, 1))}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6" /></svg></button>
   </div>
-  <div class="days" role="grid" tabindex="-1" aria-label="{monthName(at)} {at.slice(0, 4)}" bind:this={grid} onkeydown={keys}>
+  <div class="days" role="grid" tabindex="-1" aria-label="{monthName(at)} {at.slice(0, 4)}" bind:this={grid} onkeydown={keys} onfocusout={() => onstand?.(null)}>
     <div role="row">{#each weekdayNames(settings.chosen.first_day) as name (name)}<i role="columnheader" aria-label={name}>{name[0]}</i>{/each}</div>
     {#each weeks as week (week[0])}
       <div role="row">
@@ -62,7 +66,7 @@
           <button type="button" role="gridcell" tabindex={one === at ? 0 : -1} aria-label={`${sayDate({ day: one, time: null }, today, 24)}${marked.has(one) ? ", marked" : ""}`}
             aria-selected={one === chosen} aria-current={one === today ? "date" : undefined}
             class={{ other: one.slice(0, 7) !== at.slice(0, 7), today: one === today, chosen: one === chosen && one !== today, in: shown.length > 1 && shown.includes(one), first: index === 0 || one === shown[0], last: index === 6 || one === shown.at(-1) }}
-            onclick={() => { at = one; onpick(one); }}><span>{Number(one.slice(8))}</span>{#if marked.has(one)}<em></em>{/if}</button>
+            onfocus={() => onstand?.(one)} onclick={() => { at = one; onpick(one); }}><span>{Number(one.slice(8))}</span>{#if marked.has(one)}<em></em>{/if}</button>
         {/each}
       </div>
     {/each}
@@ -75,10 +79,9 @@
   b { flex: 1; padding-left: 8px; color: var(--tone-strong); font-size: 13px; font-weight: 600; }
   b span { color: var(--tone-tertiary); font-weight: 450; }
   .turn { flex: none; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--tone-secondary); cursor: pointer; transition: var(--key-motion); }
-  .turn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .turn svg { box-sizing: content-box; width: 14px; height: 14px; padding: 5px; border-radius: 7px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   .turn:hover { box-shadow: inset 0 0 0 99px var(--key-step), var(--key-shadow); color: var(--tone-strong); translate: 0 var(--key-lift); }
   .turn:active { background: var(--key-held); box-shadow: var(--key-held-shadow); color: var(--tone-strong); translate: none; }
-  .turn:focus-visible { outline: 1.5px solid var(--focus-ring); outline-offset: 2px; }
   .days { display: grid; grid-template-columns: repeat(7, 1fr); row-gap: 2px; outline: 0; }
   .days > div { display: contents; }
   i { color: var(--tone-tertiary); font-size: 11px; font-style: normal; line-height: 20px; text-align: center; }
@@ -94,6 +97,6 @@
   .days button.today span { background: var(--button-primary-fill); color: var(--button-primary-ink); font-weight: 600; }
   em { position: absolute; left: 50%; bottom: 3px; width: 3px; height: 3px; margin-left: -1.5px; border-radius: 50%; background: var(--tone-tertiary); }
   .today em { bottom: 4px; background: var(--button-primary-ink); }
-  .days button:focus-visible { outline: 0; }
-  .days button:focus-visible span { outline: 1.5px solid var(--focus-ring); }
+  button:focus-visible { outline: 0; }
+  .turn:focus-visible svg, .days button:focus-visible span { outline: var(--focus-width) solid var(--focus-ring); }
 </style>
