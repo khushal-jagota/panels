@@ -30,6 +30,7 @@ async function host() {
   const setup = new BetterSqlite3(path);
   setup.exec(
     `CREATE TABLE recipient_lifecycles(recipient_kind TEXT,recipient_id TEXT,generation INTEGER,retiring INTEGER); CREATE TABLE managers(id TEXT PRIMARY KEY); CREATE TABLE tickets(id TEXT PRIMARY KEY,manager_id TEXT,conversation_id TEXT); CREATE TABLE ticket_conversations(conversation_id TEXT PRIMARY KEY,ticket_id TEXT); CREATE TABLE agents(agent_key TEXT PRIMARY KEY,conversation_id TEXT); CREATE TABLE agent_launch_tokens(token_hash TEXT PRIMARY KEY,conversation_id TEXT UNIQUE); INSERT INTO managers VALUES ('m'),('chief'); INSERT INTO tickets VALUES ('t','m','c_worker'); INSERT INTO agents VALUES ('manager_chief','c_chief'),('manager_m','c_manager');
+     CREATE TABLE conversation_events(conversation_id TEXT,sequence INTEGER,kind TEXT,payload TEXT,created_at INTEGER);
      CREATE TABLE dangerous_mode (id INTEGER PRIMARY KEY, enabled INTEGER NOT NULL, changed_at INTEGER NOT NULL);
      CREATE TABLE agent_access (program TEXT PRIMARY KEY, mode TEXT NOT NULL, changed_at INTEGER NOT NULL);
      CREATE TABLE machines(machine_id TEXT PRIMARY KEY,name TEXT,removed_at_ms INTEGER);

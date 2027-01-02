@@ -36,6 +36,7 @@ Regular Staff is the workspace where the owner directs agents, reviews what they
 - [Notifications](notifications.md): which events can reach a phone.
 - [The desktop app](desktop.md): the Mac app.
 - [Native iOS compatibility](ios-compatibility.md): how the server refuses unsupported app builds.
+- [Things and their changes](things.md): the one way in for changes to events, pages and ties.
 - [Who may act](authority.md): the rule behind every guarded call.
 
 ## Talking to an agent

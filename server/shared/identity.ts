@@ -13,6 +13,17 @@ export interface Principal extends PrincipalValue {
     'owner' | 'chief' | 'manager' | 'ticket' | 'agent' | 'reviewer' | 'subagent' | 'unidentified';
 }
 
+/** A person who uses the app. Nobody can link to one, and a page about a person is something else. */
+export interface Person {
+  readonly kind: 'person';
+  readonly id: string;
+}
+/** Who sent a request. */
+export type Asker =
+  | Person
+  | { readonly kind: 'agent'; readonly agent: Principal; readonly conversation_id: string | null }
+  | { readonly kind: 'not_known' };
+
 /** Who can review a stage. The server and the web app both check a Reviewer against this list. */
 export const REVIEWER_KINDS = ['owner', 'chief', 'manager', 'agent'] as const;
 export type ReviewerKind = (typeof REVIEWER_KINDS)[number];
