@@ -646,6 +646,7 @@ async function jobs_end_and_login_starts_them(step: string, ticket_folder: strin
 }
 /** The way back by command, with agents at work and the window of the app open. */
 async function person_goes_back(name: string, machine_id: string, ticket_folder: string) {
+  await renew_home_login();
   const workspace = join(base, 'workspace-back-' + name);
   await mkdir(workspace, { mode: 0o700 });
   const works = [
@@ -1017,6 +1018,19 @@ async function person_moves_the_home(machine_id: string) {
 }
 /** An invented login of an added Claude account, for the joined Mac and for the home. */
 const LOGIN = 'invented-login';
+/** The newest login of each place. */
+const login_now = { joined: LOGIN, home: LOGIN };
+let renewals = 0;
+/** An agent got a new login at the new place. The one from before the move does not work any more. */
+async function renew_home_login() {
+  if (system !== 'darwin') return;
+  login_now.home = `invented-login-renewed-${++renewals}`;
+  const renewed = await keychain(
+    ...['add-generic-password', '-U', '-a', userInfo().username],
+    ...['-s', login_entry(login_places().home.new), '-w', login_now.home],
+  );
+  assert.equal(renewed.code, 0, renewed.stderr);
+}
 const login_places = () => {
   const account = 'agent-accounts/claude/acc_proof';
   const place = (old: string, now: string) => ({
@@ -1059,7 +1073,7 @@ async function check_logins(at: Record<'joined' | 'home', 'old' | 'new'>) {
       );
       const wanted = (KEYCHAIN_LOGINS === 'copy' ? at[who] : 'old') === name;
       // Only yes or no, never the login.
-      assert.equal(found.stdout.trim() === LOGIN, wanted, `${who}, ${name} name`);
+      assert.equal(found.stdout.trim() === login_now[who], wanted, `${who}, ${name} name`);
       assert.equal(found.stdout.trim() !== '', wanted, `${who}, ${name} name`);
       logins_seen[`${who}, ${name} name`] = wanted;
     }

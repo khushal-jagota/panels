@@ -30,7 +30,7 @@ jobs:
       attempt: ${{ github.run_attempt }}
     name: Installed release upgrade (${{ inputs.system }})
     runs-on: ${{ inputs.system == 'linux' && 'ubuntu-24.04' || 'macos-15' }}
-    timeout-minutes: 170
+    timeout-minutes: 195
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -101,6 +101,23 @@ jobs:
           fixture_pid=$!
           trap 'kill "$fixture_pid" 2>/dev/null || true; wait "$fixture_pid" 2>/dev/null || true' EXIT
           node server/installation/testing/first_install_proof.ts
+      - name: Facts about an invented login in the keychain
+        if: always() && inputs.system == 'darwin'
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          export FACTS_ROOT="$RUNNER_TEMP/facts"
+          mkdir -p "$FACTS_ROOT/evidence"
+          sw_vers
+          npm install --silent --global --prefix "$FACTS_ROOT/claude" @anthropic-ai/claude-code@2.1.354
+          swiftc -o "$FACTS_ROOT/windows" server/installation/testing/windows.swift
+          node server/installation/testing/keychain_facts.ts
+      - name: Keep the facts
+        if: always() && inputs.system == 'darwin'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: keychain-facts
+          path: ${{ runner.temp }}/facts/evidence/
       - name: Retain the predecessor, exact digests and observed update
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
