@@ -9,6 +9,43 @@ export const folded = (words: string): string =>
 /** Of a day that comes every year. */
 const without_year = (day: string): string => day.slice(5);
 
+/** Gives the moment at which a clock in UTC shows what a clock in this zone shows at `at`. */
+export type Local = (at: string) => number;
+export function local_time(time_zone: string): Local {
+  // Sweden writes them in this order.
+  const form = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: time_zone,
+    dateStyle: 'short',
+    timeStyle: 'medium',
+  });
+  const offset_at = (at: number): number =>
+    Date.parse(`${form.format(at).replace(' ', 'T')}Z`) - at;
+  // To ask for each moment is slow in a long list, and the clock changes on few days.
+  const on_day = new Map<string, number | null>();
+  const offset_on = (day: string): number | null => {
+    const known = on_day.get(day);
+    if (known !== undefined) return known;
+    const start = Date.parse(day);
+    const first = offset_at(start);
+    const offset = first === offset_at(start + 86_400_000) ? first : null;
+    on_day.set(day, offset);
+    return offset;
+  };
+  return (text) => {
+    const at = Date.parse(text);
+    const offset = offset_on(text.slice(0, 10)) ?? offset_at(at);
+    return at + offset;
+  };
+}
+/** Such as `2027-01-12 10:42`. */
+export const moment_in_words = (at: string, local: Local): string =>
+  new Date(local(at)).toISOString().slice(0, 16).replace('T', ' ');
+/** Null for what has no day. */
+export function day_in(means: Meaning | undefined, local: Local): string | null {
+  if (means?.is === 'day') return means.day;
+  return means?.is === 'moment' ? new Date(local(means.at)).toISOString().slice(0, 10) : null;
+}
+
 /** A new type of the field can leave a filter that does not fit it. Such a filter does not count. */
 export function can_ask({ is }: FilterTest, type: FieldType): boolean {
   switch (type.is) {
@@ -35,13 +72,14 @@ export function can_ask({ is }: FilterTest, type: FieldType): boolean {
 export function passes(
   { test, or_empty }: Filter,
   type: FieldType,
+  local: Local,
 ): (means: Meaning | undefined) => boolean {
   if (test === null) return (means) => !or_empty || means === undefined;
-  const fits = fits_test(test, type);
+  const fits = fits_test(test, type, local);
   const empty_passes = or_empty || (test.is === 'checked' && !test.checked);
   return (means) => (means === undefined ? empty_passes : fits(means));
 }
-function fits_test(test: FilterTest, type: FieldType): (means: Meaning) => boolean {
+function fits_test(test: FilterTest, type: FieldType, local: Local): (means: Meaning) => boolean {
   switch (test.is) {
     case 'has_words': {
       const words = folded(test.words);
@@ -67,8 +105,8 @@ function fits_test(test: FilterTest, type: FieldType): (means: Meaning) => boole
       // From December to January goes over the end of the year.
       const around = yearly && from !== null && to !== null && from > to;
       return (means) => {
-        if (means.is !== 'day') return false;
-        const day = said(means.day)!;
+        const day = said(day_in(means, local));
+        if (day === null) return false;
         const [after, before] = [from === null || day >= from, to === null || day <= to];
         return around ? after || before : after && before;
       };
@@ -103,6 +141,7 @@ export const EMPTY: SortKey = { stands: 2, by: '' };
 export function sort_key(
   { type, choices }: Pick<Field, 'type' | 'choices'>,
   name_of: (thing: ThingAddress) => string,
+  local: Local,
 ): (means: Meaning | undefined) => SortKey {
   const places = new Map(choices.map(({ id }, at) => [id, at]));
   const yearly = type.is === 'date' && type.every_year;
@@ -116,9 +155,10 @@ export function sort_key(
       case 'number':
         return fits(means.number);
       case 'day':
-        return fits(yearly ? without_year(means.day) : means.day);
       case 'moment':
-        return fits(means.at);
+        if (yearly) return fits(without_year(day_in(means, local)!));
+        // A whole day comes before the moments on it.
+        return fits(means.is === 'day' ? Date.parse(means.day) : local(means.at));
       case 'choice':
         return fits(places.get(means.choice_id)!);
       case 'checked':

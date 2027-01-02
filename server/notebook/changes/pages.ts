@@ -6,6 +6,7 @@ import * as lists from '../data/lists.ts';
 import * as data from '../data/pages.ts';
 import { drop_values } from '../data/values.ts';
 import * as form from '../logic/forms.ts';
+import { note_page, note_rows } from './days.ts';
 import { put_value, values_of_page } from './values.ts';
 import {
   gone,
@@ -76,8 +77,10 @@ export const page_thing: Made = {
       for (const line of put_value(writing, id, field_id, null, value)) also.push(...line.about);
     return { after: page_thing.now(tx, id), also };
   },
-  take_away({ tx }, id) {
+  take_away(writing, id) {
+    const { tx } = writing;
     if (data.pages_inside(tx, [id]).length) refuse('Pages stand in this page.');
+    note_page(writing, id);
     take_page_away(tx, id);
   },
 };
@@ -93,7 +96,7 @@ export function change_of_page(writing: Writing, id: string, name: string): Prop
   const page = data.page_with_id(tx, id) ?? gone();
   const has_label = page.label_id !== null && label_with_id(tx, page.label_id) !== null;
   const list_id = id_in(name, 'list');
-  if (list_id !== null) return row_property(tx, id, list_id) as Property;
+  if (list_id !== null) return row_property(writing, id, list_id) as Property;
   switch (name) {
     case 'name':
       if (change.way_back?.is === 'restore') refuse('An older version does not change the name.');
@@ -134,11 +137,8 @@ export function change_of_page(writing: Writing, id: string, name: string): Prop
   }
 }
 /** If a page stands in a list, and where. Its values for the list stay when it goes out. */
-function row_property(
-  tx: TransactionSql,
-  page_id: string,
-  list_id: string,
-): Property<Place | null> {
+function row_property(writing: Writing, page_id: string, list_id: string): Property<Place | null> {
+  const { tx } = writing;
   require_list(tx, list_id);
   const ids = data.with_old_ids(tx, [page_id]);
   const order = ids.map((id) => lists.row_order(tx, list_id, id)).find((one) => one !== null);
@@ -148,6 +148,7 @@ function row_property(
     read: form.or_null(form.place),
     write(wants) {
       const also = [{ kind: 'list', id: list_id }];
+      if (wants === null || order === undefined) note_rows(writing, list_id, [page_id]);
       // A page that became one with this one can still hold the place.
       for (const id of ids)
         if (wants === null || id !== page_id) lists.take_out_of_list(tx, list_id, id);

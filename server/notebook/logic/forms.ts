@@ -127,6 +127,8 @@ export const field_type: Form<FieldType> = (raw) => {
         every_year: yes_or_no(every_year),
         remind_on_the_day: yes_or_no(remind_on_the_day),
       };
+    case 'linked_date':
+      return { is, field_id: text(given.field_id) };
     case 'link':
       return {
         is,

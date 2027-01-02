@@ -6,7 +6,7 @@ import type { ReadSql } from '../../core/database/contracts.ts';
 import type { Value } from '../../shared/notebook.ts';
 import type { ThingAddress } from '../../shared/thing_address.ts';
 import type { KnownField } from './fields.ts';
-import { field_has_links, links_of_field, links_to_pages } from './links.ts';
+import { links_at, links_of_field, links_to_pages } from './links.ts';
 import { values_at, values_of_field } from './values.ts';
 
 export interface Standing {
@@ -70,11 +70,19 @@ export function standing_at(
   { ids, places, sorted }: ManyPages,
   merged: ReadonlyMap<string, string>,
 ): (Value | undefined)[] {
-  if (field.type.is === 'link_back' || field_has_links(sql, field.id)) {
+  if (field.type.is === 'link_back') {
     const standing = standing_in(sql, field, ids, merged);
     return ids.map((id) => standing.get(id)?.value);
   }
   const found: (Value | undefined)[] = Array.from({ length: ids.length });
   for (const { at, value } of values_at(sql, field.id, sorted)) found[places[at]!] = value;
+  for (const { at, to } of links_at(sql, field.id, sorted)) {
+    const place = places[at]!;
+    const before = found[place];
+    const links = before?.is === 'links' ? before.to : [];
+    const now = to.kind === 'page' ? { ...to, id: merged.get(to.id) ?? to.id } : to;
+    if (!links.some((one) => same_address(one, now)))
+      found[place] = { is: 'links', to: [...links, now] };
+  }
   return found;
 }

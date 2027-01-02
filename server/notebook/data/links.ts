@@ -41,6 +41,23 @@ export const links_of_field = (
   page_ids
     ? links(sql, `l.field_id=? AND l.page_id ${AMONG}`, [field_id, JSON.stringify(page_ids)])
     : links(sql, 'l.field_id=?', [field_id]);
+/** For a long list: each link with the place of its page in this JSON list of ids. */
+export const links_at = (
+  sql: ReadSql,
+  field_id: string,
+  page_ids: string,
+): { at: number; to: ThingAddress }[] =>
+  sql
+    .all<Pick<LinkRow, 'to_kind' | 'to_id' | 'to_part'> & { at: number; number: number }>(
+      `SELECT i.key AS at,l.number,l.to_kind,l.to_id,l.to_part
+       FROM json_each(?) i CROSS JOIN notebook_links l ON l.field_id=? AND l.page_id=i.value`,
+      [page_ids, field_id],
+    )
+    .sort((one, other) => one.number - other.number)
+    .map(({ at, to_kind, to_id, to_part }) => ({
+      at,
+      to: { kind: to_kind, id: to_id, part: to_part || null },
+    }));
 /** With a list: only from pages that stand in it. */
 export function links_to_pages(
   sql: ReadSql,

@@ -67,6 +67,7 @@ import { is_memory_notice_sender_message_id } from './runtime/worker_memory.ts';
 import { routes as tickets } from './tickets/routes.ts';
 import { notebook_writer } from './notebook/index.ts';
 import { routes as notebook } from './notebook/routes.ts';
+import { notebook_parts } from './notebook_parts.ts';
 import { thing_kinds } from './thing_kinds.ts';
 import { Things, type Writer } from './things/index.ts';
 import { routes as ticketCode } from './ticket_workspaces/routes.ts';
@@ -289,7 +290,7 @@ export interface AreaLoopOptions {
 }
 /** Each part hands in its writer of changes here, and its kinds in `thing_kinds.ts`. */
 const thing_writers = (clock: Clock): Record<string, Writer> => ({
-  notebook: notebook_writer(clock),
+  notebook: notebook_writer(clock, notebook_parts),
 });
 export const create_things = (database: Database, clock: Clock): Things =>
   new Things(database, clock, { kinds: thing_kinds, writers: thing_writers(clock) });

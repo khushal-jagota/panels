@@ -5,7 +5,7 @@
 import type { ReadSql } from '../core/database/contracts.ts';
 import type { Field, Meaning, ReadPage } from '../shared/notebook.ts';
 import { same_form } from '../shared/contact_addresses.ts';
-import type { ThingAnswers } from './contracts.ts';
+import type { NotebookParts, ThingAnswers } from './contracts.ts';
 import { take_page_away } from './changes/pages.ts';
 import { all_labels } from './data/labels.ts';
 import { all_facts, drop_field, fields_of_lists } from './data/fields.ts';
@@ -13,6 +13,7 @@ import { drop_links_of_field } from './data/links.ts';
 import { drop_list, drop_columns_of_field, pages_of } from './data/lists.ts';
 import { drop_values_of_field } from './data/values.ts';
 import { renew_back_side } from './changes/back_sides.ts';
+import { asking, type Asking } from './handed_in.ts';
 import { read_lists } from './lists.ts';
 import { pages_inside, pages_with_ids } from './data/pages.ts';
 import { read_pages } from './reads.ts';
@@ -47,8 +48,12 @@ interface Said {
 /**
  * Without links, because Things says where they lead. The fields of its lists come after the facts.
  */
-function pages_in_words(sql: ReadSql, ids: readonly string[]): Map<string, Said> {
-  const { pages, fields } = read_pages(sql, { page_ids: ids });
+function pages_in_words(
+  sql: ReadSql,
+  ids: readonly string[],
+  asking: Asking | null,
+): Map<string, Said> {
+  const { pages, fields } = read_pages(sql, { page_ids: ids }, asking);
   const labels = new Map(all_labels(sql).map(({ id, name }) => [id, name]));
   const answers = new Map<string, Said>();
   ids.forEach((id, at) => {
@@ -67,9 +72,10 @@ function pages_in_words(sql: ReadSql, ids: readonly string[]): Map<string, Said>
 const each = <T>(found: ReadonlyMap<string, Said>, answer: (one: Said) => T): Map<string, T> =>
   new Map([...found].map(([id, one]) => [id, answer(one)]));
 
-export const page_answers: ThingAnswers = {
-  read: (sql, _viewer, ids) =>
-    each(pages_in_words(sql, ids), ({ page, label, facts }) =>
+/** What an agent reads and a preview also have the values of other parts. */
+export const page_answers = (parts: NotebookParts): ThingAnswers => ({
+  read: (sql, viewer, ids) =>
+    each(pages_in_words(sql, ids, asking(sql, viewer, parts)), ({ page, label, facts }) =>
       [
         `# ${page.name || 'Untitled'}`,
         ...(label === null ? [] : [`Label: ${label}`]),
@@ -79,13 +85,13 @@ export const page_answers: ThingAnswers = {
         ...facts.map(({ field, words }) => `${field.name}: ${words}`),
       ].join('\n'),
     ),
-  preview: (sql, _viewer, ids) =>
-    each(pages_in_words(sql, ids), ({ page, facts }) => ({
+  preview: (sql, viewer, ids) =>
+    each(pages_in_words(sql, ids, asking(sql, viewer, parts)), ({ page, facts }) => ({
       name: page.name || 'Untitled',
       lines: facts.map(({ field, words }) => ({ name: field.name, words })),
     })),
   words: (sql, ids) =>
-    each(pages_in_words(sql, ids), ({ page, facts }) => {
+    each(pages_in_words(sql, ids, null), ({ page, facts }) => {
       const contact = facts.filter(({ field: { type } }) => ['mail', 'phone'].includes(type.is));
       return {
         name: page.name,
@@ -107,7 +113,7 @@ export const page_answers: ThingAnswers = {
       left = left.filter(({ page_id }) => parents.has(page_id));
     }
   },
-};
+});
 
 /** An agent asks for the rows with `rows`, because a list can be very long. */
 export const list_answers: ThingAnswers = {

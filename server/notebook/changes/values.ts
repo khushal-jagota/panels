@@ -13,6 +13,7 @@ import * as values from '../data/values.ts';
 import * as form from '../logic/forms.ts';
 import { back_side_id, only_list } from './back_sides.ts';
 import { about_all, refuse, Stop, type Writing } from './contracts.ts';
+import { note_value } from './days.ts';
 
 const field_of_value = (sql: ReadSql, id: string): KnownField =>
   field_with_id(sql, id) ?? refuse('This field is gone.');
@@ -76,6 +77,8 @@ export function put_value(
  */
 function ready_value({ change }: Writing, field: KnownField, value: Value | null): Value | null {
   if (value && field.type.is === 'link_back') refuse('Only a page can stand here.');
+  if (value && field.type.is === 'linked_date' && !change.way_back)
+    refuse('This date comes from what stands in another field.');
   if (field.type.is !== 'choice') return value;
   if (value?.is === 'written') {
     const choice = choice_with_words(field.choices, value.words);
@@ -87,11 +90,12 @@ function ready_value({ change }: Writing, field: KnownField, value: Value | null
   return value;
 }
 function write_value(
-  { tx, act, change, now }: Writing,
+  writing: Writing,
   page_id: string,
   field: KnownField,
   value: Value | null,
 ): void {
+  const { tx, act, change, now } = writing;
   const back = change.way_back?.is === 'undo' ? change.way_back.act : null;
   if (back !== null) values.forget_reached(tx, page_id, field.id, back);
   let since = now;
@@ -103,6 +107,7 @@ function write_value(
     else values.note_reached(tx, page_id, field.id, value.choice_id, act.id, now);
   }
   values.save_value(tx, page_id, field, value, since);
+  note_value(writing, field, page_id);
 }
 
 // ---- Links ---------------------------------------------------------------------------------------

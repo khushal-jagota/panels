@@ -8,15 +8,21 @@ import type {
   ListQuestion,
   RowSource,
 } from '../shared/notebook.ts';
-import { all_facts, fields_of_lists, shown_field, type KnownField } from './data/fields.ts';
+import { fields_of_lists, shown_field, type KnownField } from './data/fields.ts';
 import { all_labels, label_with_id } from './data/labels.ts';
 import { all_lists, columns_of, list_with_id, views_of, type SavedList } from './data/lists.ts';
 import { label_for_new_pages } from './changes/pages.ts';
+import type { NotebookParts } from './contracts.ts';
+import { facts_with_given } from './handed_in.ts';
 
 /** All that this list can show. Null: all pages, which have only facts. */
-export const fields_for = (sql: ReadSql, of: RowSource | null): KnownField[] => [
+export const fields_for = (
+  sql: ReadSql,
+  of: RowSource | null,
+  parts: NotebookParts,
+): KnownField[] => [
   ...(of?.kind === 'list' ? fields_of_lists(sql, [of.id]) : []),
-  ...all_facts(sql),
+  ...facts_with_given(sql, parts),
 ];
 /**
  * The columns that show, by the id of their list or label. One of a deleted field keeps its place
@@ -70,8 +76,8 @@ export function read_labels(sql: ReadSql, facts: readonly KnownField[]): Label[]
   );
   return labels.map((label) => ({ ...label, columns: columns(label.id) }));
 }
-export function read_list(sql: ReadSql, { of }: ListQuestion): ListAnswer {
-  const fields = fields_for(sql, of);
+export function read_list(sql: ReadSql, { of }: ListQuestion, parts: NotebookParts): ListAnswer {
+  const fields = fields_for(sql, of, parts);
   const columns = columns_shown(sql, [of], fields)(of.id);
   const list = of.kind === 'list' ? list_with_id(sql, of.id) : null;
   const label = of.kind === 'label' ? label_with_id(sql, of.id) : null;

@@ -2,13 +2,13 @@
 
 The notebook holds pages, labels and lists. Each row of a list is a page, so one page can stand in many lists without a copy. A person or a company is a page with a label. No label and no list is special in the code.
 
-**Not built yet:** what other parts hand in, so `holds_until` is always null. No screen uses the notebook yet.
+No screen uses the notebook yet, and no other part hands something in.
 
 - [`server/shared/notebook.ts`](../server/shared/notebook.ts): all that the home and the screens both use. What stands in the notebook, each change, each question and its answer.
 - [`server/notebook/index.ts`](../server/notebook/index.ts): the one door for other parts of the home. What they call, and what they hand in.
 - [`server/shared/field_types.ts`](../server/shared/field_types.ts): how each type of field reads a value. A screen uses it too, so a typed value looks right before the home answers.
 
-Inside `server/notebook/`, `writer.ts` takes each change, and `changes/` has one file for each kind of thing. `reads.ts`, `lists.ts` and `rows.ts` answer the questions, and `bring_in.ts` takes a CSV file. `logic/` knows no database. Only `data/` has SQL.
+Inside `server/notebook/`, `writer.ts` takes each change, and `changes/` has one file for each kind of thing. `reads.ts`, `lists.ts` and `rows.ts` answer the questions, and `bring_in.ts` takes a CSV file. `handed_in.ts` asks the other parts. `logic/` knows no database. Only `data/` has SQL.
 
 The text of a page is a [module of its own](page-text.md).
 
@@ -83,7 +83,7 @@ An open window hears of a change through the [revision check](live-updates.md): 
 - **Links sort by the live names of the things,** which each kind says. If a thing of another part gets a new name, an open window hears of it at the next change of the notebook.
 - **The home reads all pages of the list for each question,** in a reader thread. That takes about 60 ms for 10,000 pages and 0.5 to 2 seconds for 100,000, on a busy server.
 
-Some values move on when nobody changes anything, such as the next day of a series. `holds_until` is the earliest of these times over all pages of the question, not only those in the window. Ask again then.
+Some values move on when nobody changes anything, such as the next day of a series. `holds_until` is the earliest of these times over all pages of the list, for its columns and for each field that the question names. So it counts a page that does not show or does not pass. Ask again then.
 
 ## CSV
 
@@ -95,8 +95,17 @@ Some values move on when nobody changes anything, such as the next day of a seri
 
 ## What other parts hand in
 
-- **A given field**, such as "last contact". It gives a value for each page, and until when it holds. The notebook shows, sorts and filters it like any other. An empty value can also hold only until a time.
-- **Linked dates**, for the kind `event`. A `linked_date` field shows the date of the thing in the field that it follows. The notebook stores none of these dates. It picks the next one, or the last one if all are over.
-- **`days_changed`**, which hears in the same write that a date with "Remind me on the day" changed. The other part then asks `marked_days`. The notebook sends no reminder.
+[`server/notebook_parts.ts`](../server/notebook_parts.ts) is the one place for it. The notebook asks these parts also in a reader thread, so they only read the database.
+
+- **A given field**, such as "last contact". It gives a value for each page, and until when it holds. The notebook shows, sorts and filters it like any other. An empty value can also hold only until a time. It is a fact, so each list can show it and a label can start with it. Nobody can change its name or type.
+- **Linked dates**, for the kind `event`. A field of the type `linked_date` shows the date of the thing in the field that it follows. That field must be a fact or belong to the same list. The notebook stores none of these dates. It picks the next one, or the last one if all are over.
+- **`revision`** of each part moves when one of its values changes. So an open list that reads this part asks again.
+- **`days_changed`**, which hears in the same write that a date with "Remind me on the day" changed, or its mark, or that a page left the list or came back. The other part then asks `marked_days` for these pages. The notebook sends no reminder.
+
+`notebook.read` leaves out what other parts give, because such a part can call it itself. A window and an agent get it.
+
+A moment stands on its day in the `time_zone` of the question. A whole day comes before the moments on it.
+
+With 10,000 pages, a sort by the date of a linked event takes about 80 ms on a busy server, and about 1.2 seconds with 100,000. That has the search for `holds_until` in it. A list that only shows such a column takes almost as long, because that search reads all its pages.
 
 _Last verified: 2027-01-02._

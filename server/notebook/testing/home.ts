@@ -11,22 +11,28 @@ import {
   type Value,
 } from '../../shared/notebook.ts';
 import { fixture } from '../../tests/ticket_fixture.ts';
-import { thing_kinds } from '../../thing_kinds.ts';
+import { notebook_parts } from '../../notebook_parts.ts';
 import { Things, type Act, type Change, type Person } from '../../things/index.ts';
-import { notebook, notebook_resources, notebook_writer, seed_first_labels } from '../index.ts';
+import {
+  notebook,
+  notebook_resources,
+  notebook_writer,
+  seed_first_labels,
+  type NotebookParts,
+} from '../index.ts';
 
 export const mira: Person = { kind: 'person', id: 'person_mira' };
 export const act = (): Act => ({ id: randomUUID(), by: { who: mira, for_whom: null } });
 const START = Date.parse('2027-01-12T10:00:00Z') / 1000;
 
-export function home() {
+export function home(parts: NotebookParts = notebook_parts) {
   const database = fixture();
   database.write(seed_first_labels);
   const time = { now: START };
   const clock = { nowUnix: () => time.now } as Clock;
   const things = new Things(database, clock, {
-    kinds: thing_kinds,
-    writers: { notebook: notebook_writer(clock) },
+    kinds: parts.kinds,
+    writers: { notebook: notebook_writer(clock, parts) },
   });
   const send = (changes: readonly NotebookChange[], way: Partial<Change> = {}, one = act()) =>
     things.change(
@@ -66,10 +72,11 @@ export function read<Name extends keyof NotebookReads>(
   sql: ReadSql,
   name: Name,
   question: NotebookReads[Name]['question'],
+  parts: NotebookParts = notebook_parts,
 ): NotebookReads[Name]['answer'] {
   const key = notebook_request(name, question).path;
   const request = { headers: {}, raw: { rawHeaders: [] } } as unknown as FastifyRequest;
-  return notebook_resources(thing_kinds).capture(sql, request, key)!.read() as never;
+  return notebook_resources(parts).capture(sql, request, key)!.read() as never;
 }
 export const about = <Kind extends string, Name extends string | null, Id extends string | null>(
   kind: Kind,

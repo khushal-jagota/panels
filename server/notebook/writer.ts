@@ -6,9 +6,8 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { PlannerError } from '../core/contracts.ts';
 import type { Clock } from '../core/clock.ts';
-import type { TransactionSql } from '../core/database/contracts.ts';
 import { NOTEBOOK_ID } from '../shared/notebook.ts';
-import type { Act, Change, Line, Stopped, Thing, Writer } from '../things/index.ts';
+import type { Change, Line, Stopped, Thing, Writer } from '../things/index.ts';
 import { change_of_field, field_thing } from './changes/fields.ts';
 import { change_of_label, label_thing } from './changes/labels.ts';
 import { change_of_list, list_thing } from './changes/lists.ts';
@@ -25,6 +24,7 @@ import {
   type Property,
   type Writing,
 } from './changes/contracts.ts';
+import type { NotebookParts } from './contracts.ts';
 import { note_change } from './data/lists.ts';
 import { page_with_id } from './data/pages.ts';
 
@@ -41,18 +41,22 @@ const PARTS: Readonly<Record<string, Part>> = {
   view: { whole: view_thing, property: change_of_view },
 };
 
-export const notebook_writer = (clock: Clock): Writer => ({
+export const notebook_writer = (clock: Clock, parts: NotebookParts): Writer => ({
   // All of it stands in our own database, so `write` judges each change, and there it is short.
   check: async (_by, changes) => changes.map(() => ({ is: 'clear' })),
   write(tx, act, changes) {
     const stopped = new Map<number, Stopped>();
     const lines: Line[] = [];
+    const days = new Set<string>();
     for (const group of Map.groupBy(changes, (one) => one.together ?? one.number).values()) {
       let now = group[0]!;
       try {
         lines.push(
           ...tx.savepoint((inner) =>
-            group.flatMap((change) => write_one(inner, act, (now = change), clock.nowUnix())),
+            group.flatMap((change) => {
+              now = change;
+              return write_one({ tx: inner, act, change, now: clock.nowUnix(), parts, days });
+            }),
           ),
         );
       } catch (error) {
@@ -63,6 +67,7 @@ export const notebook_writer = (clock: Clock): Writer => ({
       }
     }
     if (lines.length) note_change(tx);
+    if (days.size) parts.days_changed(tx, [...days]);
     const things = lines.flatMap(({ about }) => about.map(({ kind, id }) => ({ kind, id })));
     return { stopped, lines, things };
   },
@@ -72,13 +77,13 @@ export const notebook_writer = (clock: Clock): Writer => ({
 const answer = ({ way_back }: Change, stopped: Stopped): Stopped =>
   way_back && stopped.is === 'refused' ? { is: 'stays', why: stopped.why } : stopped;
 
-function write_one(tx: TransactionSql, act: Act, change: Change, now: number): Line[] {
+function write_one(writing: Writing): Line[] {
+  const { tx, change } = writing;
   // The line of a change also names the things that show it, and an undo gives all of them back.
   const [about] = change.about;
   const part = about && Object.hasOwn(PARTS, about.kind) ? PARTS[about.kind] : undefined;
   if (!about || !part || about.part !== null)
     throw new PlannerError('validation', 'a change of the notebook is about one thing of it');
-  const writing: Writing = { tx, act, change, now };
   const { kind, id, field } = about;
   const together = change.together === undefined ? {} : { together: change.together };
   const finish = (named: string, what: Line['what'], before: unknown, done: Done): Line[] => [

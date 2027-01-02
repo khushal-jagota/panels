@@ -15,6 +15,7 @@ import type {
 } from '../shared/notebook.ts';
 import { choice_with_words, meaning_of } from '../shared/field_types.ts';
 import type { By, Change, Things } from '../things/index.ts';
+import type { NotebookParts } from './contracts.ts';
 import { list_with_id } from './data/lists.ts';
 import { names_of_pages } from './data/pages.ts';
 import { columns_shown, fields_for } from './lists.ts';
@@ -56,6 +57,7 @@ const change = (
 export function plan_bring_in(
   sql: ReadSql,
   { act_id, list_id, text, has_names }: BringInTable,
+  parts: NotebookParts,
 ): Planned {
   if (!list_with_id(sql, list_id)) throw new PlannerError('not_found', 'this list is gone');
   const table = cells_of(text);
@@ -66,8 +68,8 @@ export function plan_bring_in(
   const first_choice = first_row + table.length * (columns.length + 1);
 
   const of = { kind: 'list', id: list_id } as const;
-  const known = fields_for(sql, of).filter(
-    ({ deleted, type }) => !deleted && type.is !== 'link_back',
+  const known = fields_for(sql, of, parts).filter(
+    ({ deleted, type, writer }) => !deleted && type.is !== 'link_back' && writer === 'notebook',
   );
   const shown = new Set(columns_shown(sql, [of], known)(list_id).map(({ field_id }) => field_id));
   const into = columns.map((at): Into => {

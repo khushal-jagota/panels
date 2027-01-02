@@ -48,7 +48,7 @@ function with_choices(sql: ReadSql, rows: readonly FieldRow[]): KnownField[] {
       order: one.place,
       made_from: one.made_from,
     })),
-    writer: 'notebook',
+    writer: type.startsWith('{"is":"linked_date"') ? null : 'notebook',
     deleted: deleted === 1 || side_shows === 0,
   }));
 }
@@ -100,6 +100,16 @@ export const link_fields = (
     field.type.is === 'link' && field.type.brings_messages !== false
       ? [{ ...field, type: field.type }]
       : [],
+  );
+/** All of them that somebody can see, also those without a mark. */
+export const date_fields = (sql: ReadSql): KnownField[] =>
+  with_choices(
+    sql,
+    sql.all<FieldRow>(
+      `${FIELDS} LEFT JOIN notebook_lists own ON own.list_id=f.list_id
+       WHERE f.deleted=0 AND f.type LIKE '{"is":"date",%' AND (f.list_id IS NULL OR own.deleted=0)
+       ORDER BY f.number`,
+    ),
   );
 export const field_with_id = (sql: ReadSql, id: string): KnownField | null =>
   fields_with_ids(sql, [id])[0] ?? null;

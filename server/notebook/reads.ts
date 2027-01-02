@@ -17,17 +17,19 @@ import { all_labels } from './data/labels.ts';
 import * as pages from './data/pages.ts';
 import { links_of_field, links_to_pages } from './data/links.ts';
 import { lists_of_pages, row_order } from './data/lists.ts';
-import { standing_in, type Standing } from './data/standing.ts';
+import { many_pages, standing_in, type Standing } from './data/standing.ts';
 import { contact_key, reached_choices, values_with_key } from './data/values.ts';
 import { read_labels, read_lists } from './lists.ts';
+import { asking, facts_with_given, handed_in, type Asking } from './handed_in.ts';
+import { read_marked_days } from './marked_days.ts';
 import { read_rows } from './rows.ts';
 
 /** `2027-01-12T10:42:00Z`. */
 const instant = (seconds: number): string =>
   new Date(seconds * 1000).toISOString().replace('.000Z', 'Z');
 
-export function read_overview(sql: ReadSql): Overview {
-  const facts = all_facts(sql);
+export function read_overview({ reading: { sql }, parts }: Asking): Overview {
+  const facts = facts_with_given(sql, parts);
   return {
     labels: read_labels(sql, facts),
     lists: read_lists(sql, () => true, facts).lists,
@@ -55,19 +57,35 @@ export function read_tree(sql: ReadSql, { open, down_to }: TreeQuestion): TreeAn
 const known = (labels: ReadonlySet<string>, id: string | null): string | null =>
   id !== null && labels.has(id) ? id : null;
 
-export function read_pages(sql: ReadSql, { page_ids }: PagesQuestion): PagesAnswer {
+/** Without `asking`, the values of other parts are left out. */
+export function read_pages(
+  sql: ReadSql,
+  { page_ids }: PagesQuestion,
+  asking: Asking | null,
+): PagesAnswer {
   const stays = pages.pages_that_stay(sql, page_ids);
   const ids = [...new Set(page_ids.map(stays))];
   const merged = pages.merged_pages(sql);
-  const facts = all_facts(sql);
+  const facts = asking ? facts_with_given(sql, asking.parts) : all_facts(sql);
   const stands_in = lists_of(sql, ids, merged);
   const named = new Set([...stands_in.values()].flat().map(({ list_id }) => list_id));
   const { lists, fields: own } = read_lists(sql, (id) => named.has(id), facts);
   const fields = [...facts, ...own.filter(({ deleted }) => !deleted)];
-  const standing = fields.map((field) => ({
-    field,
-    values: standing_in(sql, field, ids, merged),
-  }));
+  const standing = new Map(
+    fields.map((field) => [field.id, standing_in(sql, field, ids, merged)] as const),
+  );
+  const from_others = new Map(
+    fields.flatMap((field) => {
+      const handed =
+        asking &&
+        handed_in(asking, field, many_pages(ids), (id) => {
+          const values = standing.get(id);
+          return values ? ids.map((page_id) => values.get(page_id)?.value) : null;
+        });
+      return handed ? [[field.id, handed.values] as const] : [];
+    }),
+  );
+  const place = new Map(ids.map((id, at) => [id, at]));
   const labels = new Map(all_labels(sql).map((label) => [label.id, label]));
   const reached = Map.groupBy(
     reached_choices(sql, ids),
@@ -77,10 +95,16 @@ export function read_pages(sql: ReadSql, { page_ids }: PagesQuestion): PagesAnsw
   for (const page of pages.pages_with_ids(sql, ids)) {
     const in_lists = stands_in.get(page.page_id) ?? [];
     const read: Record<string, PageValue> = {};
-    for (const { field, values } of standing) {
+    for (const field of fields) {
       // The values of a list stay when a page goes out of it. They come back with the page.
       if (field.list_id && !in_lists.some(({ list_id }) => list_id === field.list_id)) continue;
-      const saved = values.get(page.page_id);
+      const handed = from_others.get(field.id);
+      if (handed) {
+        const value = handed[place.get(page.page_id)!];
+        if (value) read[field.id] = { ...value, since: null };
+        continue;
+      }
+      const saved = standing.get(field.id)!.get(page.page_id);
       const days = reached.get(`${page.page_id} ${field.id}`) ?? [];
       const value = saved && read_value(field, saved, days);
       if (value) read[field.id] = value;
@@ -147,10 +171,11 @@ function read_value(
   };
 }
 
-/** What stands so far of what other parts call. */
-export const notebook: Pick<Notebook, 'read' | 'rows' | 'pages_with' | 'message_links'> = {
-  read: (sql, _viewer: Viewer, page_ids) => read_pages(sql, { page_ids }).pages,
-  rows: read_rows,
+/** What other parts call. */
+export const notebook: Notebook = {
+  read: (sql, _viewer: Viewer, page_ids) => read_pages(sql, { page_ids }, null).pages,
+  rows: (sql, viewer, question, parts) => read_rows(asking(sql, viewer, parts), question),
+  marked_days: (sql, _viewer, page_ids) => read_marked_days(sql, page_ids),
   pages_with(sql, _viewer, contact_address) {
     const key = contact_key(contact_address);
     if (key === null) return [];

@@ -23,6 +23,7 @@ import { choice_from_words, MOST_CHOICES_FROM_WORDS } from '../logic/choices.ts'
 import * as form from '../logic/forms.ts';
 import { order_between } from '../logic/order.ts';
 import { only_list, renew_back_side } from './back_sides.ts';
+import { note_field } from './days.ts';
 import { links_from_words } from './values.ts';
 import {
   gone,
@@ -56,10 +57,25 @@ function require_lists(sql: ReadSql, ids: readonly (string | null)[]): void {
   for (const id of ids) if (id !== null && !list_with_id(sql, id)) refuse('This list is gone.');
 }
 
+/** A date that follows a link: that field stands on the same pages. */
+function require_followed(
+  { tx, change }: Writing,
+  { type, list_id }: Pick<data.KnownField, 'type' | 'list_id'>,
+): void {
+  if (type.is !== 'linked_date' || change.way_back) return;
+  const followed = data.field_with_id(tx, type.field_id) ?? refuse('This field is gone.');
+  if (followed.type.is !== 'link' && followed.type.is !== 'link_back')
+    refuse('A linked date needs a field that links.');
+  if (followed.list_id !== null && followed.list_id !== list_id)
+    refuse('The field that links belongs to another list.');
+}
+
 /** As the last column of its list. */
-export function make_field({ tx, change }: Writing, id: string, wants: NewField): NewField {
+export function make_field(writing: Writing, id: string, wants: NewField): NewField {
+  const { tx, change } = writing;
   const only = only_list(wants.type);
   require_lists(tx, [wants.list_id, change.way_back ? null : only]);
+  require_followed(writing, wants);
   const choices = wants.choices.map((choice) => ({ ...choice, id: choice.id ?? randomUUID() }));
   for (const [at, choice] of choices.entries()) {
     require_new_choice(tx, choice.id);
@@ -101,8 +117,10 @@ export function change_of_field(writing: Writing, id: string, name: string): Pro
   const also = lists_with(field);
   /** Gives back what the other side needs too. */
   const save = (after: data.KnownField): void => {
+    require_followed(writing, after);
     data.save_field(tx, after);
     renew_back_side(tx, field, after);
+    note_field(writing, field, after);
   };
   const choice_id = id_in(name, 'choice');
   if (choice_id !== null) return choice_property(writing, field, choice_id) as Property;

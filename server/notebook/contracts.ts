@@ -19,14 +19,17 @@ import type { Kinds } from './names.ts';
 // ---- What others call ------------------------------------------------------------------------
 
 export interface Notebook {
-  /** One for each id, in the same order. Null: gone. */
+  /**
+   * One for each id, in the same order. Null: gone. Without what other parts give, because such a
+   * part can ask this itself.
+   */
   read(sql: ReadSql, viewer: Viewer, page_ids: readonly string[]): readonly (ReadPage | null)[];
   /**
    * A very long list takes up to half a second. So ask it in a reader thread, as
    * `read_answer(services, 'notebook', { read: 'rows', question, viewer }, 'long')` does.
-   * `kinds` gives the names of linked things, for the order.
+   * `parts` is `server/notebook_parts.ts`.
    */
-  rows(sql: ReadSql, viewer: Viewer, question: RowsQuestion, kinds: Kinds): RowsAnswer;
+  rows(sql: ReadSql, viewer: Viewer, question: RowsQuestion, parts: NotebookParts): RowsAnswer;
   /** Null asks for all pages. Pages in the bin have none. */
   marked_days(
     sql: ReadSql,
@@ -104,6 +107,8 @@ export interface SearchWords {
 // ---- What others hand in ---------------------------------------------------------------------
 
 export interface NotebookParts {
+  /** As Things has them. They give the names of linked things, for the order. */
+  readonly kinds: Kinds;
   readonly given_fields: readonly GivenField[];
   /** By the kind of thing that has dates, such as `event`. */
   readonly linked_dates: Readonly<Record<string, LinkedDates>>;

@@ -3,6 +3,7 @@ import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
 import type { AreaServices } from '../core/authority/register.ts';
 import { is_body_read } from '../core/http/body_reads.ts';
+import { notebook_parts } from '../notebook_parts.ts';
 import {
   FIRST_FACTS,
   FIRST_LABELS,
@@ -53,7 +54,7 @@ describe('pages in the tree', () => {
     await send([new_page(plan, 'Plan', { values: { [city]: words('Porto') } })], {}, made);
     await send([new_page(note, 'Note', { place: { before: null, parent_id: plan } })]);
     expect(await undo(made, { kind: 'page', id: plan })).toEqual(['stays']);
-    database.write((tx) => page_answers.forget(tx, [note]));
+    database.write((tx) => page_answers(notebook_parts).forget(tx, [note]));
     expect(await undo(made, { kind: 'page', id: plan })).toEqual(['saved']);
     expect(page(plan)).toBeNull();
   });
@@ -82,7 +83,9 @@ describe('pages in the tree', () => {
     ]);
     expect([page(deep).inside, page(middle).inside]).toEqual([[], [{ id: deep, name: 'Deep' }]]);
     // To delete the inner page does not take along the one that holds it.
-    expect(database.read((sql) => page_answers.goes_with(sql, [middle]))).toEqual([]);
+    expect(database.read((sql) => page_answers(notebook_parts).goes_with(sql, [middle]))).toEqual(
+      [],
+    );
   });
 
   it('follows two pages that became one, and survives a parent that becomes its own child', async () => {
@@ -256,18 +259,20 @@ describe('what Things will ask of a page', () => {
       new_page(note, 'Note', { place: { before: null, parent_id: ana } }),
     ]);
     database.read((sql) => {
-      expect(page_answers.read(sql, mira, [ana]).get(ana)).toBe(
+      expect(page_answers(notebook_parts).read(sql, mira, [ana]).get(ana)).toBe(
         '# Ana\nLabel: Person\nPhone: 030 901820\nCity: Porto',
       );
-      expect(page_answers.words(sql, [ana]).get(ana)).toEqual({
+      expect(page_answers(notebook_parts).words(sql, [ana]).get(ana)).toEqual({
         name: 'Ana',
         other_names: ['030 901820'],
         digits: ['30901820'],
         text: ['Porto'],
       });
-      expect(page_answers.goes_with(sql, [ana])).toEqual([{ kind: 'page', id: note }]);
+      expect(page_answers(notebook_parts).goes_with(sql, [ana])).toEqual([
+        { kind: 'page', id: note },
+      ]);
     });
-    database.write((tx) => page_answers.forget(tx, [ana, note]));
+    database.write((tx) => page_answers(notebook_parts).forget(tx, [ana, note]));
     expect(database.read((sql) => notebook.read(sql, mira, [ana, note]))).toEqual([null, null]);
   });
 });

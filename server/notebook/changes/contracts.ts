@@ -1,5 +1,6 @@
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { Act, Change, Line, Stopped, Thing, ThingAddress } from '../../things/index.ts';
+import type { NotebookParts } from '../contracts.ts';
 
 /** Carries the answer out of a change that does not go in. Nothing of it stays written. */
 export class Stop extends Error {
@@ -23,6 +24,9 @@ export interface Writing {
   readonly change: Change;
   /** In seconds. */
   readonly now: number;
+  readonly parts: NotebookParts;
+  /** The pages whose marked days changed. `days.ts` fills it. */
+  readonly days: Set<string>;
 }
 /** One kind of thing as a whole, in the form in which somebody makes it. */
 export interface Made {

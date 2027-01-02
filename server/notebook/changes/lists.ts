@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ReadSql } from '../../core/database/contracts.ts';
-import type { Filter, NewList, ViewSettings } from '../../shared/notebook.ts';
+import type { FieldType, Filter, NewList, ViewSettings } from '../../shared/notebook.ts';
 import { fields_of_lists } from '../data/fields.ts';
 import { label_with_id } from '../data/labels.ts';
 import { add_link, links_of_field } from '../data/links.ts';
@@ -17,6 +17,7 @@ import {
   type Property,
   type Writing,
 } from './contracts.ts';
+import { note_rows } from './days.ts';
 import { make_field } from './fields.ts';
 import { add_first_view, add_view, views_to_copy } from './views.ts';
 
@@ -59,8 +60,10 @@ export const list_thing: Made = {
   make(writing, id, raw) {
     const { tx, change } = writing;
     const { copy_of, ...wants } = form.new_list(raw);
-    if (change.way_back && data.bring_list_back(tx, id))
+    if (change.way_back && data.bring_list_back(tx, id)) {
+      note_rows(writing, id);
       return { after: { ...whole(tx, id), ...(copy_of === undefined ? {} : { copy_of }) } };
+    }
     const of = { kind: 'list', id } as const;
     if (copy_of !== undefined) {
       const from = data.list_with_id(tx, copy_of) ?? refuse('The list to copy is gone.');
@@ -77,9 +80,11 @@ export const list_thing: Made = {
     if (!wants.views.length) add_first_view(tx, of);
     return { after: whole(tx, id) };
   },
-  take_away({ tx, change }, id) {
+  take_away(writing, id) {
+    const { tx, change } = writing;
     const { copy_of } = form.new_list(change.saw);
     if (copy_of === undefined && data.list_has_pages(tx, id)) refuse('Pages stand in this list.');
+    note_rows(writing, id);
     data.take_list_away(tx, id);
   },
 };
@@ -91,14 +96,16 @@ function copy_into(writing: Writing, from: string, to: string): void {
   const columns = data.columns_of(tx, [from]).get(from) ?? [];
   const own = fields_of_lists(tx, [from]);
   const fields = own.filter(({ deleted, type }) => !deleted && type.is !== 'link_back');
-  for (const { id, name, type, choices } of fields) {
-    const field_id = randomUUID();
-    new_ids.set(id, field_id);
+  for (const { id } of fields) new_ids.set(id, randomUUID());
+  // A date that follows a link comes after that one.
+  const follows = ({ type }: (typeof fields)[number]) => Number(type.is === 'linked_date');
+  for (const { id, name, type, choices } of fields.toSorted((a, b) => follows(a) - follows(b))) {
+    const field_id = new_ids.get(id)!;
     const chosen = choices.map((choice) => ({ ...choice, old: choice.id, id: randomUUID() }));
     for (const { id: choice_id, old } of chosen) new_ids.set(old, choice_id);
     make_field(writing, field_id, {
       name,
-      type: type.is === 'link' ? { ...type, only: null } : type,
+      type: type_in_copy(type, new_ids),
       list_id: to,
       choices: chosen,
     });
@@ -117,8 +124,14 @@ function copy_into(writing: Writing, from: string, to: string): void {
   for (const { field_id, order } of columns)
     if (!gone_now.has(field_id)) data.put_column(tx, to, now(field_id), { order });
   data.copy_rows(tx, from, to);
+  note_rows(writing, to);
   for (const view of views_to_copy(tx, from))
     add_view(tx, { kind: 'list', id: to }, randomUUID(), renamed(view, now, gone_now));
+}
+function type_in_copy(type: FieldType, new_ids: ReadonlyMap<string, string>): FieldType {
+  if (type.is === 'link') return { ...type, only: null };
+  if (type.is !== 'linked_date') return type;
+  return { ...type, field_id: new_ids.get(type.field_id) ?? type.field_id };
 }
 function renamed(
   view: ViewSettings,
@@ -147,10 +160,11 @@ function renamed(
   };
 }
 
-export function change_of_list({ tx, change }: Writing, id: string, name: string): Property {
+export function change_of_list(writing: Writing, id: string, name: string): Property {
+  const { tx, change } = writing;
   const list = data.list_with_id(tx, id) ?? gone();
   const column = id_in(name, 'column');
-  if (column !== null) return column_property(tx, { kind: 'list', id }, column) as Property;
+  if (column !== null) return column_property(writing, { kind: 'list', id }, column) as Property;
   switch (name) {
     case 'name':
       return {
