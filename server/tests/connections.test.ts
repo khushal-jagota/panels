@@ -182,6 +182,7 @@ async function home(programs: Record<string, ServiceProgram> = {}, open?: OpenDe
     );
   return {
     app,
+    headers,
     ticket_id: ticket.id,
     f,
     operations,
@@ -2510,3 +2511,103 @@ async function check_imessage(
   expect((await run('read_chat', { chat })).message).toContain('away');
   await call('DELETE', '/accounts/' + account);
 }
+
+test('only the User grants People access and revocation cancels the current Gmail read', async () => {
+  const { call, app, operations, connector, f, headers, connect } = await home();
+  const other = (await connect()).json();
+  expect(other.people_reads).toBeUndefined();
+  expect(
+    (await call('PUT', '/accounts/' + other.account_id + '/people', { on: true })).statusCode,
+  ).toBe(400);
+  connector.person = 'mira@example.com';
+  const mail = (await call('POST', '/sign-ins', { service: 'gmail' })).json();
+  const { account_id } = (await call('GET', '/sign-ins/' + mail.attempt_id)).json();
+  const path = '/accounts/' + account_id;
+  const change = (on: boolean) => call('PUT', path + '/people', { on });
+  const read = () =>
+    operations.run(
+      { built_in: 'people', name: 'People' },
+      {
+        account: account_id,
+        tool: null,
+        input: { method: 'GET', endpoint: '/users/me/profile' },
+      },
+    );
+  const account = () => operations.accounts.show(account_id);
+  expect(account().people_reads).toBe(false);
+  await expect(read()).rejects.toThrow('not approved');
+  for (const on of [true, false]) {
+    if (!on) expect((await change(true)).json()).toMatchObject({ people_reads: true, scripts: [] });
+    const response = await app.inject({
+      method: 'PUT',
+      url: '/api/connections' + path + '/people',
+      headers,
+      payload: { on },
+    });
+    expect(response.statusCode).toBeGreaterThanOrEqual(400);
+    expect(account().people_reads).toBe(!on);
+  }
+  const id = f.database.read(
+    (sql) =>
+      sql.get<{ approval_id: string }>(
+        "SELECT approval_id FROM command_approvals WHERE account_id=? AND owner_id='people'",
+        [account_id],
+      )!.approval_id,
+  );
+  expect((await call('DELETE', path + '/scripts/' + id)).statusCode).toBeGreaterThanOrEqual(400);
+  expect((await read()).state).toBe('done');
+  f.database.write((tx) => tx.run('CREATE TABLE example_notes (source TEXT, note TEXT)'));
+  operations.accounts.people.on_account_gone((tx, id) => {
+    tx.run('DELETE FROM example_notes WHERE source=?', [id]);
+  });
+  const notes = () =>
+    f.database.read((sql) =>
+      sql
+        .all<{ note: string }>('SELECT note FROM example_notes ORDER BY note')
+        .map((row) => row.note),
+    );
+  f.database.write((tx) =>
+    tx.run("INSERT INTO example_notes VALUES(NULL,'written'),('elsewhere','other')"),
+  );
+  const original = connector.call.bind(connector);
+  for (const disconnect of [false, true]) {
+    f.database.write((tx) =>
+      tx.run("INSERT INTO example_notes VALUES(?,'imported')", [account_id]),
+    );
+    if (disconnect) {
+      connector.accepts = false;
+      await read();
+      expect(account()).toMatchObject({ state: 'signed_out', people_reads: true });
+      expect(notes()).toEqual(['imported', 'other', 'written']);
+      connector.accepts = true;
+      const again = (await call('POST', '/sign-ins', { service: 'gmail' })).json();
+      await call('GET', '/sign-ins/' + again.attempt_id);
+      expect(account()).toMatchObject({ state: 'active', people_reads: true });
+    }
+    const started = Promise.withResolvers<AbortSignal>();
+    const finish = Promise.withResolvers<void>();
+    const spy = vi
+      .spyOn(connector, 'call')
+      .mockImplementation(async (...args: Parameters<Connector['call']>) => {
+        const answer = await original(args[0], args[1]);
+        if (args[1].path === '/v1/proxy/gmail') {
+          started.resolve(args[2]!);
+          await finish.promise;
+        }
+        return answer;
+      });
+    const canceled = expect(read()).rejects.toMatchObject({ name: 'AbortError' });
+    const signal = await started.promise;
+    if (disconnect) await operations.accounts.disconnect(account_id);
+    else await change(false);
+    expect(signal.aborted).toBe(true);
+    await canceled;
+    expect(notes()).toEqual(['other', 'written']);
+    if (!disconnect) {
+      await expect(read()).rejects.toThrow('not approved');
+      await change(true);
+    }
+    finish.resolve();
+    spy.mockRestore();
+  }
+});

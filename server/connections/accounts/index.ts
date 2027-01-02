@@ -1,4 +1,6 @@
 /** The accounts of connected services: connect, sign in, renew, check and disconnect. */
+import { PEOPLE, PeopleAccounts } from '../../people/accounts/index.ts';
+import { people_can_read } from '../permissions/logic/built_in_scripts.ts';
 import type { AppScheme } from '../../shared/appAddress.ts';
 import { message_service } from '../../shared/message_replies.ts';
 import { randomUUID } from 'node:crypto';
@@ -93,6 +95,21 @@ export interface AccountsRuntime {
 }
 
 export class Accounts {
+  readonly people = new PeopleAccounts();
+
+  async let_people_read(account_id: string, on: boolean): Promise<ConnectionAccount> {
+    const { database, permissions, cards } = this.runtime;
+    await cards.shield_operation(async () =>
+      database.write((tx) => {
+        const row = data.read_account(tx, account_id);
+        if (!people_can_read(row.service)) throw invalid('People cannot read this account.');
+        if (on) permissions.approve_built_in(tx, account_id, PEOPLE, 'reading');
+        else this.people.account_gone(tx, permissions, account_id);
+      }),
+    );
+    return this.show(account_id);
+  }
+
   private readonly runtime: AccountsRuntime;
   /** A sign-in lasts ten minutes. If the home restarts, the person starts it again. */
   private readonly attempts = new Map<string, Attempt>();
@@ -117,6 +134,8 @@ export class Accounts {
       permissions.permission(sql, row.account_id),
       permissions.scripts(sql, row.account_id),
     );
+    if (people_can_read(row.service))
+      account.people_reads = permissions.built_in_is_approved(sql, row.account_id, PEOPLE);
     if (row.state === 'active' && ways(row.service).unavailable?.(row.account_id))
       account.unavailable = true;
     return account;
@@ -626,7 +645,10 @@ export class Accounts {
       if (later) return null;
       if (current) {
         // Here, because the User can still answer a card until the last one is closed.
-        if (!is_same) permissions.end_trust(tx, current.account_id);
+        if (!is_same) {
+          this.people.account_gone(tx, permissions, current.account_id);
+          permissions.end_trust(tx, current.account_id);
+        }
         const marked = current.provider_account_id;
         data.use_login(
           tx,
@@ -747,6 +769,7 @@ export class Accounts {
             `${task_count} ${task_count === 1 ? 'Ticket still uses' : 'Tickets still use'} this account. You can disconnect it after their cloud computers are deleted.`,
             { task_count },
           );
+        this.people.account_gone(tx, this.runtime.permissions, account_id);
         data.stop_account(tx, account_id, this.runtime.now());
       });
       const { service, provider_account_id: person } = row;

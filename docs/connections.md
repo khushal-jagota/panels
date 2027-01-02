@@ -56,7 +56,11 @@ A built-in script that only reads has its own list in `permissions/logic/built_i
 
 The memory ([Self-improving staff](memory.md)) is a built-in script with a switch of its own, "Learn from this account". The list of approved scripts leaves it out, so that the page shows it one time. "Off" and the choices for each tool are for agents. They do not stop the memory, and only its own switch does.
 
-People needs separate approval for each account. Its built-in script can read the Gmail profile, history, messages and attachments. Only the caller can authorize a send.
+Only the User can turn on “Let People read this account” in Connections. It starts off and works independently of memory. Connections shows it for each service in the People read list. The only saved choice is the built-in script approval for that account. Its built-in script can read the Gmail profile, history, messages and attachments. Only the caller can authorize a send.
+
+Turning People off or disconnecting calls `account_gone` in the same transaction that removes approval. Replacing the login with another person also ends access. An expired login keeps the approval and data. Connections tracks each People read through `run` and cancels it through the connector. For work across several calls, wrap the whole read in `connections.accounts.people.read(account_id, work)`. Check the supplied abort signal before saving a result.
+
+Each People store registers `connections.accounts.people.on_account_gone((tx, account_id) => ...)` at setup. Use that transaction to delete only imports from that account. Keep User writing and imports from other accounts.
 
 The User and The Boss can change permissions. Only the User can answer a card. The Boss changes them with `staff service permissions`, and the chat shows the change with "Undo".
 

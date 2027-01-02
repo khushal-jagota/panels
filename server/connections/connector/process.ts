@@ -61,7 +61,11 @@ export interface ConnectorSettings extends Omit<
   fill?: () => void;
 }
 export interface Connector {
-  call(public_origin: string | null, call: ConnectorRequest): Promise<ConnectorAnswer>;
+  call(
+    public_origin: string | null,
+    call: ConnectorRequest,
+    signal?: AbortSignal,
+  ): Promise<ConnectorAnswer>;
   /** Ends after every running call. The next call starts it again. */
   rest(): Promise<void>;
   stop(): Promise<void>;
@@ -80,7 +84,11 @@ export class ConnectorProcess implements Connector {
     this.setup = setup;
   }
 
-  async call(public_origin: string | null, call: ConnectorRequest): Promise<ConnectorAnswer> {
+  async call(
+    public_origin: string | null,
+    call: ConnectorRequest,
+    signal?: AbortSignal,
+  ): Promise<ConnectorAnswer> {
     while (this.changing_address) await this.changing_address;
     // The connector takes its address only at its start.
     if (this.running && public_origin !== null && this.running.public_origin !== public_origin) {
@@ -93,22 +101,30 @@ export class ConnectorProcess implements Connector {
     running.calls += 1;
     try {
       await running.ready;
-      return await this.send_call(running, call);
+      signal?.throwIfAborted();
+      return await this.send_call(running, call, signal);
     } finally {
       running.calls -= 1;
       if (running.calls === 0) running.idle?.();
     }
   }
-  private send_call({ child, waiting }: Running, call: ConnectorRequest): Promise<ConnectorAnswer> {
+  private send_call(
+    { child, waiting }: Running,
+    call: ConnectorRequest,
+    signal?: AbortSignal,
+  ): Promise<ConnectorAnswer> {
     const id = this.next_id++;
-    return new Promise((resolve, reject) => {
+    const cancel = () => send(child, { kind: 'cancel', id });
+    signal?.addEventListener('abort', cancel, { once: true });
+    return new Promise<ConnectorAnswer>((resolve, reject) => {
       const timer = setTimeout(() => {
+        if (signal) cancel();
         waiting.delete(id);
         reject(new ConnectorUnavailable(NOT_ANSWERED));
       }, CONNECTOR_CALL_MILLISECONDS);
       waiting.set(id, { resolve, reject, timer });
       send(child, { kind: 'call', id, ...call });
-    });
+    }).finally(() => signal?.removeEventListener('abort', cancel));
   }
   /** A service can already have an action that runs, so its answer comes first. */
   private async stop_after_calls(running: Running): Promise<void> {

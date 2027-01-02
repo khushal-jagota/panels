@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ConnectionAccount, ConnectionPermission } from "../../../../server/shared/connections";
   import Button from "../Button.svelte";
-  import { signInAgain, changePermissions, disconnect, disconnectQuestion, PERMISSION_LABEL } from "../../lib/connections/connect";
+  import { letPeopleRead, signInAgain, changePermissions, disconnect, disconnectQuestion, PERMISSION_LABEL } from "../../lib/connections/connect";
   import { sayLoginNotEnded } from "../../lib/connections/loginNotEnded";
   import { nextChoice } from "../../lib/connections/nextChoice";
   import { connectionProblem } from "../../lib/connections/problem";
@@ -10,6 +10,7 @@
   import DangerButton from "./DangerButton.svelte";
   import Fold from "./Fold.svelte";
   import { selfImprovingStaffIsShown } from "../../lib/memory/shown";
+  import SettingsSwitchRow from "../settings/SettingsSwitchRow.svelte";
   import LearnFromAccount from "./LearnFromAccount.svelte";
   import ToolChoices from "./ToolChoices.svelte";
 
@@ -64,6 +65,13 @@
 <Fold open={shown === "custom"}><ToolChoices {account} /></Fold>
 <Fold open={account.scripts.length > 0}><ApprovedScripts {account} /></Fold>
 {#if $selfImprovingStaffIsShown}<LearnFromAccount {account} />{/if}
+{#if account.people_reads !== undefined}
+  <div class="people">
+    <SettingsSwitchRow label="Let People read this account" rowId={`people:${account.account_id}`} checked={account.people_reads}
+      description="Everyone you wrote to in the last year gets a page. People reads nothing until you turn this on."
+      save={on => letPeopleRead(account.account_id, on)} />
+  </div>
+{/if}
 {@render old?.()}
 {#if error}<p class="permission-error" role="alert">{error}</p>{/if}
 <div class="permission-foot">
@@ -72,6 +80,7 @@
 </div>
 
 <style>
+  .people { margin:var(--space-2) calc(-1 * var(--page-card-pad)) 0; }
   .permission { position:relative; display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); padding:3px; border-radius:10px; background:var(--surface-recessed); }
   .thumb { position:absolute; top:3px; bottom:3px; left:3px; width:calc((100% - 6px) / 3); border-radius:var(--radius-md); background:var(--popover-choice-fill); box-shadow:var(--popover-choice-shadow); transition:transform var(--motion-slow) var(--motion-ease); }
   .permission-choice { position:relative; min-width:0; height:28px; padding:0 var(--space-1); border:0; border-radius:var(--radius-md); background:none; color:var(--tone-secondary); font-family:var(--font-ui); font-size:var(--type-small); cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; transition:color var(--motion-base) var(--motion-ease); }

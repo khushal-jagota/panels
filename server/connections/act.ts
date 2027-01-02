@@ -25,17 +25,19 @@ export async function act(
   tool: string | null,
   input: Readonly<Record<string, unknown>>,
   only_reads: () => Promise<boolean>,
+  signal?: AbortSignal,
 ): Promise<Acted> {
   try {
     const outcome =
       tool === null
-        ? await client.direct(account.connector_service, login, input)
+        ? await client.direct(account.connector_service, login, input, signal)
         : await client.run(
             account.connector_service,
             tool,
             login,
             input,
             account.mcp_address !== null,
+            signal,
           );
     const is_unclear = !outcome.ok && outcome.unclear && !(await only_reads());
     return { result: action_result(account, outcome, is_unclear), outcome };

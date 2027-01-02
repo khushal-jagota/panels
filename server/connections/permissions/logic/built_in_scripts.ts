@@ -107,6 +107,10 @@ const BUILT_IN_SCRIPTS: Readonly<
   },
 };
 
+export function people_can_read(service: string): boolean {
+  return Object.hasOwn(BUILT_IN_SCRIPTS.people!.reads, service);
+}
+
 /** Has a switch of its own on the page of the account, so the list of scripts leaves it out. */
 export function has_own_switch(built_in: string): boolean {
   return Object.hasOwn(BUILT_IN_SCRIPTS, built_in) && BUILT_IN_SCRIPTS[built_in]!.own_switch;
