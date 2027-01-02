@@ -420,7 +420,10 @@ async function check_place(moves: boolean, ticket_folder: string) {
   assert.ok(response.ok, `The home answers HTTP ${response.status}`);
   if (ticket_folder) assert.ok(existsSync(join(root, ticket_folder)), 'The files of a Ticket');
   await check_logins({
-    joined: joined_job_now() === joined_job ? 'old' : 'new',
+    // The folder says it. The version before this one renamed the job already.
+    joined: existsSync(join(home, INSTALLED_NAMES.mac_joined_machine_data_folder.newest))
+      ? 'new'
+      : 'old',
     home: moves ? 'new' : 'old',
   });
   if (system === 'linux') await check_comeback_lines();
