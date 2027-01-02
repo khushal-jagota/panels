@@ -24,7 +24,7 @@ Each need has a key for the event that caused it, so a later unrelated change do
 
 ## The mover
 
-The mover wakes on the [change signal](live-updates.md) and on a slow timer. Outside conditions, such as a free start slot or an idle conversation, only decide when it tries again. They never create needs.
+The mover wakes on the [change signal](live-updates.md) and on a slow timer. Outside conditions, such as an idle conversation, only decide when it tries again. They never create needs.
 
 For steps, it first interrupts every turn that a change asked to stop. Then it starts each ready Ticket's queued attempt and sends its opener. See [Worker steps](worker-steps.md).
 
@@ -38,7 +38,7 @@ A proposal that waits for [an agent](tickets.md#an-agent-as-reviewer) starts a n
 
 The recipient waits, not the single notice: each failure in a row makes the wait longer, up to a limit, and a new notice for that recipient joins it. Other recipients carry on. The wait ends early when something the next try depends on changes, such as the recipient's saved model, its conversation or a message that reached it. A step whose opener did not arrive waits by the same rule, one Ticket at a time.
 
-A machine that is offline or busy is no failure. Offline notices wait briefly each time. When every start place is in use, the mover looks again shortly.
+A machine that is offline or busy is no failure. Offline notices wait briefly each time. When a start must wait, the mover looks again shortly.
 
 When a held message leaves the queue, delivery asks the `pre_dispatch_validate` hook, and the message goes only if every need in it is still wanted. Otherwise it is dropped, and the notices still wanted go in a fresh message. Backlog pauses notices to the current review holder. An archive pauses every notice to the Manager and to its Workers until a restore. Former-holder notices, completion notices and error alerts can still go out.
 

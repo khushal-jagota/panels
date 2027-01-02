@@ -144,9 +144,8 @@ test('a notice whose start is refused waits, then reaches its holder once', asyn
     ceiling: 'needs_what_changes',
     holder: 'owner',
   });
-  const refused_before = world.refused_notice_starts();
+  world.refuse_next_notice_start();
   await world.settle();
-  expect(world.refused_notice_starts()).toBeGreaterThan(refused_before);
   expect(world.take()).toMatchObject([
     { to: `ticket:${starting}`, kind: 'step_opener' },
     { to: `manager:${manager}`, kind: 'notice', ticket: parked },

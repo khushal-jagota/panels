@@ -642,10 +642,7 @@ export function defer_start_drain(
       });
       for (const current of pending) {
         const identity = current.record.conversation_id;
-        if (
-          host.deferred_start_preparing.has(identity) ||
-          host.deferred_start_preparing.size >= host.start_admission.limit
-        ) {
+        if (host.deferred_start_preparing.has(identity)) {
           host.defer_start_drain(current);
           continue;
         }

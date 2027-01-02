@@ -950,7 +950,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   const subagentId = () => argument('subagent_id', '<SUBAGENT_ID>', text);
   command(
     'subagent start',
-    'Start a sub-agent in your folder. It sees only the task, not your chat, and its report comes to you as a message. It has your rights at most, and it cannot speak for you. You can have three at a time. Give each one its own files, so that they do not write over each other.',
+    'Start a sub-agent in your folder. It sees only the task, not your chat, and its report comes to you as a message. It has your rights at most, and it cannot speak for you. Give each one its own files, so that they do not write over each other.',
     [
       option('backend', '--backend <BACKEND>', text, {
         required: true,

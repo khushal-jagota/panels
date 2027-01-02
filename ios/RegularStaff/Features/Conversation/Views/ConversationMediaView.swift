@@ -101,7 +101,6 @@ private struct SealedAttachment: View {
     @State private var reloads = 0
     @Environment(\.pageReply) private var pageReply
     @State private var hasForm = false
-    @State private var linkToOpen: URL?
     private var answersGo: AnswersGo? {
         AnswersGo(dock, file: .attachment(ConversationFileLink(url, baseURL: store.baseURL, label: name)), session: reviewSession, store: store)
     }
@@ -115,8 +114,7 @@ private struct SealedAttachment: View {
                                 guard let answersGo else { return nil }
                                 hasForm = true
                                 return KeptAnswers.shared.hear(message, in: answersGo.scope, page: page.path, name: name)
-                            }, needsSeal: true, pressed: { close(); openURL($0) }, asksToOpen: { linkToOpen = $0 })
-                .asksToOpen($linkToOpen) { close(); openURL($0) }
+                            }, needsSeal: true, pressed: { close(); openURL($0) })
             if hasForm, case .agent? = answersGo { pageReply }
         }
     }

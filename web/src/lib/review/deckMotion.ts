@@ -2,11 +2,11 @@ import type { TransitionConfig } from "svelte/transition";
 import { wideLayout } from "../stage/frame.svelte";
 import { tick } from "svelte";
 import type { Moved } from "../phone/drag";
-import { move, release, runningMove, valueNow } from "../motion/engine";
+import { move, release, valueNow } from "../motion/engine";
 import { untilMoved } from "../motion/presence";
-import { HIDDEN_EXIT_MS, MAKE_ROOM_MS, TIMINGS } from "../motion/timings";
+import { HIDDEN_EXIT_MS, TIMINGS } from "../motion/timings";
 import { depth } from "../pageSwipe/logic/depth";
-import { keepControlsStill, slidesIn } from "./pressAim";
+import { slidesIn } from "./pressAim";
 
 export const DECK_CONTEXT = Symbol("review-deck");
 
@@ -100,7 +100,7 @@ export function swipeCard(card: HTMLElement, deck: Deck, skip: () => void): Move
   const xAt = (part: number) => (part - 1) * width;
   const back = (part: number) => {
     place.style.removeProperty("transform");
-    move(place, { x: 0 }, "move", { from: { x: xAt(part) } });
+    slideIn(card, place, xAt(part));
   };
   release(place);
   return {
@@ -140,8 +140,6 @@ export function deckItemOut(node: HTMLElement, { deck }: DeckParams): Transition
 function slideIn(card: HTMLElement, mover: HTMLElement, from: number): TransitionConfig {
   const { duration } = move(mover, { x: 0 }, "move", { from: { x: from } });
   slidesIn(card, { x: from });
-  const running = runningMove(mover);
-  if (running) keepControlsStill(card, from, running);
   return { duration };
 }
 
@@ -159,9 +157,6 @@ export function deckItemIn(node: HTMLElement, { deck }: DeckParams): TransitionC
     void move(shade, { opacity: 0 }, "move", { from: { opacity: start.shade }, hold: true }).finished.then(() => shade.remove());
     return slideIn(node, node, start.under);
   }
-  // The owner's name passes the actions that keep still, so it shows once it is clear of them.
-  const place = node.querySelector("[data-review-place]");
-  if (place) move(place, { opacity: 1 }, "state", { from: { opacity: 0 }, delay: MAKE_ROOM_MS });
   return slideIn(node, node, depth(0, node.clientWidth).front);
 }
 

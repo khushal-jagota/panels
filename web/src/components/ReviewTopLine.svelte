@@ -93,8 +93,8 @@
 {/snippet}
 {#snippet phoneLine()}<div class="phone-line">{@render controls()}</div>{/snippet}
 
-<div class="review-place" data-deck-still={wideLayout.current ? undefined : ""} class:dimmed={windowInactive.current} style:--review-actions-width={`${actionsWidth}px`} bind:clientWidth={placeWidth}>
-  <div class="owner" data-review-place><PageLinePlace {...line} /></div>
+<div class="review-place" class:dimmed={windowInactive.current} style:--review-actions-width={`${actionsWidth}px`} bind:clientWidth={placeWidth}>
+  <div class="owner"><PageLinePlace {...line} /></div>
 </div>
 {#if wideLayout.current}<PageLine {...line} placeOnPage foldControls={!card} bind:width={lineWidth} {controls} />{/if}
 {#if error ?? archiveError}<ErrorLine error={error ?? archiveError} />{:else if cleanupNote}<p role="status" data-worker-cleanup-result>{cleanupNote}</p>{/if}

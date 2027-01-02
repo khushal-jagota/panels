@@ -16,7 +16,6 @@
   import { CLOSED_PAGE_ADDRESS } from "../../../../server/shared/closedPages.ts";
   import { isClosedPage,pageFilms } from "../../lib/proposalCard/filedHtml";
   import { pageSwipeScroll } from "../../lib/pageMove/pageSwipe";
-  import { askOutside } from "../../lib/outsideLink.svelte";
   import { readAnswersMessage, type AnswerFields, type AnswerPress } from "../../lib/htmlAnswers";
   import { sendCardKey } from "../../lib/keyboard/pageBox";
   import { hearAnswers, placeAnswers } from "../../lib/htmlAnswersKept.svelte";
@@ -423,16 +422,12 @@
     const home = regularStaffOrigin();
     const target = frameLink(href, home);
     if (!target) return;
-    const open = () => {
-      if (!link) return;
-      if (target.kind === "page" && openInApp) return openInApp(new URL(target.href, location.href));
-      link.href = target.href;
-      if (target.kind === "outside") link.target = "_blank";
-      else link.removeAttribute("target");
-      link.click();
-    };
-    if (closedPage) askOutside(new URL(target.href, home).href, open);
-    else open();
+    if (!link) return;
+    if (target.kind === "page" && openInApp) return openInApp(new URL(target.href, location.href));
+    link.href = target.href;
+    if (target.kind === "outside") link.target = "_blank";
+    else link.removeAttribute("target");
+    link.click();
   }
 
   /** HTML can take the focus by itself. A person goes there with a press or with Tab. In all other

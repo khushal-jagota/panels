@@ -1,4 +1,4 @@
-import { EASE, TIMINGS, ease } from "../motion/timings";
+import { TIMINGS, ease } from "../motion/timings";
 
 /** Nobody can see a new card and press on it faster than this. */
 const REACTION_MS = 150;
@@ -6,8 +6,6 @@ const REACTION_MS = 150;
 const AIM_MS = 300;
 const MOVE_MS = TIMINGS.move.duration * 1000;
 const CONTROL = "button, a[href], summary, input, [role=button]";
-/** Controls that stand side by side. They keep still while their card slides in. */
-const STILL = "[data-deck-still]";
 
 /** A hand that holds a mouse still moves it up to about this far, in px. */
 const TREMOR_PX = 6;
@@ -46,15 +44,14 @@ function slidUnder(pressed: Element, x: number, y: number, aim: Aim | null): boo
   for (const slide of slides) {
     if (now >= slide.start + MOVE_MS + AIM_MS) continue;
     // A mouse that moved during the slide says what the person aimed at.
-    if (aim && aim.at >= slide.since) {
-      if (aim.control && aim.control !== pressed && slide.node.contains(aim.control)) return true;
+    if (aim?.control && aim.at >= slide.since && slide.node.contains(aim.control)) {
+      if (aim.control !== pressed) return true;
       continue;
     }
-    // A control that keeps still can wait under what slides over it.
-    if (slide.x && (pressed.closest(STILL) || !slide.node.contains(pressed))) continue;
+    if (slide.x && !slide.node.contains(pressed)) continue;
     const back = leftToGo(slide, now - AIM_MS) - leftToGo(slide, now);
     for (const control of slide.node.querySelectorAll<HTMLElement>(CONTROL)) {
-      if (control === pressed || control.contains(pressed) || slide.x && control.closest(STILL)) continue;
+      if (control === pressed || control.contains(pressed)) continue;
       const box = control.getBoundingClientRect();
       if (!box.width) continue;
       const [dx, dy] = [slide.x * back, slide.y * back];
@@ -101,29 +98,4 @@ export function stopMissedPresses(inReview: (target: Element) => boolean): () =>
     window.removeEventListener("pointerdown", down, true);
     window.removeEventListener("click", click, true);
   };
-}
-
-/** Keeps the side-by-side controls of a card in their final place while it slides in from `from`.
- *  The edge of the card uncovers them. `move` is the animation of the card. */
-export function keepControlsStill(card: HTMLElement, from: number, move: Animation): void {
-  const held = new Map<Element, Animation>();
-  const hold = (): void => {
-    for (const row of card.querySelectorAll(STILL)) {
-      if (held.has(row) || row.parentElement?.closest(STILL)) continue;
-      const still = row.animate([{ transform: `translate(${-from}px, 0px)` }, { transform: "translate(0px, 0px)" }], { duration: MOVE_MS, easing: EASE });
-      held.set(row, still);
-      // Both must share one clock, or the row trembles.
-      if (move.startTime !== null) still.startTime = move.startTime;
-      else void move.ready.then(() => { still.startTime = move.startTime; }, () => {});
-    }
-  };
-  hold();
-  // Parts of a card can load while it slides.
-  const watch = new MutationObserver(hold);
-  watch.observe(card, { childList: true, subtree: true });
-  const end = (): void => {
-    watch.disconnect();
-    for (const still of held.values()) still.cancel();
-  };
-  move.finished.then(end, end);
 }

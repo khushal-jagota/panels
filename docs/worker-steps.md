@@ -35,15 +35,9 @@ The Reviewer determines what happens after a proposal. A Worker can start the st
 
 A busy conversation does not hold a step back. A decision with a note joins the turn that already runs. The conversation holds any other opener until the turn ends. If the attempt ends or the Ticket pauses while its opener waits, delivery drops the opener when that turn ends. The loop keeps one hand-over per Ticket in flight, with no per-machine hand-over limit.
 
-A start place is only for the start of an agent program, so that a machine that comes back does not start all its waiting work at once. A message to a program that already runs needs no place. A decision of the User starts at once and still counts, so automatic starts wait for it. A decision that waited for an absent machine goes through the line when the machine returns, in front of automatic starts.
+Ready Workers can start together, also when a machine returns. Each machine has its own line. A decision from the User starts at once on an online machine. After a reconnect, waiting User decisions go first, then supervisor notices, then Workers. The oldest request in each group goes first while it still asks. A deferred preparation loses its place when its Ticket no longer meets readiness.
 
-Automatic starts share one gate with supervisor notices and recovery notices. Each destination has its own pacing and pending capacity. Each destination reserves capacity for the Chief and Managers that run there. A busy or absent destination cannot consume another destination's permits.
-
-Positive agent activity, a definite refusal or any end of the turn releases a slot. A wire write or a local queue position alone does not prove acceptance. A start that already has its turn keeps its slot while its machine is away, also across a home restart, so the starts that wait in the machine's mailbox go first when it returns. At dequeue, a combined prompt takes one slot. Active turns have no limit from this gate. A slot that stays taken for 20 minutes gets one line in the server log. Time alone never releases it.
-
-A message behind a busy turn or a quarantine holds no slot. It asks for one only if it must start a program. The oldest waiting start goes first, but only while it still asks: one that did not ask since the last pass holds up nobody. A deferred preparation loses its place when its Ticket no longer meets readiness.
-
-Automatic admission carries the same stable machine ID as the Ticket. A rename never changes a deferred start or attempt. Slots belong to one machine, so an absent executor holds none of another. Its pending starts retain their attempts and command identities until receipts and ownership evidence settle them. Control commands can pass unfetched deferred work without a new prompt or a change to conversation order.
+Regular Staff tracks a start until the agent shows activity, refuses the prompt or ends the turn. It logs a start that waits for 20 minutes. Time alone never proves that a start ended. The stable machine ID stays with each request across a rename. A machine's pending starts retain their attempts and command identities until receipts and ownership evidence settle them. Control commands can pass unfetched deferred work without a new prompt or a change to conversation order.
 
 ## How a step is sent
 

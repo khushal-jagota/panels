@@ -14,7 +14,7 @@ The lines dated 22 December are rules that agents wrote. He read them on that da
 - **An actor can do to a thing anything that the owner can do, if the thing is under that actor.** (15 December) Only the User can change the mode of an agent program, Dangerous mode and Dangerous mode for connections. Only the User can allow a new command that an agent added, except while Dangerous mode is on. (26 December)
 - **The Boss can do what the User can do, except things that “allow” for him.** “I don't think you should be able to turn on dangerous mode or allow things for me.” “You should be able to do everything that isn't stupid. You should be able to turn on memory and like things like that.” (31 December)
 - **Only the User or The Boss can turn a script back on after the User turned it off.** (25 December, The Boss since 31 December)
-- **Skills change only when he approves the exact text.** (2 December)
+- **The Boss can change skills.** If a change can go against the User’s taste, The Boss must ask the User first. (26 December)
 - **He presses Update himself.** One press covers the server, the machines and the Mac app. Agents never restart the server, and a release is his decision. (12 December)
 - **Ticket titles have six words at most.** (3 December)
 - **Every new workflow starts with a Brief.** (22 December)
@@ -40,7 +40,7 @@ The lines dated 22 December are rules that agents wrote. He read them on that da
 - **On iPhone, a late answer to an ask becomes an ordinary message** in that conversation. (22 November)
 - **On iPhone, proposal text is not edited before approval.** Send it back with a note instead. (22 November)
 - **On iPhone, built-in iOS controls come first.** Make our own control only where it is needed, and then make it very good. (22 November)
-- **On iPhone, there are no long-press menus and no previews.** They can come back as later work. (22 November)
+- **On iPhone, a long press opens the same menus as on the desktop.** Keep previews off. (22 November and 21 December)
 - **A refetch never steals focus, never wipes words that he is typing, and never moves the scroll position.** (July)
 - **A permission ask always shows and waits.** No agent work refuses it because nobody watches. (25 July) Every question that a program asks in its mode waits for the User, except while Dangerous mode is on. Then Regular Staff says yes, and that yes ends with Dangerous mode. Hermes Agent drops its own question after one minute, and the card says so. (26 December)
 - **When the app is not sure, it shows that something needs him.** Too many such marks are better than too few. (25 July)
@@ -49,7 +49,7 @@ The lines dated 22 December are rules that agents wrote. He read them on that da
 
 - **Tests and checks use the machine's normal agent logins.** Never make separate logins, keys or credential homes.
 - **Agents never take over his screen.** No visible windows and no sound. On a Mac, a headless Chromium starts with `--use-mock-keychain` and `--password-store=basic`. (12 November, 13 December)
-- **Add a test only for a failure that no other test catches.** The number of tests rises only when The Boss approves it. (22 December)
+- **Add a test only for a failure that no other test catches.** Keep the suite small. There is no fixed count. (2 January 2027)
 - **Checks stay light while work goes on.** On Mac 1, he does not want full builds and full tests each time. The whole checks come later. (21 December)
 - **Spikes never merge.** (29 November)
 - **Tests that call the real tools of a vendor have their own place.** They are a different kind of check, and never a skipped test. (26 July)

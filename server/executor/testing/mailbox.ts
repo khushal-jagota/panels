@@ -430,20 +430,12 @@ async function admission_control(action: Action): Promise<unknown> {
   switch (action.method) {
     case 'open': {
       admission_now = 0;
-      admission = new AutomaticStartAdmission({ limit: 2, clock: () => admission_now });
+      admission = new AutomaticStartAdmission({ clock: () => admission_now });
       admission.configure_destinations((destination) => destination === machine_id);
-      for (let index = 0; index < 2; index++) {
-        admission_now = index;
-        if (
-          !admission.try_start({
-            identity: `block-${index}`,
-            work_class: 'worker',
-            destination: machine_id,
-          })
-        )
-          throw new Error('Fixture failed to saturate admission');
-      }
-      admission_now = 2;
+      admission.join_line(
+        { identity: 'waiting', work_class: 'supervisor', destination: machine_id },
+        { waited_for_machine: true },
+      );
       admission_observed = [];
       let notify!: () => void;
       admission_held = new Promise<void>((resolve) => {
@@ -491,7 +483,7 @@ async function admission_control(action: Action): Promise<unknown> {
     }
     case 'release':
       admission_now++;
-      for (let index = 0; index < 2; index++) admission.finish(`block-${index}`);
+      admission.finish('waiting');
       return null;
     case 'held':
       await admission_held;
