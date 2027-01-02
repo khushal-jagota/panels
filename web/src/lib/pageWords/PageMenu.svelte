@@ -3,6 +3,7 @@
   import type { MenuRow } from "./contracts";
   import Icon from "./Icon.svelte";
   import SmallMenu from "./SmallMenu.svelte";
+  import "./pageWords.css";
 
   /** The menu "…" of a page. `markdown` is the function of `PageWords`. The page adds its own rows. */
   let { markdown, rows = [] }: { markdown: () => string; rows?: readonly MenuRow[] } = $props();
@@ -19,7 +20,7 @@
 
 <span class="page-menu">
   {#if said}<span class="said" role="status">{said}</span>{/if}
-  <button type="button" class:held={isOpen} aria-label="More" title="More" aria-haspopup="menu" aria-expanded={isOpen} bind:this={button} onclick={() => (isOpen = !isOpen)}><Icon name="more" /></button>
+  <button type="button" class="page-key" class:held={isOpen} aria-label="More" title="More" aria-haspopup="menu" aria-expanded={isOpen} bind:this={button} onclick={() => (isOpen = !isOpen)}><Icon name="more" /></button>
 </span>
 {#if isOpen && button}
   <SmallMenu at={button} label="This page" placement="bottom-end" width={230} onclose={() => { isOpen = false; button?.focus(); }}
@@ -31,9 +32,4 @@
   .said { color:var(--tone-secondary); font:450 var(--type-small)/20px var(--font-ui); }
   button { display:grid; place-items:center; width:28px; height:28px; padding:0; border:0; border-radius:var(--radius-md); background:none; color:var(--tone-secondary); cursor:pointer; }
   button.held { background:var(--key-held); box-shadow:var(--key-held-shadow); color:var(--tone-strong); }
-  @media (hover:hover) {
-    button { transition:var(--key-motion); }
-    button:hover:not(.held) { box-shadow:inset 0 0 0 99px var(--key-step), var(--key-shadow); translate:0 var(--key-lift); color:var(--tone-strong); }
-    button:active:not(.held) { box-shadow:inset 0 0 0 99px var(--key-step-press), var(--key-press-shadow); translate:0 var(--key-sink); }
-  }
 </style>

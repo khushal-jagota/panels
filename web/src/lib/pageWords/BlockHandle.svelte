@@ -89,8 +89,8 @@
 
 {#if over}
   <div class="block-handle" style:top={`${over.top}px`}>
-    <button type="button" class="add" aria-label="Add below" title="Add below" onpointerdown={event => event.preventDefault()} onclick={addBelow}><Icon name="plus" size={14} /></button>
-    <button type="button" class="grip" class:held={isOpen} aria-label="Move or change" title="Drag to move, press to change" aria-haspopup="menu" aria-expanded={isOpen} draggable="true"
+    <button type="button" class="page-key add" aria-label="Add below" title="Add below" onpointerdown={event => event.preventDefault()} onclick={addBelow}><Icon name="plus" size={14} /></button>
+    <button type="button" class="page-key grip" class:held={isOpen} aria-label="Move or change" title="Drag to move, press to change" aria-haspopup="menu" aria-expanded={isOpen} draggable="true"
       bind:this={grip} ondragstart={drag} ondragend={() => (over = null)} onclick={() => (isOpen = !isOpen)}><Icon name="grip" size={14} /></button>
   </div>
 {/if}
@@ -101,7 +101,7 @@
 <style>
   .block-handle { position:absolute; z-index:2; left:2px; display:flex; }
   button { display:grid; place-items:center; width:20px; height:24px; padding:0; border:0; border-radius:var(--radius-sm); background:none; color:var(--tone-tertiary); cursor:pointer; }
-  button:hover, .held { background:var(--state-step); color:var(--tone-strong); }
+  .held { background:var(--state-step); color:var(--tone-strong); }
   .grip { cursor:grab; }
   @container page-words (max-width: 432px) { .block-handle { left:0; } .add { display:none; } }
 </style>

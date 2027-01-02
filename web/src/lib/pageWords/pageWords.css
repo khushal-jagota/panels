@@ -53,3 +53,8 @@
 .page-words .tiptap ::selection { background:color-mix(in srgb, var(--accent-bright) 34%, transparent); }
 .page-words .tiptap .ProseMirror-hideselection { caret-color:transparent; }
 .page-words .tiptap .ProseMirror-hideselection *::selection { background:transparent; }
+
+/* On desktop, "The key" in app.css lights these buttons. */
+@media not all and (hover:hover) and (pointer:fine) and (min-width:721px) {
+  @media (hover:hover) { .page-key:hover { background:var(--state-step); color:var(--tone-strong); } }
+}

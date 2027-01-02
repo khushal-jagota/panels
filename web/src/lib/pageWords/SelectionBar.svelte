@@ -48,9 +48,9 @@
 {#if isShown}
   <div class="selection-bar popover-panel" role="toolbar" aria-label="Selected words" popover="manual" bind:this={bar} {@attach open}>
     {#each marks as [name, label] (name)}
-      <button type="button" class:held={active[name]} aria-label={label} aria-pressed={active[name]} title={label} onpointerdown={keep} onclick={() => void editor.chain().focus().toggleMark(name).run()}><Icon {name} /></button>
+      <button type="button" class="page-key" class:held={active[name]} aria-label={label} aria-pressed={active[name]} title={label} onpointerdown={keep} onclick={() => void editor.chain().focus().toggleMark(name).run()}><Icon {name} /></button>
     {/each}
-    <button type="button" class:held={active.heading} aria-label="Heading" aria-pressed={active.heading} title="Heading" onpointerdown={keep} onclick={() => void editor.chain().focus().toggleHeading({ level: 2 }).run()}><Icon name="h2" /></button>
+    <button type="button" class="page-key" class:held={active.heading} aria-label="Heading" aria-pressed={active.heading} title="Heading" onpointerdown={keep} onclick={() => void editor.chain().focus().toggleHeading({ level: 2 }).run()}><Icon name="h2" /></button>
   </div>
 {/if}
 
@@ -58,9 +58,4 @@
   .selection-bar { display:flex; gap:2px; padding:4px; border-radius:var(--radius-lg); background:var(--surface-raised); box-shadow:0 0 0 1px var(--border-raised), var(--shadow-float); }
   button { display:grid; place-items:center; width:28px; height:28px; padding:0; border:0; border-radius:var(--radius-md); background:none; color:var(--tone-secondary); cursor:pointer; }
   button.held { background:var(--key-held); box-shadow:var(--key-held-shadow); color:var(--tone-strong); }
-  @media (hover:hover) {
-    button { transition:var(--key-motion); }
-    button:hover:not(.held) { box-shadow:inset 0 0 0 99px var(--key-step), var(--key-shadow); translate:0 var(--key-lift); color:var(--tone-strong); }
-    button:active:not(.held) { box-shadow:inset 0 0 0 99px var(--key-step-press), var(--key-press-shadow); translate:0 var(--key-sink); }
-  }
 </style>
