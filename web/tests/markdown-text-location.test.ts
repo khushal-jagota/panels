@@ -47,3 +47,41 @@ it('keeps original sanitized child paths and block indices across group renderin
     expect(complete).toContainEqual(['code', 2, [1, 0]]);
   } finally { vi.unstubAllGlobals(); }
 });
+
+it('attaches MutationObserver and ResizeObserver lazily only while a demand is active', async () => {
+  const { vi } = await import('vitest');
+  const { createMarkdownPresentation } = await import('../src/lib/markdown/textLocation');
+  let activeMutationObservers = 0;
+  let activeResizeObservers = 0;
+  vi.stubGlobal('MutationObserver', class {
+    observe() { activeMutationObservers += 1; }
+    disconnect() { activeMutationObservers = Math.max(0, activeMutationObservers - 1); }
+  });
+  vi.stubGlobal('ResizeObserver', class {
+    observe() { activeResizeObservers += 1; }
+    disconnect() { activeResizeObservers = Math.max(0, activeResizeObservers - 1); }
+  });
+  try {
+    const host = { hasAttribute: () => false, contains: () => false, closest: () => null } as unknown as HTMLElement;
+    const ctrl = createMarkdownPresentation(host);
+    expect(activeMutationObservers).toBe(0);
+    expect(activeResizeObservers).toBe(0);
+
+    const identity = await markdownContentIdentity('hello');
+    const demand = ctrl.presentation.demand({
+      contentIdentity: identity,
+      blockIndex: 0,
+      textLeafPath: [0],
+      utf16Offset: 0,
+    });
+    expect(activeMutationObservers).toBe(1);
+    expect(activeResizeObservers).toBe(1);
+
+    demand.release();
+    expect(activeMutationObservers).toBe(0);
+    expect(activeResizeObservers).toBe(0);
+    ctrl.destroy();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

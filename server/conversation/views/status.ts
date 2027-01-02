@@ -32,6 +32,7 @@ interface LiveOutput {
   readonly runtime_epoch: string;
   output(conversation_id: string): ViewLiveOutput | null;
   read_chunk(conversation_id: string, reference: ViewBodyReference, offset: number): ViewBodyChunk;
+  head_text?(conversation_id: string): string | null;
   status(conversation_id: string): readonly [number, number | null, number];
   latest_tool_id(conversation_id: string): string | null;
   progress(conversation_id: string): ViewBodyReference | null;
@@ -60,11 +61,58 @@ export function live_output_facts(
     runtime_epoch: live.runtime_epoch,
     status: live.status(conversation_id),
     output,
-    text: output?.byte_count ? live.read_chunk(conversation_id, output.reference, 0).text : null,
+    text: output?.byte_count
+      ? live.head_text
+        ? live.head_text(conversation_id)
+        : live.read_chunk(conversation_id, output.reference, 0).text
+      : null,
     latest_tool_id: live.latest_tool_id(conversation_id),
     progress: live.progress(conversation_id),
     waiting_for_program: live.waiting_for_program(conversation_id),
   };
+}
+/** Apply an in-memory live-output delta onto the last durable status without re-reading SQLite. */
+export function patch_live_status(
+  base: ConversationViewStatus,
+  live: LiveOutputFacts,
+): ConversationViewStatus {
+  const [revision, activity_at, waiting_messages_revision] = live.status;
+  let rest = base.rest;
+  if (live.text !== null && !base.stopped_without_ending) {
+    const excerpt_text = agent_message_excerpt(live.text, true);
+    const prev = base.rest.latest_happened;
+    if (
+      prev?.kind !== 'streaming_agent_message' ||
+      prev.sender_label !== null ||
+      prev.excerpt !== excerpt_text
+    ) {
+      rest = {
+        ...base.rest,
+        latest_happened: {
+          kind: 'streaming_agent_message',
+          sender_label: null,
+          excerpt: excerpt_text,
+        },
+      };
+    }
+  }
+  const next: ConversationViewStatus = {
+    ...base,
+    runtime_epoch: live.runtime_epoch,
+    revision,
+    activity_at_unix_milliseconds: activity_at,
+    waiting_messages_revision,
+    rest,
+    live_output: live.output,
+    live_tool_key: live.latest_tool_id,
+    live_tool_progress: live.progress,
+  };
+  if (live.waiting_for_program) {
+    next.waiting_for_program = true;
+  } else {
+    delete next.waiting_for_program;
+  }
+  return next;
 }
 function rest_event(sql: ReadSql, conversation_id: string, row: RowRecord): ViewRestEvent | null {
   const body = _body(sql, conversation_id, row);
