@@ -253,6 +253,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
         services.background,
         services.memory,
         services.memory_sources,
+        services.calendar,
         services.cloud,
         services.cloud_setup,
         services.command_approvals,

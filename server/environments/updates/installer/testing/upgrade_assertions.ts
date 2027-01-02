@@ -1023,6 +1023,16 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { tickets: 0 },
     };
   },
+  ts_20270319_calendar() {
+    // Nothing is copied before the person opens the calendar.
+    return {
+      read: (sql) =>
+        sql.all(`SELECT (SELECT count(*) FROM calendar_accounts) AS accounts,
+          (SELECT count(*) FROM calendar_events) AS events,
+          (SELECT number FROM calendar_revision) AS revision`),
+      expected: [{ accounts: 0, events: 0, revision: 0 }],
+    };
+  },
   ts_20270317_wrapped_writer() {
     return { read: (sql) => sql.all('SELECT * FROM wrapped_writer'), expected: [] };
   },

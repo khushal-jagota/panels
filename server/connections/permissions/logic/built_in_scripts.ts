@@ -97,6 +97,8 @@ const BUILT_IN_SCRIPTS: Readonly<
     own_switch: true,
     reads: { imessage: { direct: ['/v1/contacts/changes'] } },
   },
+  // The copy of the calendars at home. Each folder in `server/calendar/services` names its reads.
+  calendar: { own_switch: false, reads: { googlecalendar: {}, outlook_calendar: {} } },
 };
 
 /** Has a switch of its own on the page of the account, so the list of scripts leaves it out. */

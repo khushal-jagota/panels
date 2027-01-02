@@ -1,4 +1,4 @@
-import type { RequestContext } from '../core/contracts.ts';
+import type { RequestContext, RequestIdentity } from '../core/contracts.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import type { ScriptCovers, ToolEffect } from '../shared/connections.ts';
 import type { ConnectorOutcome, ConnectorTool } from './connector/client.ts';
@@ -43,6 +43,20 @@ export interface FailedAction {
 }
 export type ActionResult = { state: 'done'; result: unknown } | FailedAction;
 export type ActionAnswer = ActionResult | { state: 'waiting'; card_id: string };
+/** Hears when an agent changes something at one of these services, such as the calendar does. */
+export interface AgentActionWatcher {
+  watches(service: string): boolean;
+  /** It runs the action itself, so that it can hold its own reading back until the end. */
+  around(
+    action: {
+      readonly account_id: string;
+      readonly input: Readonly<Record<string, unknown>>;
+      /** An identity of a request also says for whom the agent works. */
+      readonly agent: RequestContext & Partial<Pick<RequestIdentity, 'for_whom'>>;
+    },
+    act: () => Promise<ActionResult>,
+  ): Promise<ActionResult>;
+}
 export type SignInAsked =
   { state: 'connected'; account_id: string } | { state: 'waiting'; card_id: string };
 /** Only the card of a command takes `allow_command`. */
