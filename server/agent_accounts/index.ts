@@ -123,7 +123,7 @@ export function account_switch_refusal(
 ): string | null {
   const account = account_for_start(sql, { program, account_id, machine_id });
   if ('refusal' in account) return account.refusal;
-  if (!changing_program && !built_in_driver_of(program)?.client.offers_add_account)
+  if (!changing_program && !built_in_driver_of(program)?.client.switches_chat_account)
     return 'This agent cannot change accounts in a chat.';
   if (
     !machine_takes_accounts(sql, machine_id) ||
@@ -175,13 +175,10 @@ export function signed_in_accounts(sql: ReadSql, machine_id: string, program: st
  */
 export function account_refusal_for_move(
   sql: ReadSql,
-  named: { program: string; account_id: string | null; machine_id: string },
+  named: { program: string; account_id: string; machine_id: string },
 ): string | null {
   const { program, machine_id } = named;
-  const start = account_for_start(sql, {
-    ...named,
-    account_id: named.account_id ?? initial_account(sql, program, machine_id),
-  });
+  const start = account_for_start(sql, named);
   const refusal =
     'refusal' in start
       ? start.refusal

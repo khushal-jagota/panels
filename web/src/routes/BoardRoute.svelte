@@ -70,7 +70,7 @@
   let { address, place, externalPane, railStatus, reviewCount, unreachable = false, onReview = false, selectReview, settingsSection = null }: {
     address: WorkspaceAddress;
     place: string;
-    externalPane?: Snippet;
+    externalPane?: Snippet<[Snippet]>;
     railStatus?: Snippet;
     reviewCount: number;
     unreachable?: boolean;
@@ -178,7 +178,7 @@
   $effect(() => followRail(rail));
   let settledOpen = $derived(presentation.settledOpen);
   let drawer = $state<StageDrawer | null>(null);
-  let requestedSettledOpen = $derived(drawer === "settled");
+  let requestedSettledOpen = $derived(settingsSection === "settled");
   $effect(()=>{
     if(!requestedSettledOpen)railStarts.settled=0;
     const windows:ViewWindowRequest[]=[viewWindow('rail_parents',null,{limit:LIST_WINDOW_ROWS,...(railStarts.parents ? {start:railStarts.parents} : {})})];
@@ -547,6 +547,19 @@
   }
 </script>
 
+{#snippet settled()}
+  <div class="settled">
+    {#if rail.settledItems.length}
+      <p data-settled-count>{workspace?.globalCounts?.settled ?? rail.settledItems.length} settled</p>
+      <LongList class="settled-body" data-settled-scroll aria-label="Settled" role="group" rows={rail.settledItems} first={drawnSettled?.first_position ?? 0} total={drawnSettled?.total ?? rail.settledItems.length}
+        limit={LIST_WINDOW_ROWS} answered={drawnSettled?.request.start ?? 0} rowHeight={SETTLED_ROW_HEIGHT} failed={navigation.selectors.unavailable} key={(item) => item.id} row={settledRow}
+        ask={(start) => { railStarts.settled = start; navigation.owner.prioritizeWindow(settledWindow?.request); }} onretry={navigation.retry} />
+    {:else if settledOpen && (settledWindow || !workspace?.globalCounts)}
+      <p class="settled-none">Nothing is settled.</p>
+    {/if}
+  </div>
+{/snippet}
+
 {#snippet settledRow(item: WorkspaceRailItem)}
   <div class="settled-item" data-settled-item={item.id} data-rail-motion={`settled:${item.id}`}>
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
@@ -592,19 +605,7 @@
                the workspace cannot load. -->
           {#if railStatus}<div class="rail-status" bind:offsetHeight={railStatusHeight}>{@render railStatus()}</div>{/if}
           </div>
-          <StageBottomCard {place} {reviewCount} {onReview} {selectReview} {settingsSection} settledCount={workspace ? workspace.globalCounts?.settled ?? rail.settledItems.length : null} bind:drawer>
-            {#snippet settled()}
-              <div class="settled" data-rail-motion="settled-section">
-                {#if rail.settledItems.length}
-                  <LongList class="settled-body stage-drawer-scroll" data-settled-scroll aria-label="Settled" role="group" rows={rail.settledItems} first={drawnSettled?.first_position ?? 0} total={drawnSettled?.total ?? rail.settledItems.length}
-                    limit={LIST_WINDOW_ROWS} answered={drawnSettled?.request.start ?? 0} rowHeight={SETTLED_ROW_HEIGHT} failed={navigation.selectors.unavailable} key={(item) => item.id} row={settledRow}
-                    ask={(start) => { railStarts.settled = start; navigation.owner.prioritizeWindow(settledWindow?.request); }} onretry={navigation.retry} />
-                {:else if settledOpen && settledWindow}
-                  <p class="settled-none">Nothing is settled.</p>
-                {/if}
-              </div>
-            {/snippet}
-          </StageBottomCard>
+          <StageBottomCard {place} {reviewCount} {onReview} {selectReview} {settingsSection} bind:drawer />
         </section>
         <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
         <div tabindex="0" class="rail-grip" role="separator" aria-label="Resize workspace panel" aria-orientation="vertical" aria-valuemin={RAIL_MIN_WIDTH} aria-valuemax={RAIL_MAX_WIDTH} aria-valuenow={Math.round(measuredRailWidth)} onpointerdown={resizePointer} onpointermove={resizeMove} onpointerup={finishResize} onpointercancel={finishResize} onlostpointercapture={finishResize} onkeydown={resizeKey} ondblclick={() => setWidth(null)}></div>
@@ -621,7 +622,7 @@
         >
           {#if phonePlace.on && phoneTopButton.shown === 0 && !phonePageLevel(phonePlace.hash).file}<div class="phone-line"><PhoneTopButton standIn /></div>{/if}
           {#if externalPane}
-            {@render externalPane()}
+            {@render externalPane(settled)}
           {:else if opening.chiefMarked && !managerId}
             <ChiefConversation requestedConversationId={address.selectedConversationId ?? null} openedFile={address.openFile} onOpenFile={openFile} />
           {:else if selectedPaneModule}
@@ -744,10 +745,9 @@
   }
   @keyframes rail-fade-bottom { from { --rail-fade-bottom:var(--rail-edge-fade); } to { --rail-fade-bottom:0px; } }
 
-  /* Settled, in the bottom card (StageBottomCard), which gives its list the room it scrolls in. */
   .active-work-scroll.paged { overflow-anchor:none; }
-  .settled { position:relative; display:flex; flex-direction:column; min-height:0; margin:0; border:0; padding:0; }
-  .settled-none { margin:0; padding:2px 9px var(--space-2); font-size:var(--type-small); color:var(--tone-tertiary); }
+  .settled p { margin:0 0 var(--space-3); font-size:var(--type-small); color:var(--tone-secondary); }
+  .settled :global(.settled-body) { max-height:calc(100dvh - 200px); min-height:44px; background:var(--page-card-fill); border-radius:var(--page-card-radius); box-shadow:var(--page-card-lift); }
   /* Without its own compositing layer, Chromium squashes the grip with the page and can keep
    * stale page fragments visible for seconds after some page changes. */
   .rail-grip { position:absolute; top:var(--window-top-row); bottom:0; left:var(--rail-width); width:9px; z-index:20; transform:translateX(-4px); will-change:transform; cursor:col-resize; user-select:none; background:transparent; border:0; padding:0; touch-action:none; }
@@ -755,15 +755,13 @@
   .rail-grip:hover::after,.rail-grip:focus-visible::after,.resizing .rail-grip::after { opacity:1; transform:translate(-50%,-50%) scaleY(1); }
   .resizing .rail-grip::after { background:var(--text-strong); }
   .rail-status { flex:none; padding:0 var(--stage-gap); }
-  .settled-item { height:calc(100% - var(--rail-row-gap)); }
-  .settled-row { display:flex; align-items:center; gap:var(--space-2); box-sizing:border-box; height:100%; padding:5px 9px; margin:0; border-radius:var(--radius-md); font-size:var(--type-row); line-height:20px; cursor:pointer; }
-  .settled-row:hover { color:var(--rail-tone-bright); }
+  .settled-item { height:100%; }
+  .settled-row { display:flex; align-items:center; gap:var(--space-2); box-sizing:border-box; height:100%; padding:5px var(--page-card-pad); margin:0; border-radius:var(--radius-md); font-size:var(--type-row); line-height:20px; cursor:pointer; }
   .settled-title,.reopen { border:0; background:none; font:inherit; cursor:pointer; color:var(--text-faintest); padding:0; }
   .settled-title { text-decoration:none; -webkit-touch-callout:none; }
-  .settled-title { flex:1; display:flex; align-items:center; gap:var(--space-2); text-align:left; min-width:0; color:var(--rail-tone-rest); }
+  .settled-title { flex:1; display:flex; align-items:center; gap:var(--space-2); text-align:left; min-width:0; color:var(--tone-primary); }
   .settled-name { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-  .reopen { opacity:0; margin-left:auto; color:var(--rail-tone-label); font-size:var(--type-small); }
-  .settled-row:hover .reopen,.settled-row:focus-within .reopen { opacity:1; }
+  .reopen { margin-left:auto; padding:6px 10px; border-radius:var(--radius-md); background:var(--surface-1); color:var(--tone-primary); font-size:var(--type-small); }
   button:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
   @media(min-width:721px) {
     .workspace-rail { width:var(--rail-width); }

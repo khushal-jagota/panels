@@ -6,9 +6,9 @@
   import { hearFileLinks, hearFrame } from "../lib/pageMove/artifactViewer.svelte";
   import { visit } from "../lib/pageMove/visit";
 
-  let { href, label, active = true, reloadSignal = 0, watchPage = watchFramePage,
+  let { href, label, focusOnOpen = false, active = true, reloadSignal = 0, watchPage = watchFramePage,
     registerArtifactFrame = (frame) => hearFileLinks(frame, visit, visit) }: {
-    href: string; label: string; active?: boolean; reloadSignal?: number;
+    href: string; label: string; focusOnOpen?: boolean; active?: boolean; reloadSignal?: number;
     /** How the page in a frame reports, where this window cannot read it (the desktop app's
      *  previews). */
     watchPage?: typeof watchFramePage;
@@ -21,7 +21,10 @@
 
   function artifactFrame(element: HTMLIFrameElement) {
     page = null;
-    const stopWatching = watchPage(element, (next) => { page = next; });
+    const stopWatching = watchPage(element, (next) => {
+      if (focusOnOpen && !page && next.state === "ready") element.contentWindow?.postMessage("focus-story", "*");
+      page = next;
+    });
     const stopHearing = hearFrame(element);
     const stopRegistered = registerArtifactFrame(element);
     return { destroy: () => { stopWatching(); stopHearing(); stopRegistered(); } };
@@ -33,7 +36,7 @@
     <!-- A reload of the frame would reload whatever page the artifact moved to, such as a
          linked image. -->
     {#key load}
-      <iframe use:artifactFrame class="file-preview-document-frame"
+      <iframe allow={focusOnOpen ? "focus-without-user-activation *" : undefined} use:artifactFrame class="file-preview-document-frame"
         data-file-preview-html class:unavailable={page !== null && page.state !== "ready"} src={href} title={label}></iframe>
       <FileWait shape="page" name={label} {load} waiting={page === null} fades={false} failed={page?.state === "failed"}
         reason={page?.state === "failed" ? page.reason : undefined} onAgain={() => { attempt += 1; }} />

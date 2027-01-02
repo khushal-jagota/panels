@@ -649,7 +649,10 @@ async function executor_send(
   add_params(target, options.params);
   let translated: ReturnType<typeof cli_mutation>;
   try {
-    translated = cli_mutation(method.toUpperCase(), target.pathname + target.search, body);
+    const url = target.pathname + target.search;
+    translated = inv.environment.REGULAR_STAFF_COMMAND_CONTEXT
+      ? ['cli.request', { method: method.toUpperCase(), path: url, body }]
+      : cli_mutation(method.toUpperCase(), url, body);
   } catch (error) {
     if (error instanceof ExecutorValidationError) fail_validation(inv, error.message);
     throw error;

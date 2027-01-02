@@ -679,6 +679,8 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 .keys i{width:28px;height:28px;background:url(./pictures/services.webp) calc(var(--n)*-28px) 0/280px 28px no-repeat}
 .keys svg{position:absolute;right:11px;top:12px;width:18px;height:18px;padding:3px;border-radius:50%;background:color-mix(in srgb,var(--app-accent-done) 16%,var(--app-paper-card));fill:none;stroke:var(--app-accent-done-on-wash);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;opacity:0;scale:.8;transition:opacity .16s ease-out,scale .16s ease-out}
 .keys [aria-pressed=true] svg{opacity:1;scale:1}
+.keys a{display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;padding:14px 13px 11px;border-radius:14px;background:var(--app-paper-card);color:var(--app-tone-strong);font-size:15px;letter-spacing:-.01em;line-height:1.2;text-decoration:none;white-space:nowrap}
+.keys a b{font-size:22px;line-height:28px;font-weight:600;letter-spacing:-.03em}
 /* the computers, and what runs on each */
 .sheet h4{display:flex;align-items:center;gap:10px;font-size:15.5px;font-weight:600;letter-spacing:-.012em;line-height:1.3;color:var(--app-tone-strong)}
 .sheet h4 svg{flex:none;width:22px;height:22px;fill:none;stroke:var(--mark);stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
@@ -697,8 +699,8 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 .clock div:last-child{display:none}
 .clock b{display:block;font-weight:500;color:var(--app-tone-strong)}
 .clock span{font-size:13px;color:var(--app-tone-tertiary)}
-@media (hover:hover) and (pointer:fine){.keys button:hover{translate:0 -1.5px;box-shadow:0 1px 2px rgb(var(--app-lift-rgb) / 14%),0 7px 12px -6px rgb(var(--app-lift-rgb) / 40%)}}
-.keys button:active{translate:0 1px;box-shadow:none;transition-duration:.09s}
+@media (hover:hover) and (pointer:fine){.keys :is(button,a):hover{translate:0 -1.5px;box-shadow:0 1px 2px rgb(var(--app-lift-rgb) / 14%),0 7px 12px -6px rgb(var(--app-lift-rgb) / 40%)}}
+.keys :is(button,a):active{translate:0 1px;box-shadow:none;transition-duration:.09s}
 @media (min-width:701px) and (max-width:1100px){
   .tiles{grid-template:none/repeat(2,1fr);grid-template-areas:"t t" "c c" "h l"}.tile{min-height:334px}
   .t-cloud{min-height:464px}.t-cloud .words{max-width:68%}
@@ -716,8 +718,8 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
   .puppet{right:50%;translate:50%}.t-tools .puppet{--h:196px}.t-cloud .puppet{--h:142px}.t-clock .puppet{--h:192px}.t-learn .puppet{--h:220px}
   .t-cloud .words{max-width:none}
   .keys{grid-template:repeat(3,80px)/repeat(3,1fr)}
-  .keys button{font-size:14px;padding-inline:11px}
-  .keys button:last-child{display:none}
+  .keys :is(button,a){font-size:14px;padding-inline:11px}
+  .keys button:last-of-type{display:none}
   .places{padding:9px 16px 2px}.places section{padding:13px 0 12px}
   .clock div:last-child{display:block}
   .t-clock p{max-width:none}
@@ -742,7 +744,7 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
         <button type="button" aria-pressed="false"><i style="--n:6"></i>Figma<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8.500 3.500 3.500 6.500-8"/></svg></button>
         <button type="button" aria-pressed="false"><i style="--n:7"></i>Drive<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8.500 3.500 3.500 6.500-8"/></svg></button>
         <button type="button" aria-pressed="false"><i style="--n:8"></i>Shopify<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8.500 3.500 3.500 6.500-8"/></svg></button>
-        <button type="button" aria-pressed="false"><i style="--n:9"></i>HubSpot<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8.500 3.500 3.500 6.500-8"/></svg></button>
+        <a href="./docs/what-you-can-connect.html"><b>+1,700</b>more</a>
       </div>
     </li>
     <li class="tile t-cloud">

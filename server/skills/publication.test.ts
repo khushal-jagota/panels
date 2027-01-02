@@ -157,7 +157,13 @@ test('incomplete publication preserves the committed source and identifies file 
     worker_type: 'example',
     definition_saved: true,
   });
-  expect(configured_worker_type_registry().require('example')).toEqual(definition);
+  expect(configured_worker_type_registry().require('example')).toEqual({
+    ...definition,
+    worker_profile: {
+      ...definition.worker_profile,
+      default_account_id: preset.worker_profile.default_backend,
+    },
+  });
   expect(
     database.read((sql) =>
       sql.get('SELECT worker_type FROM worker_types WHERE worker_type = ?', ['example']),

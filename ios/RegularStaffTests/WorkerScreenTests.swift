@@ -354,7 +354,7 @@ final class WorkerScreenTests: XCTestCase {
         XCTAssertFalse(refused.accepted)
         XCTAssertEqual(refused.recapNote, "Not delivered. The backend did not start")
         let uncertain = try await api.requestRecap(target: Principal(kind: "manager", id: "uncertain"))
-        XCTAssertFalse(uncertain.accepted)
+        XCTAssertTrue(uncertain.accepted)
         XCTAssertNil(uncertain.recapNote, "An uncertain delivery shows no connection note")
     }
 

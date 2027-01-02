@@ -754,10 +754,14 @@ test('automatic preparation transfers the claim identity, and only a present Use
     undefined,
   );
   expect(starts.snapshots()).toEqual([]);
+  starts.join_line(
+    { identity: 'waiting', destination: HOME_MACHINE_ID, work_class: 'supervisor' },
+    { waited_for_machine: true },
+  );
   expect((await start_ready_worker_step(ticket.id, options)).delivery_fate).toBe(null);
   expect(read(db, ticket.id).step_attempt?.state).toBe('queued');
   vi.mocked(system.send).mockResolvedValue(new PromptDeliveryStarted());
-  // The start above still closes the line. The decision of a Manager waits in it.
+  // An older User decision waits for the machine. The decision of a Manager waits in it.
   db.write((tx) => {
     tx.run(
       "INSERT INTO api_operations(ticket_id,operation_id,actor_kind,actor_id,command_json,receipt_json,created_at) VALUES (?,'decision','manager','m_one','{}','{}',?)",
@@ -791,7 +795,7 @@ test('automatic preparation transfers the claim identity, and only a present Use
 // and that other Tickets stay eligible meanwhile.
 test('a blocked hand-over keeps its Ticket task, and other Tickets stay eligible', async () => {
   const { db, system, options } = setup();
-  const tickets = Array.from({ length: 4 }, () => create(db));
+  const tickets = Array.from({ length: 9 }, () => create(db));
   for (const ticket of tickets) {
     await start_ready_worker_step(ticket.id, options);
     const taken = read(db, ticket.id);
@@ -803,10 +807,10 @@ test('a blocked hand-over keeps its Ticket task, and other Tickets stay eligible
       tx.run('UPDATE tickets SET updated_at=? WHERE id=?', [now + index, ticket.id]);
     tx.run("UPDATE tickets SET locale='external',machine_id=? WHERE id=?", [
       ORIGINAL_MAC_MACHINE_ID,
-      tickets[3]!.id,
+      tickets[8]!.id,
     ]);
   });
-  const start_admission = new AutomaticStartAdmission({ limit: 2, clock: () => 0 });
+  const start_admission = new AutomaticStartAdmission({ clock: () => 0 });
   // The other machine is away, so its Ticket waits.
   start_admission.configure_destinations((destination) => destination === HOME_MACHINE_ID);
   Object.assign(system, { start_admission });
@@ -823,18 +827,17 @@ test('a blocked hand-over keeps its Ticket task, and other Tickets stay eligible
   try {
     expect(await loop.poll_once()).toEqual([
       tickets[0]!.id,
-      tickets[3]!.id,
-      tickets[1]!.id,
-      tickets[2]!.id,
+      tickets[8]!.id,
+      ...tickets.slice(1, 8).map((ticket) => ticket.id),
     ]);
-    await vi.waitFor(() => expect(running).toHaveBeenCalledTimes(1));
-    // The first Ticket's hand-over is blocked. Its task stays its own, and the others, which
-    // start admission held back, are offered again.
-    expect(await loop.poll_once()).toEqual([tickets[3]!.id, tickets[1]!.id, tickets[2]!.id]);
-    expect(running).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(running).toHaveBeenCalledTimes(8));
+    // All local hand-overs are in flight. Only the absent machine needs another poll.
+    expect(await loop.poll_once()).toEqual([tickets[8]!.id]);
+    expect(running).toHaveBeenCalledTimes(8);
     gate.resolve();
     await loop.drain();
-    expect(read(db, tickets[0]!.id).step_attempt?.state).toBe('active');
+    for (const ticket of tickets.slice(0, 8))
+      expect(read(db, ticket.id).step_attempt?.state).toBe('active');
   } finally {
     gate.resolve();
     await loop.stop({ deadline: performance.now() / 1000 + 1 });

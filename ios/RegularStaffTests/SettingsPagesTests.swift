@@ -172,14 +172,14 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertEqual(unused.leftText(now: now), "100% left")
         XCTAssertNil(BackendRow(backend: "claude", label: "Claude", checksForUpdates: true, account: account("claude"), several: true).requestAccount)
         XCTAssertEqual(BackendRow(backend: "claude", label: "Claude", checksForUpdates: true, account: account("acc_w"), several: true).requestAccount, "acc_w")
-        // Only the home opens "Add account". An older home sends no word about it.
-        func shows(_ fields: String, testSwitch: Bool = false) throws -> Bool {
-            try APIClient.decoder().decode(DriverPresentation.self, from: Data(#"{"driver_kind":"a","label":"A"\#(fields)}"#.utf8)).showsAddAccount(testSwitch: testSwitch)
+        // A program can add accounts even when an open chat cannot switch accounts.
+        func shows(_ fields: String) throws -> Bool {
+            try APIClient.decoder().decode(DriverPresentation.self, from: Data(#"{"driver_kind":"a","label":"A"\#(fields)}"#.utf8)).showsAddAccount()
         }
         XCTAssertTrue(try shows(#","several_accounts":true,"offers_add_account":true"#))
-        XCTAssertFalse(try shows(#","several_accounts":true"#))
-        XCTAssertTrue(try shows(#","several_accounts":true"#, testSwitch: true))
-        XCTAssertFalse(try shows("", testSwitch: true))
+        XCTAssertTrue(try shows(#","several_accounts":true"#))
+        XCTAssertFalse(try shows(#","offers_add_account":true"#))
+        XCTAssertFalse(try shows(""))
     }
 
     // Risk: one machine that fails stops the others, or a sign-in starts on two machines at the same time.

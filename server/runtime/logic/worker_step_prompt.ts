@@ -1,3 +1,4 @@
+import { DISCUSSION_RULE } from '../../tickets/logic/discussion.ts';
 import { CHIEF_LABEL, reviewerLabel } from '../../shared/identity.ts';
 import { CHIEF_ID } from '../../managers/supervisors.ts';
 import type { Ticket } from '../../tickets/contracts.ts';
@@ -108,15 +109,19 @@ export function compose_worker_step_prompt(
   const owner_label = stage_owner_label(ownership);
   const waits_for_review = ticket.stage_reviewers[ticket.stage] !== null;
   let instruction =
-    `Work ticket ${ticket.id} — ${ticket.title}. It is at Stage '${ticket.stage}'; ` +
+    `Work ticket ${ticket.id} — ${ticket.title}. It is at Stage '${ticket.stage}'. ` +
+    (options.last_decision_has_note ? READ_LAST_DECISION + ' ' : '') +
+    (options.last_decision_has_note || options.has_last_text || options.resume_reason != null
+      ? DISCUSSION_RULE + ' '
+      : '') +
     (ownership === 'user'
-      ? `open the collaborative discussion for the '${field}' field. ` +
-        'Ask bounded questions or resume the Stage conversation, and do not file a ' +
-        'proposal until the discussion has enough shared understanding. ' +
+      ? `Unless already waiting for the User, open or resume the collaborative discussion for the '${field}' field. ` +
+        'Ask bounded questions as needed. Do not file a ' +
+        'proposal until the discussion has enough shared understanding and any User request to wait has ended. ' +
         (waits_for_review
           ? 'The Reviewer decides on the proposal. '
           : 'Regular Staff accepts the proposal automatically after the discussion. ')
-      : `take the next step and propose the '${field}' field. ` +
+      : `Outside a discussion, complete and propose the '${field}' field. ` +
         (waits_for_review
           ? 'The Reviewer decides on the proposal. '
           : 'Regular Staff accepts the proposal automatically. ')) +
@@ -163,7 +168,6 @@ export function compose_worker_step_prompt(
       instruction += ` Specialist skill: ${ticket.workflow.specialist_skill}. Read it in full if missing from context.`;
     instruction += ` ${FOLLOW_YOUR_WORKFLOW_GUIDE}`;
   }
-  if (options.last_decision_has_note) instruction += ` ${READ_LAST_DECISION}`;
   if (ticket.starting_branch)
     instruction += ` The Ticket starting branch is ${ticket.starting_branch}. Target it for the pull request unless the Ticket explicitly names another target.`;
   const help = proposal_help(ticket, options.has_last_text ?? false);
@@ -209,13 +213,15 @@ export function worker_step_memory_loss_prompt(
     'Your context was compacted, so the conversation you were working from is gone. ' +
     `Re-read your Ticket with ${first_read(ticket)}, read the full result` +
     (stages_in_files
-      ? `. Then read again the files that your home marks "At the start", and the file of your stage. ${where_stage_stands(ticket.workflow, ticket.stage, stages_in_files)} Then continue this step. `
+      ? `. Then read again the files that your home marks "At the start", and the file of your stage. ${where_stage_stands(ticket.workflow, ticket.stage, stages_in_files)} `
       : ' and reload panels and panels-worker. ' +
         (ticket.workflow.specialist_skill
           ? `Reload ${ticket.workflow.specialist_skill} in full. `
           : '') +
-        'Follow this Ticket’s workflow guide, then continue this step. ') +
+        'Follow this Ticket’s workflow guide. ') +
     READ_LAST_DECISION +
+    ' ' +
+    DISCUSSION_RULE +
     agent_reviewer_text(ticket) +
     (stages_in_files
       ? ''

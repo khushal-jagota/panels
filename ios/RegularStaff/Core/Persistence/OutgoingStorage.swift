@@ -215,13 +215,21 @@ final class OutgoingStore {
         if context.hasChanges { try context.save() }
     }
 
-    /// Builds before this one saved an unconfirmed message as a note that ended with its row after a day.
+    /// Earlier messages stay in history. Do not put an old instruction back in line.
     static func backfillUncertainMessages(in container: ModelContainer) throws {
         let context = makeContext(container)
         let old = "Delivery unconfirmed"
         for row in try context.fetch(FetchDescriptor<OutgoingMetadata>(predicate: #Predicate {
-            $0.kind == "message" && $0.state == "sent" && $0.note == old
-        })) { markUncertain(row) }
+            $0.kind == "message" && (($0.state == "sent" && ($0.note == old || $0.deliveryUncertain)) ||
+                ($0.state == "failed" && $0.attempted && $0.unsettledAttempts > 0))
+        })) {
+            row.state = "sent"
+            row.deliveryUncertain = false
+            row.replyOutcomeKnown = true
+            row.unsettledAttempts = 0
+            row.note = ""
+            row.expiresAt = expiry(row, state: .sent, completed: row.completed ?? .now)
+        }
         if context.hasChanges { try context.save() }
     }
     private static func markUncertain(_ row: OutgoingMetadata) {
@@ -869,7 +877,7 @@ final class OutgoingStore {
     func takeFailedShare(_ share: FailedShare, server: String) throws {
         let message = share.message
         let work = PendingWork(id: message.senderMessageId, created: Date(timeIntervalSince1970: Double(message.sentAtUnixMilliseconds) / 1000),
-                               kind: .message, state: share.result == .uncertain ? .sent : .failed, note: share.note, owner: share.owner, message: message)
+                               kind: .message, state: share.result == .retry ? .waiting : [.uncertain, .mayHaveArrived].contains(share.result) ? .sent : .failed, note: share.note, owner: share.owner, message: message)
         try transaction(server) {
             let earlier = try metadata(server, work.id)
             guard earlier == nil || earlier?.state == PendingWork.State.failed.rawValue else { return }
@@ -877,10 +885,9 @@ final class OutgoingStore {
             if earlier != nil { try delete(server: server, id: work.id) }
             let row = try insert(work, server: server, sequence: sequence)
             row.videoDelivery = try JSONEncoder().encode(VideoDeliveryState(uploads: share.uploads, frozenContent: share.sentContent))
-            // Try again keeps the ID, unless the home refused it or could not confirm it.
-            row.unsettledAttempts = [.neverLeft, .mayHaveArrived].contains(share.result) ? 1 : 0
+            row.unsettledAttempts = share.result == .neverLeft ? 1 : 0
             row.attempted = share.result != .neverLeft
-            if share.result == .uncertain { Self.markUncertain(row) }
+            if work.state == .sent { row.replyOutcomeKnown = true; row.note = "" }
         }
     }
     func replace(server: String, id: String, with replacement: PendingWork, capturedDraft: DraftCapture? = nil) throws {

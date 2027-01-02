@@ -140,11 +140,13 @@ Create a mode-0700 .release-checks folder in the checkout. In a private Linux ne
 
 ## Probe the iPhone and new routes
 
+Use these probes to investigate a change to the app or its routes. Server publication needs no separate iPhone review.
+
 - `run_probe_server.mjs` starts `server/test_host.ts` on a fresh database from a checkout, runs a probe against it and stops that server by its PID. Run it once for the live commit and once for the candidate, then compare the two JSON files.
 - `ios_probe.mjs` sends the requests of the installed iPhone build, of the next build and of a build below the floor. Set `INSTALLED_BUILD` and `NEXT_BUILD`. Set `BELOW_FLOOR_BUILD` to the same unsupported build when you test multiple supported builds. Set `PROBE_VIDEO_FILE` to a synthetic video to send bytes through the installed app's upload route.
 - The test host has no trusted ingress, so owner-only routes such as `/api/notifications/apns/live-activity` answer 400 `agent_forbidden`. That proves that the route exists, not that it works.
 - Pass `seed_ios_probe.mjs` as the fourth argument to `run_probe_server.mjs` to seed a remote machine and a fractional usage allowance. Set `PROBE_REMOTE_MACHINE` to that fixture machine's ID.
-- To check several builds on one server, set `PROBE_NAVIGATION_PROJECTION=8`, `PROBE_COMPATIBILITY_BUILDS` (for example `19,20,21`) and `PROBE_EXPECTED_FLOOR`. Use a supported value for `INSTALLED_BUILD`.
+- To check several builds on one server, set `PROBE_NAVIGATION_PROJECTION=8`, `PROBE_COMPATIBILITY_BUILDS` (for example `42,43,44`) and `PROBE_EXPECTED_FLOOR`. Use a supported value for `INSTALLED_BUILD`.
 - `native_live_probe.mjs` sends the native page chart readings and opens `/api/live` as several builds. Run it through `run_probe_server.mjs` with `PROBE_CHECKOUT` set to the checkout.
 - `new_routes_probe.mjs` checks the desktop notification stream and the client event and connection record routes through `run_probe_server.mjs`.
 
@@ -215,3 +217,19 @@ Run these commands from the checkout under the same isolated Linux network and p
 - For the old saved-key schema, run `node scripts/release-prep/key_rehearsal.mjs SOURCE_DATA_DIRECTORY`. This opens the specified source read-only. Only the saved rows enter an in-memory database. It tests conversion and opening again with and without the files. It prints counts and removes its temporary vault. Use `node scripts/release-prep/restore_keys.mjs` to test actual backups and restores with nine fictional rows.
 - Run `node scripts/release-prep/opencode_signout.mjs OLD_CHECKOUT NEW_CHECKOUT` with absolute paths and dependencies installed. The fixture models two provider logins and another provider. Check that the selected logins disappear and the other one remains.
 - Keep the sanitized input at ROOT/data/planner.db. Put its disposable copy at ROOT/replay/planner.db and run schema_timed.mjs on that copy only. On Linux the report includes start and end CPU counters, disk bytes read and load. Run `python3 -I scripts/release-prep/compare_rehearsal.py ROOT` for the upgrade from ts_20270208_retire_paired through ts_20270220_command_approvals. Keep only the counts after cleanup.
+
+## Compare saved accounts across the upgrade
+
+Use Node from the release. Both source directories need their server dependencies. Run the fixture from the repository root with the source from before the saved account migration.
+
+```sh
+node scripts/release-prep/saved_accounts_test.mjs OLD_SOURCE
+```
+
+On the isolated rehearsal, keep the verified pre-upgrade snapshot of the sanitized database. Before any test sends, compare it with the upgraded copy.
+
+```sh
+node scripts/release-prep/saved_accounts.mjs OLD_SOURCE BEFORE_DB NEW_SOURCE AFTER_DB
+```
+
+The check opens both databases read-only. For each Worker, Manager, launch default and conversation it compares the program, machine, effective account and whether the start accepts that account. It uses each version's own account lookup. The output contains counts only. Missing, extra, changed or blank choices fail the check. It does not test a real sign-in.

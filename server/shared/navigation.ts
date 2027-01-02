@@ -137,6 +137,7 @@ export interface LifecycleSummary {
 }
 
 export interface SignalBits {
+  account_used_up?: true;
   working: boolean;
   message_for_owner: boolean;
 }

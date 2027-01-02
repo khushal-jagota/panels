@@ -272,6 +272,7 @@ export type AutomaticCompactionResult = 'not_compacted';
 
 export interface TurnEndingRowBody {
   kind: 'turn_ended';
+  limited_model?: string;
   ending: ConversationTurnEnding;
   error_summary: string | null;
   automatic_compaction_result: AutomaticCompactionResult | null;

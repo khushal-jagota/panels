@@ -26,7 +26,6 @@ import {
   ConversationStartRequest,
   PromptDeliveryQueued,
   PromptDeliveryStarted,
-  PromptDeliveryUncertain,
   PromptDeliveryRefused,
   PromptDeliveryRefusalReason,
   ResolvedConversationStart,
@@ -415,15 +414,16 @@ test('backend news waits for the accepted prompt receipt and each finished reply
   await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
 });
 
-// Inventory #11: possible emission must retain identity and must not send a retry.
-test('possible emission stays uncertain and a duplicate never writes again', async () => {
+// A second submission must not start a parallel send during recovery.
+test('a lost answer queues the same message once', async () => {
   const f = setup({ behavior: { error: { name: 'PromptWriteFailed', message: 'receipt lost' } } });
   await f.start();
   expect(
     f.core.start_admission.try_start(await f.core.automatic_start_request('sender', 'core')),
   ).toBe(true);
-  expect(await f.send()).toBeInstanceOf(PromptDeliveryUncertain);
-  expect(await f.send()).toBeInstanceOf(PromptDeliveryUncertain);
+  expect(await f.send()).toBeInstanceOf(PromptDeliveryQueued);
+  expect(await f.send()).toBeInstanceOf(PromptDeliveryQueued);
+  expect((await f.core.held_prompts('core')).map((m) => m.sender_message_id)).toEqual(['sender']);
   const child = await f.child;
   expect(
     (await child.inspect()).calls.filter((call) => call.command === 'write_prompt'),
@@ -435,12 +435,10 @@ test('possible emission stays uncertain and a duplicate never writes again', asy
     'unknown',
   );
   expect(f.core.workspace_activity()).toBe('busy');
-  expect(f.core.start_admission.snapshots()).toMatchObject([
-    { state: 'uncertain', turn: { conversation_id: 'core', turn_number: 1 } },
-  ]);
+  expect(f.core.start_admission.snapshots()).toEqual([]);
   expect(
     f.database.read((sql) => sql.all('SELECT identity FROM automatic_start_bindings')),
-  ).toEqual([{ identity: 'sender' }]);
+  ).toEqual([]);
   await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
 });
 

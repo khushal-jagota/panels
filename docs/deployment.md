@@ -21,23 +21,41 @@ The daily upgrade test reads [pinned release history](../server/environments/upd
 
 Before merge, [release prep](../scripts/release-prep/README.md#check-the-selected-release) compares the selected tree with the pull request and test merge. The same receipt check runs before approval, immediately before merge and on main. The publisher verifies the uploaded package and evidence hashes while the release is still a draft.
 
-The publisher also checks the committed [iOS review](ios-compatibility.md). GitHub Releases keeps the archives, manifest and evidence permanently. The desktop release stays GitHub's latest release. Machine compatibility checks use [retained baseline archives](../ops/machine-release-baselines.md).
+The publication records the [minimum iPhone build](ios-compatibility.md). GitHub Releases keeps the archives, manifest and evidence permanently. The desktop release stays GitHub's latest release. Machine compatibility checks use [retained baseline archives](../ops/machine-release-baselines.md).
 
 ## Daily checks
 
-On a pull request into staging, [check selection](../scripts/check-scope.mjs) compares the merged files with the base and runs the checks that use those files, including shared inputs and test fixtures. Unknown changes run all checks, and each required check reports why it skipped work.
+On a staging push, the server and web jobs check types and run their suites. The browser job checks the selection rules and test inventory before it runs Chromium. A newer push can replace a queued run. Release qualification has separate triggers and ignores close events.
 
-On staging pull requests, a new push, a close or a merge stops the previous run. Release qualification ignores close events so publication can verify the latest qualification. The web result requires every selected web and browser suite to pass. After a merge, staging accepts a full passing suite for the same merged tree, parents, runner image and tools. Server checks also require the same main revision and release history. Staging runs every missing or partial suite in full.
+`staff wait-for-checks` stops at merge. To get the staging result in the merging Worker, set `PR` to the pull request number and run this from the checkout after merge.
 
-For all three suites on the same pull request revision, open **TypeScript backend checkpoint** in Actions and choose **Re-run all jobs**, or run `gh run rerun RUN_ID`. A full retry selects all suites. Retrying failed jobs alone restarts only those jobs and their dependents.
+```sh
+sha=$(gh pr view "$PR" --json mergeCommit --jq '.mergeCommit.oid')
+test "${#sha}" = 40 && staff watch save staging-checks --every 3 --file - <<EOF_WATCH
+export default async ({ read, wake, finish }) => {
+  const { workflow_runs } = await read('github', 'list_workflow_runs', {
+    owner: 'regularstaff', repo: 'regular-staff', branch: 'staging',
+    event: 'push', headSha: '$sha'
+  });
+  const run = workflow_runs.find(r => r.path === '.github/workflows/typescript-backend.yml');
+  if (run && run.status !== 'completed') return;
+  await wake('Staging $sha: ' + (run ? run.conclusion + ' ' + run.html_url : 'missing run'));
+  finish();
+};
+EOF_WATCH
+```
+
+Run `staff watch test staging-checks`. If the test shows a result, act on it now. Otherwise, after a successful test, run `staff watch on staging-checks` and end the turn. Keep the Worker open until the result arrives. Delete the watch with `staff watch delete staging-checks`. Investigate failures and tell the supervisor if staging broke. Report a canceled or missing run as unverified. Record repair time separately from the wait before merge.
 
 Nightly checks run the server on both supported test runtimes, the web and browser suites, and the native Linux and Mac checks. GitHub reads schedules from the default branch. The native jobs use one staging commit. A successful scheduled run for the same staging and main commits covers both platforms until its record expires in 30 days. Manual checks always run.
 
 ## The first install before a merge
 
-[First install check](../.github/workflows/first-install-check.yml) does the complete first install on a clean Mac and a clean Linux computer, for each pull request into staging that changes the files in its list. For each other pull request it passes at once and uses no Mac. The result is the check `first install (Linux and Mac)`.
+[First install check](../.github/workflows/first-install-check.yml) does the complete first install on a clean Mac and a clean Linux computer, for each pull request into staging that changes the files in its list. Changes to `*.test.ts` and `*_test.py` files alone skip both installs unless the staging install runs those tests. Keep the explicit test list in sync with the staging steps in [the install workflow](../.github/workflows/typescript-first-install.yml). If no file needs an install, the required check passes after selection. The result is the check `first install (Linux and Mac)`.
 
 These checks use one Mac at a time, so a release finds free Macs. Up to 100 pull requests can wait, and a new push stops the old run of the same pull request. While a pull request waits, its result is not there yet. GitHub cancels a job that gets no Mac in about 15 minutes. The check then asks again, three times in all, and after that the result turns red. Choose **Re-run failed jobs**, or run `gh run rerun RUN_ID --failed`.
+
+Both systems join a second machine. The separate Mac recovery and command input test runs on manual installs.
 
 The Linux install uses the time zone Asia/Kolkata without its old name, as Debian 13 has it.
 

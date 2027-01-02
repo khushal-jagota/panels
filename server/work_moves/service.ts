@@ -59,7 +59,7 @@ import type {
   WorkMovePhase,
   WorkMoveSource,
 } from './contracts.ts';
-import { read_work, write_work_destination } from './data.ts';
+import { move_account, read_work, write_work_destination } from './data.ts';
 import { restart_review } from './reviews.ts';
 
 export interface WorkMoveServices {
@@ -239,7 +239,8 @@ export async function move_work(
             );
       if (!machine_can_run(machine_driver_kinds(sql, machine_id), work.backend))
         throw new PlannerError('validation', 'The selected machine cannot run this backend.');
-      const { backend, model, account_id } = work;
+      const { backend, model } = work;
+      const account_id = move_account(work);
       const refusal = account_refusal_for_move(sql, { program: backend, account_id, machine_id });
       if (refusal !== null) throw new PlannerError('validation', refusal);
       if (model !== null) require_usable_model(sql, backend, model, machine_id, account_id);

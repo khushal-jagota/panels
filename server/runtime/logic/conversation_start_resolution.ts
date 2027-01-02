@@ -23,7 +23,7 @@ const worker_role_text = (instructions: string): string =>
   'Every call resends context. Batch independent work, limit command output and wait for checks. Inspect results before reporting. ' +
   'For slow commands request a long initial wait. Avoid polling. If a check fails, separate the task from unrelated failures before investigating them. ' +
   'Preserve every check and gate. Keep proposals concise with specific evidence. ' +
-  `Run staff ticket propose --stage <stage> and staff recap (max ${RECAP_MAX_CHARS} characters) together. Do not repeat proposals in chat.` +
+  `When filing, run staff ticket propose --stage <stage> and staff recap (max ${RECAP_MAX_CHARS} characters) together. Do not repeat proposals in chat.` +
   SUBAGENTS +
   DISPLAY_TERMS;
 export const WORKER_ROLE_TEXT = worker_role_text(

@@ -124,8 +124,7 @@ enum ArtifactLink {
     }
 }
 
-/// The home sends each live page of a message as a link to its kept copy, alone in its paragraph
-/// (`server/ios_compatibility/message_pages.ts`).
+/// The home sends each live page of a message as a link to its kept copy, alone in its paragraph.
 struct MessagePageLink: Hashable, Sendable {
     let file: ConversationFileLink
     let sequence: Int

@@ -8,10 +8,10 @@ import { open_world } from './driver.ts';
 test('a Ticket runs on its account, and a start or turn that the account ends says why', async () => {
   const world = await open_world();
   const { owner } = world;
-  const add = async (name: string): Promise<string> =>
-    (await owner.add_account('codex', name)).body.account_id;
-  const work = await add('Work');
-  const team = await add('Team 2');
+  expect((await owner.add_account('codex', 'Work')).status).toBe(400);
+  expect((await owner.add_account('codex', 'Work', 'work')).status).toBe(400);
+  const work = (await owner.add_account('codex', 'Work', 'Personal')).body.account_id;
+  const team = (await owner.add_account('codex', 'Team 2')).body.account_id;
   const create = (account?: string) =>
     world.create({
       supervisor: 'chief',
@@ -59,7 +59,7 @@ test('a Ticket runs on its account, and a start or turn that the account ends sa
   });
   world.take();
 
-  // Without a named account, a new conversation takes the default of that moment and keeps it.
+  // A change to the program default leaves the saved Worker type and its Workers on their account.
   const plain = await create();
   await world.settle();
   expect(world.started_on(plain)).toEqual([null]);
@@ -68,9 +68,9 @@ test('a Ticket runs on its account, and a start or turn that the account ends sa
   expect((await owner.make_default_account(team)).status).toBe(200);
   const later = await create();
   await world.settle();
-  expect(world.started_on(later)).toEqual([team]);
+  expect(world.started_on(later)).toEqual([null]);
   expect(await world.ticket(plain)).toMatchObject({ employee_account_id: 'codex' });
-  expect(await world.ticket(later)).toMatchObject({ employee_account_id: team });
+  expect(await world.ticket(later)).toMatchObject({ employee_account_id: 'codex' });
   world.take();
 
   // An agent that reviews names an account too. The supervisor hears why it could not start.

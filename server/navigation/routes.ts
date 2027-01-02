@@ -17,11 +17,6 @@ import { install_request_lifetime } from '../core/http/lifetime.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import { workingAgents } from './views/read.ts';
 import { snapshot } from './data/read.ts';
-import { declared_client } from '../client_versions/identity.ts';
-import type { ClientIdentity } from '../client_versions/contracts.ts';
-
-const caller = (request: FastifyRequest) =>
-  declared_client(request.headers['x-regular-staff-client']);
 function query(values: Record<string, string>, names: string[]): Record<string, string> {
   const absent = names.filter((name) => values[name] === undefined);
   if (absent.length)
@@ -59,9 +54,9 @@ function expectedSnapshotFailure(error: unknown): boolean {
 }
 type NavigationRead<T> = (sql: ReadSql, token: CurrentAuthority) => T;
 const scopedSnapshot =
-  (value: ViewRequest, client: ClientIdentity | null): NavigationRead<CurrentViewSnapshot> =>
+  (value: ViewRequest): NavigationRead<CurrentViewSnapshot> =>
   (sql, token) =>
-    snapshot(sql, value, token, client);
+    snapshot(sql, value, token);
 function capture<T>(
   authority: NavigationAuthority,
   services: AreaServices,
@@ -129,11 +124,7 @@ export function createRoutes(): PreparedAreaRoutes {
     };
     app.get('/working-agents', (request, reply) => sendSnapshot(request, reply, workingAgents));
     app.get('/snapshot', async (request, reply) =>
-      sendSnapshot(
-        request,
-        reply,
-        scopedSnapshot(view(request.query as Record<string, unknown>), caller(request)),
-      ),
+      sendSnapshot(request, reply, scopedSnapshot(view(request.query as Record<string, unknown>))),
     );
     app.post(
       '/snapshot',
@@ -145,7 +136,7 @@ export function createRoutes(): PreparedAreaRoutes {
         } catch (error) {
           throw new HttpError(400, (error as Error).message);
         }
-        return sendSnapshot(request, reply, scopedSnapshot(value, caller(request)));
+        return sendSnapshot(request, reply, scopedSnapshot(value));
       },
     );
     /** Authority comes first, before any stream header. */
@@ -166,7 +157,6 @@ export function createRoutes(): PreparedAreaRoutes {
       { authority, token }: ReturnType<typeof begin_events>,
       sink: LiveSink,
       windowDeltas: boolean,
-      client: ClientIdentity,
     ) =>
       named_work('sidebar', () =>
         delivery.open(
@@ -174,29 +164,21 @@ export function createRoutes(): PreparedAreaRoutes {
           authority,
           token,
           value,
-          () => capture(authority, services, scopedSnapshot(value, client), token).current,
+          () => capture(authority, services, scopedSnapshot(value), token).current,
           windowDeltas,
         ),
       );
     services.live_subscriptions?.register('navigation', (request, sink) => {
       const value = view(request.params);
       const begun = begin_events();
-      const stream = open_events(
-        value,
-        begun,
-        sink,
-        request.params.window_deltas === 'true',
-        request.client,
-      );
+      const stream = open_events(value, begun, sink, request.params.window_deltas === 'true');
       return {
         close: () => stream.close(),
         rescope: (params: Record<string, string>) => {
           const next = view(params);
           stream.rescope(
             next,
-            () =>
-              capture(begun.authority, services, scopedSnapshot(next, request.client), begun.token)
-                .current,
+            () => capture(begun.authority, services, scopedSnapshot(next), begun.token).current,
           );
         },
       };

@@ -10,6 +10,7 @@ import type { Config } from '../config.ts';
 import type { Clock } from '../clock.ts';
 import type { DatabaseReaders } from '../../database_readers/index.ts';
 import type { ChangeSignal } from '../changes/index.ts';
+import { SCRIPT_HOME } from '../../agent_identity/scripts.ts';
 import { requestContext, TRUSTED_INGRESS_CONFIGURED, REQUEST_IDENTITY_READER } from './identity.ts';
 import { requestAdmission } from './intake.ts';
 import type { AdmissionDependencies } from './intake.ts';
@@ -68,6 +69,7 @@ export function registerArea(
     async (scope) => {
       scope.addHook('onRequest', async (request: FastifyRequest) => {
         Object.assign(request, {
+          [SCRIPT_HOME]: services.database,
           [TRUSTED_INGRESS_CONFIGURED]: Boolean(services.config.trusted_ingress_provider),
           [REQUEST_IDENTITY_READER]: () =>
             services.database.read((sql) => requestContext(request, sql)),

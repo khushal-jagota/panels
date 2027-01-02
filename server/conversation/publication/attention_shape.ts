@@ -15,7 +15,9 @@ export function is_complete_attention(value: unknown): boolean {
     (CONVERSATION_ACTIVITIES as readonly unknown[]).includes(current.activity) &&
     !!signal &&
     typeof signal === 'object' &&
-    Object.keys(signal).sort().join(',') === 'message_for_owner,working' &&
+    (Object.keys(signal).sort().join(',') === 'message_for_owner,working' ||
+      (signal.account_used_up === true &&
+        Object.keys(signal).sort().join(',') === 'account_used_up,message_for_owner,working')) &&
     [
       signal.working,
       signal.message_for_owner,

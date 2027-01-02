@@ -850,13 +850,23 @@ test('active steers prepare verified files before native delivery and preserve o
       (events) => events.some((event) => event.kind === 'prompt_delivery_uncertain'),
     );
     await send_uncertain();
-    await ending();
+    await command('configure', { uncertain_steer: false });
+    await command('emit', { kind: 'end', conversation_id: worker.conversation_id });
+    await until(
+      () => events_for(worker.conversation_id, message_id),
+      (events) => events.some((event) => event.kind === 'prompt'),
+    );
     expect(await input_for('Uncertain file steer')).toEqual([
       expect.objectContaining({ mode: 'steer' }),
+      expect.objectContaining({
+        mode: 'prompt',
+        attachments: [expect.objectContaining({ name: picture })],
+      }),
     ]);
     expect(await pending_ids(worker.conversation_id)).not.toContain(message_id);
     expect(events_for(worker.conversation_id, message_id)).toEqual([
       { kind: 'prompt_delivery_uncertain', mode: 'steer' },
+      { kind: 'prompt', mode: 'queue' },
     ]);
   } finally {
     await command('configure', {

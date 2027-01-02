@@ -83,6 +83,8 @@ Use `staff schedule list` for reminders, Worker starts, scripts and chart times.
 
 A Manager writes its own [package](managers.md#packages) with `package guide` and `package draft`. `package list`, `show` and `add` read and add the packages of other people. The User publishes a draft in the app, and The Boss can do it with `package publish`.
 
+When adding a second account, name both in one command, such as `staff account add claude Work --present-name Home`. For later accounts, omit `--present-name`.
+
 `server/cli/user_commands.ts` holds the commands for the things that the User does with a button in the app, such as `account add`, `agent-program update`, `service connect`, `machine remove` or `notification set`. Each one is one request. The server accepts most of them only from the User or The Boss. A key never goes on the command line: it comes from stdin or from a file. There is no command for Dangerous mode, for the mode of an agent program, for an answer to an approval or for an update of Regular Staff itself. `schedule` and `watch list` take `--all`, and The Boss then sees and controls the schedules of all agents.
 
 ## One way to pass input

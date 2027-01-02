@@ -3,7 +3,6 @@ import { defaultSupervisor } from '../core/authority/logic.ts';
 import { supervisor } from '../core/authority/service.ts';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { declared_client } from '../client_versions/identity.ts';
-import { links_as_pages } from '../ios_compatibility/shown_pages.ts';
 import { apply } from './core/apply.ts';
 import { TICKET_CREATE_KEYS, TICKET_EDIT_KEYS } from './logic/body_keys.ts';
 import { is_record as record } from '../core/records.ts';
@@ -367,7 +366,8 @@ export async function discover_ticket_model(database: AreaServices['database'], 
       destination.machine_id,
       backend,
       preference,
-      body_opt_str(raw, 'employee_account_id'),
+      body_opt_str(raw, 'employee_account_id') ??
+        (key === profile?.default_backend ? (profile?.default_account_id ?? null) : null),
     );
     if (!preference && model) body = { ...raw, employee_launch_model: model };
   }
@@ -537,21 +537,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   });
   app.patch<{ Params: { ticket_id: string } }>('/tickets/:ticket_id', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
-    const client = declared_client(request.headers['x-regular-staff-client']);
     const raw = { ...request.body };
-    for (const key of [
-      'field_values',
-      'replaced_field_values',
-      'filed_texts',
-      'replaced_filed_texts',
-    ])
-      if (record(raw[key]))
-        raw[key] = Object.fromEntries(
-          Object.entries(raw[key]).map(([field, value]) => [
-            field,
-            typeof value === 'string' ? links_as_pages(client, value) : value,
-          ]),
-        );
     const now = services.clock.nowUnix();
     return services.database.write((tx) =>
       write_patch_ticket(

@@ -3,6 +3,7 @@ import type { WorkspaceStates } from '../../contracts.ts';
 import { workspace_from_wire, workspace_to_wire } from '../../workspace_wire.ts';
 import type { WorkspaceState } from '../../../ticket_workspaces/contracts.ts';
 import {
+  ATTACHMENT_RUN_HEADER,
   ATTACHMENT_CHILD_HEADER,
   EXECUTOR_MESSAGE_ATTACHMENT_PATH,
   message_attachment_path,
@@ -22,6 +23,7 @@ import { read_credential } from '../../credential_file.ts';
 import { decode_bounded, encode_bounded, ExecutorValidationError } from '../../protocol.ts';
 import type {
   CommandOutcomeReply,
+  CommandRunIdentity,
   CommandRunCredentialRead,
   ChildReference,
   ItemBatch,
@@ -339,7 +341,7 @@ export class MachineHttpClient {
     return { secret, ends_in_ms, renew_in_ms };
   }
   async upload_message_attachment(
-    child: ChildReference,
+    sender: ChildReference | CommandRunIdentity,
     target: { kind: string; id: string },
     message_id: string,
     filename: string,
@@ -364,9 +366,17 @@ export class MachineHttpClient {
         headers: {
           'Content-Type': 'application/octet-stream',
           'Content-Length': String(byte_count),
-          [ATTACHMENT_CHILD_HEADER]: Buffer.from(encode_bounded(child, 'ChildReference')).toString(
-            'base64url',
-          ),
+          ...('attempt_id' in sender
+            ? {
+                [ATTACHMENT_RUN_HEADER]: Buffer.from(encode_bounded(sender, 'JsonObject')).toString(
+                  'base64url',
+                ),
+              }
+            : {
+                [ATTACHMENT_CHILD_HEADER]: Buffer.from(
+                  encode_bounded(sender, 'ChildReference'),
+                ).toString('base64url'),
+              }),
         },
         stall_timeout: settings.FILE_TRANSFER_STALL_SECONDS,
         signal,

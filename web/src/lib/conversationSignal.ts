@@ -2,6 +2,7 @@
  *  `running_command` are Ticket facts beside them, from the server's agent_state: its Worker is
  *  being prepared, or its stage's command runs, often without any conversation. */
 export type ConversationSignal = {
+  account_used_up?: boolean;
   working: boolean;
   message_for_owner: boolean;
   setting_up?: boolean;

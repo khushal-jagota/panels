@@ -2,6 +2,7 @@
   import { tick } from "svelte";
   import {
     pickerRowText,
+    resolveModelPicker,
     type ModelPickerChoice,
     type ModelPickerView
   } from "../../lib/conversation/modelPicker";
@@ -23,11 +24,11 @@
   let {
     readError = null,
     onRetry,
-    view,
-    triggerView = view,
+    view: current,
+    triggerView = current,
     snapshots = $bindable(),
-    models,
-    backendEffortOptions,
+    models: currentModels,
+    backendEffortOptions: currentEfforts,
     disabled = false,
     preferUsedProviders = false,
     showUsage = false,
@@ -66,7 +67,7 @@
     afterChoose?: () => void;
     onChooseBackend: (row: string) => void;
     /** A program without in-chat switching saves the account for the next conversation. */
-    onSaveAccount?: (accountId: string) => void;
+    onSaveAccount?: (accountId: string, model: string, effort: string | null) => void;
     onChooseModel: (model: string, reasoningEffort: string | null) => void;
   } = $props();
 
@@ -77,6 +78,16 @@
   let picker = $state<ListboxPickerController>(null!);
 
   let cards = $derived(accountCards(snapshots));
+  // A choice for the next conversation must never change the open chat's composer.
+  let nextAccount = $state<string | null>(null);
+  const preview = $derived(nextAccount === null ? null : cards.find(card => card.account_id === nextAccount));
+  const models = $derived(preview ? preview.available_models : currentModels);
+  const backendEffortOptions = $derived(preview ? preview.reasoning_effort_options : currentEfforts);
+  const view = $derived(preview ? {
+    ...resolveModelPicker({ backendKey: preview.backend_key, accountId: preview.account_id, drivers: undefined,
+      backends: snapshots, model: null, reasoningEffort: null }),
+    backends: current.backends
+  } : current);
   let severalAccounts = $derived(view.backends.some(row => row.account !== null));
   let displayed = $derived({
     backendKey: view.backendKey,
@@ -96,7 +107,7 @@
     if (!preferUsedProviders || showAllProviders) return view.backends;
     const used = new Set(snapshots.filter(card => card.used_in_conversation).map(card => card.backend_key));
     if (!used.size) return view.backends;
-    return view.backends.filter(row => row.key === activeBackendKey || used.has(row.program));
+    return view.backends.filter(row => row.program === view.program || used.has(row.program));
   });
   let usageChecking = $derived(showUsage && cards.some((snapshot) => snapshot.cached_usage?.checking === true));
   let usageBusy = $derived(refreshing || usageChecking);
@@ -107,7 +118,7 @@
         return note && showsBackendUsage(backend.key) ? [`${backend.name}: ${note.replace(/\.$/, "")}`] : [];
       }).join(". ") || null
     : null);
-  let foot = $derived(feedback ?? readError ?? (showing === "models" ? view.emptyReason : null) ?? usageFailures ?? view.incompleteReason);
+  let foot = $derived(feedback ?? readError ?? (showing === "models" ? view.emptyReason : null) ?? usageFailures ?? (nextAccount ? "Choose a model for the next conversation." : view.incompleteReason));
   let pickerBusy = $derived(disabled);
 
   function snapshotFor(key: string): BackendSnapshot | null {
@@ -145,7 +156,8 @@
   }
 
   function finish(model: string, effort: string | null): void {
-    onChooseModel(model, effort);
+    if (nextAccount !== null) onSaveAccount?.(nextAccount, model, effort);
+    else onChooseModel(model, effort);
     pendingModel = null;
     picker.close(!afterChoose);
     if (afterChoose) void tick().then(afterChoose);
@@ -156,22 +168,18 @@
     feedback = null;
     showing = "models";
     pendingModel = null;
-    if (view.backendLocked && key !== activeBackendKey && view.backends.find(row => row.key === key)?.program === view.program) {
-      const next = view.backends.find(row => row.key === key);
-      if (view.canSwitchAccount && next?.program === view.program) {
-        onChooseBackend(key);
-        picker.close();
+    if (key === activeBackendKey) return;
+    const next = current.backends.find(row => row.key === key);
+    if (current.backendLocked && !current.canSwitchAccount && next?.program === current.program && key !== current.backendKey) {
+      if (!onSaveAccount) {
+        feedback = "Start a new conversation to use " + next.name + ".";
         return;
       }
-      if (onSaveAccount && next?.account && next.program === view.program) {
-        onSaveAccount(key);
-        picker.close();
-        return;
-      }
-      feedback = "Start a new conversation to use " + next?.name + ".";
-      return;
+      nextAccount = key;
+    } else {
+      nextAccount = null;
+      if (key !== current.backendKey) onChooseBackend(key);
     }
-    if (key !== activeBackendKey) onChooseBackend(key);
     void tick().then(() => picker.setActiveValue(displayed.model));
   }
 
@@ -221,7 +229,7 @@
     "data-conversation-picker-chosen": selected ? "true" : undefined
   })}
   onOpen={preparePanel}
-  {onClose}
+  onClose={() => { nextAccount = null; onClose?.(); }}
   onChoose={(value) => {
     const choice = rows.find((row) => row.value === value);
     if (choice) take(choice as ModelPickerChoice);
@@ -307,7 +315,7 @@
 </ListboxPicker>
 
 <style>
-  :global(.picker-rail-row[data-conversation-backend]) { color: var(--text-strong); }
+  :global(.picker-rail-row[data-conversation-backend]) { flex-shrink: 0; color: var(--text-strong); }
   :global(.picker-rail-row[data-conversation-backend] .picker-rail-row-detail:not(.account-email)) { white-space: normal; overflow-wrap: anywhere; }
   .model-picker-trigger-face { display: inline-flex; align-items: center; gap: inherit; min-width: 0; }
   .model-picker-face { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-default); }

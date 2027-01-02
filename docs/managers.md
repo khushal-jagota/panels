@@ -68,6 +68,8 @@ In Settings, Schedules, the User can see reminders, Worker starts, [scripts](wat
 
 A Manager or The Boss can schedule a note to itself or start a [Worker](tickets.md) directly. Each controls its own schedules through the API or [command line](cli.md). A plain reminder uses no script or model. Normal permissions and reviews apply to any work that starts.
 
+A scheduled Worker keeps its account when the program default changes. The schedule also keeps the accounts of agent Reviewers, including those for repairs. The update fills old blanks with the account in use on the scheduled machine. If an account is missing, the run fails and the supervisor gets the reason.
+
 A schedule runs once or at selected local times every day or on selected weekdays. The time zone follows local clock changes. A missing time moves forward by the clock change. A repeated time runs once, at its first occurrence.
 
 The clock records each result and the next time together. After downtime it takes only the latest missed run per schedule. Each schedule keeps only its latest undelivered wake and its latest undelivered failure notice. The [mover](needs.md) delivers the note or a failure notice. For a conditional wake, a script can check idle work or a connected account before sending a finding. Scripts run separately so a slow check keeps the clock free. The script can remember what it reported and stop on success.
@@ -92,7 +94,7 @@ A button can name something that goes away later: a Worker type, a machine, a Ma
 
 An agent can draw its buttons in HTML, as `<button data-panels="NAME">LABEL</button>` or `<button data-regular-staff="NAME">LABEL</button>`. Each mark in agent HTML has these two names, and the readers of this version take both. The script that runs first in the sealed frame (`insideFrame.js`) reports a press only for an event that the browser marks as trusted, on its own channel, and with its own copies of the browser functions. The screen then finds the name in the saved actions and checks that the button shows the saved label. A press without a pointer on the button itself, for example with Enter or on a label, always opens the box first, because HTML can move the focus. HTML can still put wrong words around a button, so Regular Staff says what was done. On the web, a direct press that needs no answer or confirmation shows progress beside the button. A sent message shows a brief check mark without repeating the message. Other actions show their result in the same space. A failure shows the error and offers a retry when available.
 
-Links in agent HTML work like links in chat. This includes web addresses, files and pages of the app, such as `#/workspace/TICKET_ID`. A pointer must go down and up on the link. A closed page shows the address and asks before it opens the link. These rules apply to cards, chat and the large viewer on the web, Mac and iPhone.
+Links in agent HTML work like links in chat. This includes web addresses, files and pages of the app, such as `#/workspace/TICKET_ID`. A pointer must go down and up on the link. One press opens the link on a closed page too. These rules apply to cards, chat and the large viewer on the web, Mac and iPhone.
 
 The page can name one chart or checklist block as its **headline**: `page.headline = {block_id, deadline?}`. Regular Staff computes its status: a chart from its own target, and a checklist from whether every item is done by the optional deadline. The web and desktop sidebars show the status on hover.
 
@@ -117,7 +119,7 @@ Owner events reach the owner through [Review](review.md) and [notifications](not
 
 ## Settlement
 
-The User and The Boss can settle a Manager. A Manager cannot settle another Manager. A settled Manager leaves the active part of the Workspace rail and can be reopened from Settled. Its children keep running. Their proposals, unread messages and asks leave Review while the Manager is settled. They come back if it is reopened or the Ticket moves to a live Manager or to The Boss. The pages of the Ticket and of the settled Manager still show a proposal, and the User can decide it there. Settled means "don't put new work here", not "stop". Each rail card carries its background with its words through movement, size changes, and fades.
+The User and The Boss can settle a Manager. A Manager cannot settle another Manager. A settled Manager leaves the active part of the Workspace rail and can be reopened from More › Settled on the web and Mac. Its children keep running. Their proposals, unread messages and asks leave Review while the Manager is settled. They come back if it is reopened or the Ticket moves to a live Manager or to The Boss. The pages of the Ticket and of the settled Manager still show a proposal, and the User can decide it there. Settled means "don't put new work here", not "stop". Each rail card carries its background with its words through movement, size changes, and fades.
 
 ## Archive, restore and delete
 

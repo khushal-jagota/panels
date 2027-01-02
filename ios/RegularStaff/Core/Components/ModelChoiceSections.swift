@@ -58,14 +58,12 @@ struct ModelChoiceSections: View {
     /// When the chosen account will be used.
     var note: String?
     var useTitle: String?
-    /// A Worker type has no account of its own.
-    var byAccount = true
     var worker = false
     var canUse = true
     var saveError: String?
     let use: (TicketBackend) -> Void
     @Environment(AppStore.self) private var store
-    private var backends: [TicketBackend] { catalog.value?.pickerChoices(saved: saved, byAccount: byAccount, worker: worker, drivers: store.pickerDrivers) ?? [] }
+    private var backends: [TicketBackend] { catalog.value?.pickerChoices(saved: saved, worker: worker, drivers: store.pickerDrivers) ?? [] }
     private var listsAccounts: Bool { needsAccount || backends.contains { $0.account != nil } }
 
     private func pick(_ row: String) {
@@ -84,7 +82,7 @@ struct ModelChoiceSections: View {
         return Button { pick(entry.id) } label: {
             HStack(spacing: RegularStaffTheme.Space.md) {
                 ConversationBackendMark(backend: entry.backendKey).accessibilityLabel(entry.label(in: store.drivers))
-                let name = Text(entry.account?.name ?? entry.label(in: store.drivers))
+                let name = Text([entry.label(in: store.drivers), entry.account?.name].compactMap { $0 }.joined(separator: " "))
                 let detail = (refused ?? entry.account?.cachedUsage?.leftText()).map {
                     Text($0).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted)
                 }
@@ -172,11 +170,10 @@ struct ModelListLoading: ViewModifier {
     @Binding var read: ModelListRead
     @Binding var picks: ModelChoice
     let saved: String?
-    var byAccount = true
     var worker = false
     @Environment(AppStore.self) private var store
     let start: ([TicketBackend]) -> ModelChoice
-    private var backends: [TicketBackend] { catalog.value?.pickerChoices(saved: saved, byAccount: byAccount, worker: worker, drivers: store.pickerDrivers) ?? [] }
+    private var backends: [TicketBackend] { catalog.value?.pickerChoices(saved: saved, worker: worker, drivers: store.pickerDrivers) ?? [] }
 
     private func seed() {
         guard read.loaded, catalog.value != nil else { return }

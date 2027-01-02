@@ -56,7 +56,8 @@ export function small_agent_answer(said: string, answers?: readonly string[]): s
 export function create_small_agent(
   drivers: readonly AnyAgentDriver[],
   children: OwnedOneShotChildren,
-  environment: Readonly<NodeJS.ProcessEnv>,
+  accounts: (program: string) => readonly { account_id: string; name: string }[],
+  environment_for: (program: string, id: string) => Promise<Readonly<NodeJS.ProcessEnv>>,
 ): AskSmallAgent {
   let running = 0;
   const waiting: (() => void)[] = [];
@@ -68,16 +69,31 @@ export function create_small_agent(
     else running++;
     try {
       signal.throwIfAborted();
+      const program = driver.driver_kind;
+      const available = accounts(program);
+      const selected = available.find((row) => row.account_id === question.account_id);
+      const label = driver.client.label;
+      if (!selected)
+        throw new SmallAgentFailed(
+          'Give ask_agent() an account_id from staff account list --json. Available: ' +
+            available
+              .map(
+                (row) =>
+                  label +
+                  (available.length > 1 ? ' ' + row.name : '') +
+                  ' (' +
+                  row.account_id +
+                  ')',
+              )
+              .join(', '),
+        );
+      const environment = await environment_for(program, selected.account_id);
+      signal.throwIfAborted();
       const said = await driver.answer_question!(call, {
         children,
         environment,
         signal,
-        report_cost: meter?.(
-          call.model,
-          driver.manifest.access
-            ? 'Home ' + driver.manifest.access.name + ' account'
-            : 'Home account',
-        ),
+        report_cost: meter?.(call.model, label + (available.length > 1 ? ' ' + selected.name : '')),
       });
       return { answer: small_agent_answer(said, question.answers) };
     } catch (error) {

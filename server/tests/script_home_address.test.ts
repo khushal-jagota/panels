@@ -17,13 +17,18 @@ import { fixture, fixture_path } from './ticket_fixture.ts';
 const STANDARD_PORT = 8767;
 /** The command as a script runs it: with the environment that the script itself has. */
 const command = resolve(import.meta.dirname, '../cli/main.ts');
-const SCRIPT = `import { execFile } from 'node:child_process';
-export default async ({ wake }) => {
-  const printed = await new Promise((done) =>
-    execFile(process.execPath, [${JSON.stringify(command)}, 'manager', 'list'],
-      (error, stdout, stderr) => done(stdout + stderr)));
-  await wake(printed);
-};`;
+const commands = `import { spawnSync } from 'node:child_process';
+function check() {
+  const cli = (...args) => spawnSync(process.execPath,[${JSON.stringify(command)}, ...args], {encoding:'utf8'});
+  const list = cli('manager','list');
+  const own = cli('recap','--message','Checking the home');
+  // A role in the environment cannot give a Manager the permissions of The Boss.
+  process.env.REGULAR_STAFF_ACTOR = process.env.PLAN_ACTOR = 'chief';
+  const other = cli('recap','--message','This must fail');
+  return list.stdout + list.stderr + own.stdout + own.stderr + (other.status === 1 ? 'refused' : 'unexpected');
+}`;
+const SCRIPT = `${commands}
+export default async ({ wake }) => { await wake(check()); };`;
 
 const servers = new Set<StartedServer>();
 const folders: string[] = [];
@@ -107,12 +112,10 @@ async function tested(home: ReturnType<typeof invented_home>) {
 async function chart_printed(home: ReturnType<typeof invented_home>) {
   const database = createDatabase(home.path);
   const file = join(home.folder, 'chart.txt');
-  const text = `import { execFileSync } from 'node:child_process';
+  rmSync(file, { force: true });
+  const text = `${commands}
 import { writeFileSync } from 'node:fs';
-export default async () => {
-  writeFileSync(${JSON.stringify(file)},
-    execFileSync(process.execPath, [${JSON.stringify(command)}, 'manager', 'list']));
-};`;
+export default async () => { writeFileSync(${JSON.stringify(file)},check()); };`;
   try {
     const actor = { principal: OWNER, now: Math.trunc(Date.now() / 1000) };
     database.write((tx) => {
@@ -153,27 +156,34 @@ const taken = (port: number) =>
 // Risk: a script of one home reads or changes another home on the same computer. Only two real
 // servers prove that the running home gives its address to the scripts that it starts.
 // A computer with a home of its own has the standard address taken. CI does not.
-test.skipIf(!process.env.CI && (await taken(STANDARD_PORT)))(
+test(
   'a script reaches its own home, also when another home has the standard address',
   { timeout: 90_000 },
   async () => {
     const standard = invented_home('Standard home store');
     const second = invented_home('Second home store');
-    await start(standard, STANDARD_PORT);
+    if (process.env.CI || !(await taken(STANDARD_PORT))) await start(standard, STANDARD_PORT);
     const reads_its_own = async () => {
       const result = await tested(second);
       expect(result).toMatchObject({
         state: 'passed',
         would: { note: expect.stringContaining('Second home store') },
       });
+      expect(result).toMatchObject({
+        would: { note: expect.stringMatching(/recap written\s*refused/) },
+      });
       expect(JSON.stringify(result)).not.toContain('Standard home store');
     };
     const server = await start(second, 0);
     await reads_its_own();
-    expect(await chart_printed(second)).toContain('Second home store');
+    expect(await chart_printed(second)).toMatch(/Second home store[\s\S]*recap written\s*refused/);
     // The next start has another port, and the script is the same.
     await close(server);
+    vi.stubEnv('REGULAR_STAFF_TRUSTED_INGRESS_PROVIDER', 'tailscale');
+    vi.stubEnv('REGULAR_STAFF_TRUSTED_INGRESS_ALLOWED_LOGIN', 'user@example.test');
+    vi.stubEnv('REGULAR_STAFF_TRUSTED_INGRESS_CANONICAL_ORIGIN', 'https://home.example.test');
     await start(second, 0);
     await reads_its_own();
+    expect(await chart_printed(second)).toMatch(/Second home store[\s\S]*recap written\s*refused/);
   },
 );

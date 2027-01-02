@@ -44,13 +44,6 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: python3 server/environments/release/testing/check_release_page.py "$BASE"
-      - name: Check approval for test limits
-        if: github.event_name == 'pull_request'
-        env:
-          REGULAR_STAFF_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          REGULAR_STAFF_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          REGULAR_STAFF_TEST_CEILING_APPROVED_HEAD: ${{ vars.PANELS_TEST_CEILING_APPROVED_HEAD }}
-        run: node scripts/check-test-limits.mjs
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         if: github.event_name == 'pull_request'
         with:

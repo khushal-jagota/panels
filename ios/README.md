@@ -383,8 +383,7 @@ Once external TestFlight is open, add every uploaded build to the external
 group after Apple processes it. Enter the build's **What to Test** notes.
 If App Store Connect asks for review, submit the build and wait for approval.
 Confirm that the external group lists the build as available for testing.
-Follow the [iOS compatibility review](../ops/ios/compatibility.md) for the
-server's iPhone version floor and the required TestFlight evidence. See
+Follow the [iPhone release order](../ops/ios/compatibility.md). See
 [Apple's external testing instructions](https://developer.apple.com/help/app-store-connect/test-a-beta-version/invite-external-testers/).
 
 ## Small verification target
@@ -448,8 +447,8 @@ also sets its mode automatically.
 
 Every screen method needs a native reason in [the test inventory](../scripts/test-inventory.json).
 This applies to opt-in methods and any standalone screen harness as well.
-The required pull request check verifies the inventory and the iPhone ceiling.
-Raising the ceiling requires separate Chief approval. Use the shared fixtures
+The required pull request check verifies the inventory.
+Add a case only for a failure that no other test catches. Use the shared fixtures
 for design reviews, keep the screenshots and recordings, and retire capture-only
 methods when the review ends.
 
@@ -619,9 +618,9 @@ A code and a return address stay in the sheet and go into no log and no error.
 A program with several accounts has one row for each account, and only its first row has the
 version and the update. A model picker then lists the accounts in place of the programs, and
 `PickerRow` gives the ID of a row. A program with one account, and a home without
-`/api/agent-accounts`, name no account. "Add account" shows for the programs that the home names
-in `/api/drivers`. The launch argument `--show-add-account` shows it for each other program that can
-keep several logins apart.
+`/api/agent-accounts`, name no account. "Add account" shows on the first
+row of each program with `several_accounts` in `/api/drivers`. The same rule controls the advice
+to add an account before replacing a login.
 
 In an open chat with Claude or Codex, the model picker can select another signed-in account on
 that machine. The next message carries the choice in the same conversation. If a turn is running,

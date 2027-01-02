@@ -328,6 +328,7 @@
     /* The tight lines clip a descender without this. */
     padding-bottom: 3px; margin-bottom: -3px; }
   .line { display: block; margin-top: 6px; text-wrap: balance; font-size: 12px; line-height: 1.35; color: var(--soft-ink); }
+  [data-status-state^="story-"] .line { max-width: 120px; }
   /* The names of agents and computers can be long. */
   [data-status-state="agent-programs"] .line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
   .card-action {

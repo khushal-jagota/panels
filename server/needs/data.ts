@@ -941,7 +941,12 @@ export function settle_submission(
     settle_step_opener(tx, sender_message_id, state, reason, now);
     return;
   }
-  if (state === 'delivered' || state === 'joined' || state === 'uncertain')
+  if (
+    state === 'delivered' ||
+    state === 'joined' ||
+    state === 'uncertain' ||
+    reason === 'delivery_attempts_exhausted'
+  )
     finish(tx, sender_message_id, now);
   else if (state === 'refused' || state === 'discarded')
     return_submission(tx, sender_message_id, now, { wait: 'longer' });

@@ -23,6 +23,11 @@ private struct PageBlock: View {
     @State private var selectedView: String?
     @ViewBuilder var body: some View {
         switch block.type {
+        case "html":
+            let address = block["file"].text
+            let name = block["title"].text
+            LiveHTMLPart(address: address, label: name.isEmpty ? nil : name, title: name.isEmpty ? "HTML" : name, inText: true, onPage: true,
+                         home: session.baseURL, files: store.client.cardFiles).id(address)
         case "text":
             if let (address, name) = ShownMedia.holderPage(block["text"].text, baseURL: session.baseURL) {
                 LiveHTMLPart(address: address, label: name.isEmpty ? nil : name, title: name.isEmpty ? "HTML" : name, inText: true, onPage: true,

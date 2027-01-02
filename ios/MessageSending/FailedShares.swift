@@ -3,7 +3,7 @@ import Foundation
 /// A share that did not go. The share sheet saves it, and the app brings it into its chat.
 struct FailedShare: Codable, Sendable {
     enum Result: String, Codable, Sendable {
-        case neverLeft, mayHaveArrived
+        case neverLeft, mayHaveArrived, retry
         /// The home answered, and could not say that it arrived.
         case uncertain
         case refused

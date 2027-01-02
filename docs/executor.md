@@ -55,7 +55,7 @@ A restore keeps the home's move number, its address and the credential of its ow
 
 ## Starts and presence
 
-Each machine has its own automatic-start capacity and pacing. These limits cover preparation and delivery until positive acceptance, not the number of running turns. Each machine keeps priority and one start slot for supervisors, and a supervisor start counts against its own machine. An away or occupied destination cannot consume another destination's start capacity.
+Each machine orders its own waiting starts. Supervisors have priority. Ready starts can run together.
 
 Presence comes from leases, judged by the home clock. A silent machine becomes away. Its running Tickets pause in the home's view. The machine keeps its output and delivers all of it in order when it returns, however long it was away. Work never moves to another destination because a lease expires.
 
@@ -102,6 +102,10 @@ During a home update trial, the home defers new result receipts. Extra machines 
 Agent text deltas, tool progress, finished messages, and lifecycle events enter the same ordered outbox before delivery. The home presents text deltas and progress as transient updates, while completed messages and lifecycle events form the historical record. The machine retries a failed item for seven minutes of contact with the home, so one bad item never holds later ones. Only time between accepted leases counts. An absence, a sleep, a stopped home or a home that is closed for an update adds nothing, and a restart keeps the time already used. After a failure, the first waiting item goes alone, so it cannot take good items with it. When its time is used, the machine sets the item aside and tells the home once. The conversation then says that output is missing, or that the agent asked something that did not arrive. A lost turn end ends its turn as failed. If the home cannot take that report either, the failure shows only in the machine's local status and log. The machine keeps the content. Conversations share delivery capacity fairly. Native command failures also reach the conversation core directly, so artifact delays cannot leave a failed turn active. A native refusal to steer into an absent turn does not end the turn at once, because the agent's real ending can still be on its way through the outbox. The home waits 60 seconds. If no ending arrives, it ends the turn as completed and keeps the turn's late closing events.
 
 Ticket files travel apart from items. An item never carries a file and never waits for one, so a message that links a new file can arrive a few seconds before the file does. After each item and at each start, the executor compares the Ticket's `artifacts/` folder with the versions the home confirmed. It sends each new or changed file once and removes each file the folder no longer has. A machine can send up to two Ticket files at once. Tickets with files ready take turns as slots open. A Ticket finishes its removals before it sends uploads for that pass, and the next pass waits for those uploads. A failed upload retries without delay to any item or to the other files. Before a Ticket moves, its old machine sends the files that are still waiting, ahead of other Tickets' files. The home asks before it stops the Worker, and again after the stop for the last files. The wait goes on while files still arrive, for at most 30 minutes. If the same file fails twice during the move, or fails and nothing moves, the move is refused, and the reason names that file. A refusal before the stop leaves the Worker as it was. The home accepts a file only for a Ticket or a Manager that runs on the sending machine now, checks its bytes on a separate thread, and then puts it in the Ticket's served folder. A refused file stays on its machine's disk under the normal cleanup rules. It is sent again only after it changes or machine code restarts. A file that was refused because its Ticket ran on another machine is tried again at the next comparison. A removal applies only to the version that the machine sent, so a newer file from another machine stays. A matching digest does not grant another machine access.
+
+### Account for a move
+
+A Worker, Manager or The Boss keeps its saved account on a move. If that choice has no account, Regular Staff asks for one before it stops the chat or transfers files. The same check runs before it reserves a cloud computer.
 
 ### Files of a moved Ticket
 
@@ -323,7 +327,7 @@ Leases carry one machine's bounded state and update offer. Command polls carry a
 - `server/machines/`: destinations and credentials.
 - `server/server_link/`: server identity, address checks, and the machine’s durable move floor.
 - `server/server_move/`: the move run on both servers. `server/executor/machine/server_move/`: its steps on the new machine. `server/installation/move.ts`: the installer's move mode.
-- `server/conversation/start_admission/`: automatic-start capacity and pacing.
+- `server/conversation/start_admission/`: start order and activity tracking.
 - `server/conversation/deploy_interruptions/`: retained adoption and interrupted-turn recovery.
 - `server/stalls/`: wait checks and watchdog.
 - `server/environments/linux_executor/`: Linux executor archive, installation, systemd user service, and private enrollment entry.

@@ -122,7 +122,7 @@ export class ReviewReplyComposer {
     return this.#ledger.messages.filter(message => !message.fromServer
       // The first card shows what other screens sent.
       && (this.#options.textKey === undefined || message.sentFrom === this.#key) && (
-      message.fate.kind === 'waiting' || message.fate.kind === 'uncertain' || message.fate.kind === 'checking'
+      message.fate.kind === 'waiting' || message.fate.kind === 'checking'
       || message.fate.kind === 'no_answer' || (message.fate.kind === 'refused' && (message.request?.answers_page || message.request?.answers_pages || message.restored || this.couldNotReturn(message) || message.sentFrom !== this.#key))));
   }
 

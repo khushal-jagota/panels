@@ -208,8 +208,20 @@ export const USER_COMMANDS: readonly UserCommand[] = [
   {
     path: 'account add',
     description: 'Add an account to an agent program. Then sign it in with agent-program sign-in.',
-    inputs: [PROGRAM(), id('name', 'NAME')],
-    request: (_inv, v) => post('/api/agent-accounts', { program: v.program, name: v.name }),
+    inputs: [
+      PROGRAM(),
+      id('name', 'NAME'),
+      may(
+        'present_name',
+        '--present-name <NAME>',
+        'Name the existing account when adding the second one.',
+      ),
+    ],
+    request: (_inv, v) =>
+      post(
+        '/api/agent-accounts',
+        given({ program: v.program, name: v.name, present_name: v.present_name }),
+      ),
   },
   {
     path: 'account rename',
@@ -928,14 +940,14 @@ export const USER_COMMANDS: readonly UserCommand[] = [
   {
     path: 'worker-type configure',
     description: 'Change the agent program, model and reasoning effort of a Worker type.',
-    inputs: [TYPE(), ...CHOICE()],
+    inputs: [TYPE(), ...CHOICE(), ACCOUNT()],
     request: async (inv, v) => {
       const { send } = await http();
       return {
         method: 'PUT',
         path: `/api/workers/${q(v.worker_type)}/launch-defaults`,
         body: {
-          ...model_choice(v),
+          ...(await chosen_with_account(inv, v)),
           edited_from: (await send(inv, 'GET', `/api/workers/${q(v.worker_type)}`)).settings
             .launch_defaults,
         },

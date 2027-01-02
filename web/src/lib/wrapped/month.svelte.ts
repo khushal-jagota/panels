@@ -48,7 +48,7 @@ export function problemWords({ problem, agent }: NonNullable<WrappedView["failed
 }
 
 export function wrappedCard(view: WrappedView, waits: string | null, press: { wrap: (month: string, agent: string) => void; open: (month: string) => void }): SidebarCard | null {
-  const card = { kind: "offer", size: "medium", picture: "wrap" } as const;
+  const card = { kind: "offer", rotationKey: "wrapped", size: "medium", picture: "wrap" } as const;
   const ready = view.months.find(({ month, type }) => type !== null && month === waits);
   if (ready) return {
     ...card, id: `wrapped-${ready.month}`, phase: "done", title: `Your ${ready.name}, wrapped`, press: () => press.open(ready.month),

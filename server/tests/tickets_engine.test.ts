@@ -778,11 +778,24 @@ async function check_scheduled_model(db: ReturnType<typeof fixture>) {
     db.write((tx) => write_create_ticket(tx, { ...input, ...backendOnly }, CHIEF, now)),
   ).toThrow(error);
   expect.soft(() => change('Default', backendOnly)).toThrow(error);
+  expect(() =>
+    createSchedule('Missing', { ...input, ...backendOnly, employee_launch_model: 'older-exact' }),
+  ).toThrow('Choose an account for the scheduled Worker.');
   const saved = createSchedule('Fruit', {
     ...input,
     ...backendOnly,
+    employee_account_id: backend,
     employee_launch_model: 'older-exact',
   });
+  expect(saved.ticket!.input.employee_account_id).toBe('claude');
+  expect(() =>
+    change('Fruit', {
+      stage_reviewers: {
+        ...saved.ticket!.reviewers,
+        needs_brief: { kind: 'agent', id: 'claude/sample/high' },
+      },
+    }),
+  ).toThrow('Choose an account for claude in the schedule.');
   const src = new TicketModelSnapshots();
   src.models = ['newer'];
   src.model = 'newer';
@@ -801,6 +814,7 @@ async function check_scheduled_model(db: ReturnType<typeof fixture>) {
   expect(row().result).toBe('created');
   const first = read(db, row().last_ticket_id!);
   expect(first.employee_launch_model).toBe('older-exact');
+  expect(first.employee_account_id).toBe(saved.ticket!.input.employee_account_id);
   expect(first.title).toBe('Count fruit');
   db.write((tx) => {
     apply(tx, 'delete', first.id, { principal: OWNER, now: due });

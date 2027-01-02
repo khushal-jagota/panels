@@ -4131,11 +4131,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   }
   .ticket-artifact-bar button { -webkit-app-region: no-drag; }
   .board-workspace-shell--rail-hidden .ticket-artifact-bar { padding-left: calc(var(--stage-chip-width) + var(--space-3)); }
-  /* Only the full-width viewer covers the resting controls. Leave the dock mounted
-     and measured so the draft and the page beneath it keep their positions. */
-  .board-workspace-shell--rail-hidden .ticket-artifact { bottom: 0; }
-  .board-workspace-shell--rail-hidden :is(.ticket-page, .manager-page):has(.ticket-artifact:not([data-artifact-waiting]))[data-conversation-dock-state="rest"] > .conversation-layer { visibility: hidden; }
-  .board-workspace-shell--rail-hidden .ticket-artifact-footer { display: none; }
 }
 
 /* In the desktop app, a full-window layer's controls must stay out of the window's drag region. */

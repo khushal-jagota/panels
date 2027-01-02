@@ -1,3 +1,4 @@
+import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { afterEach, expect, test, vi } from 'vitest';
 import { dirname, join, resolve } from 'node:path';
 import { copyFileSync, mkdirSync, existsSync, realpathSync, writeFileSync } from 'node:fs';
@@ -99,7 +100,9 @@ test('default production startup binds the real installer and environment runtim
     const updates = await fetch(server.address + '/api/updates');
     expect(updates.status).toBe(200);
     expect(await updates.json()).not.toHaveProperty('mac_details');
-    const machine_health = await fetch(server.address + '/api/executor/health');
+    const machine_health = await fetch(
+      server.address + `/api/executor/health?machine_id=${HOME_MACHINE_ID}`,
+    );
     expect(machine_health.status).toBe(200);
     expect(await machine_health.json()).toMatchObject({ connection_state: 'disconnected' });
     expect(installer).toHaveBeenCalledTimes(1);

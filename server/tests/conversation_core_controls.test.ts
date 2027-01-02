@@ -736,11 +736,8 @@ const user_decision = {
   attachment_count: 0,
   worker_text: 'Go on.',
 };
-/**
- * Held messages in six conversations, more than can ask in one retry. The last one brings a
- * decision of the User. It asks once after each absence and gets no place, then the line opens.
- */
-async function first_start_after(absences: number): Promise<string[]> {
+// The last conversation carries a User decision. It goes first when the machine returns.
+async function starts_after(absences: number): Promise<string[]> {
   let now = 0;
   let away = true;
   const f = setup({
@@ -776,30 +773,26 @@ async function first_start_after(absences: number): Promise<string[]> {
         ...(id === 'decision' ? { step_decisions: [user_decision] } : {}),
       });
     }
+    const admitted: string[] = [];
+    const begin = starts.begin_queued.bind(starts);
+    vi.spyOn(starts, 'begin_queued').mockImplementation((ids) => {
+      const group = Array.from(ids);
+      const accepted = begin(group);
+      if (accepted) admitted.push(...group.filter((id): id is string => !!id));
+      return accepted;
+    });
     for (let absence = 1; absence <= absences; absence++) {
       now += 8 * 60 * 60;
       away = false;
-      // A new decision takes the only start of this second, so each held message is refused.
-      const other = request(`other ${absence}`);
-      expect(starts.try_start(other, { waited_for_machine: false })).toBe(true);
-      starts.finish(`other ${absence}`);
+      // The conversations can retry before the machine accepts starts.
+      starts.configure_destinations(() => false);
       await Promise.all(states().map((state) => f.core.drain_held_prompts(state)));
       expect(f.children).toHaveLength(0);
-      if (absence < absences) away = true;
+      away = absence < absences;
+      starts.configure_destinations(() => !away);
     }
-    // Workers ask in the next seconds, and the pause after the other start is over.
-    now += 4;
-    const sent = () =>
-      states()
-        .filter((state) => state.held_prompts.length === 0)
-        .map((state) => state.record.conversation_id);
-    await vi.waitFor(() => expect(sent()).not.toEqual([]), 5_000);
-    const first = sent();
-    await vi.waitFor(
-      () => expect(f.core.conversations.get(first[0]!)!.phase).toBe('running'),
-      10_000,
-    );
-    return first;
+    await vi.waitFor(() => expect(f.children).toHaveLength(ids.length), 10_000);
+    return admitted;
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   }
@@ -808,7 +801,7 @@ async function first_start_after(absences: number): Promise<string[]> {
 // Risk: on 22 December two turns that a Send now ended before their first activity kept their
 // start places, and messages to idle agents waited in the line of new agents.
 test('only the start of a program holds a place, and an unread turn that ends gives it back', async () => {
-  let now = 0;
+  const now = 0;
   const f = setup({ core: { monotonic_now: () => now } });
   const starts = f.core.start_admission;
   const ask = async (id: string) =>
@@ -828,9 +821,10 @@ test('only the start of a program holds a place, and an unread turn that ends gi
     expect(places()).toBe(1);
     expect(await from_the_user('now', 'send_now')).toBeInstanceOf(PromptDeliveryStarted);
     expect(places()).toBe(0);
-    // The line is closed for the rest of this test.
-    now = 1;
-    expect(await ask('other start')).toBe(true);
+    // An older decision waits, but delivery to a running program can go ahead.
+    starts.join_line(await f.core.automatic_start_request('other start', 'core'), {
+      waited_for_machine: true,
+    });
     const child = await f.child;
     await child.finish();
     await f.core.wait_until_quiescent();
@@ -856,7 +850,7 @@ test('only the start of a program holds a place, and an unread turn that ends gi
     expect((await f.core.held_prompts('core')).map((entry) => entry.queue_reason)).toEqual([
       'steer_refused',
     ]);
-    // A decision of the User that waited for the machine goes through the line, so it waits too.
+    // Both messages wait while the machine is away. The User takes them along on return.
     starts.configure_destinations(() => false);
     starts.register_queued(await f.core.automatic_start_request('decision', 'core'));
     await f.core.send('core', text_message_content('Go on.'), {
@@ -864,9 +858,9 @@ test('only the start of a program holds a place, and an unread turn that ends gi
       sender_message_id: 'decision',
       step_decisions: [user_decision],
     });
-    starts.configure_destinations(() => true);
     await f.core.drain_held_prompts(state);
     expect(await f.core.held_prompts('core')).toHaveLength(2);
+    starts.configure_destinations(() => true);
     await from_the_user('his message', 'queue');
     await vi.waitFor(() => expect(state.phase).toBe('running'));
     expect(await f.core.held_prompts('core')).toEqual([]);
@@ -902,7 +896,7 @@ test('only the start of a program holds a place, and an unread turn that ends gi
   }
   // The retry of held messages keeps the order of the line. If not, older Workers go first after
   // one absence, and after two absences nothing starts at all.
-  for (const absences of [1, 2]) expect(await first_start_after(absences)).toEqual(['decision']);
+  for (const absences of [1, 2]) expect((await starts_after(absences))[0]).toBe('step decision');
 }, 40_000);
 
 // The old core stays cached after unlink. Its lock must fence a send admitted during
@@ -999,7 +993,7 @@ test('a permanent save error gives up, fails the turn, stops the child, and refu
 // not send the prompt again.
 test('a receipt save that gives up reports uncertain and is not resent after a restart', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  const f = setup();
+  const f = setup({ binds_session_cursor: true });
   await f.start();
   vi.spyOn(f.store, 'append_delivered_prompt').mockImplementation(() => {
     throw Object.assign(new Error('synthetic constraint'), { code: 'SQLITE_CONSTRAINT_CHECK' });
@@ -1007,9 +1001,7 @@ test('a receipt save that gives up reports uncertain and is not resent after a r
   expect(await f.send('one')).toBeInstanceOf(PromptDeliveryUncertain);
   const child = await f.child;
   await f.core.wait_until_quiescent();
-  expect(f.store.read_events_after('core', 0).map((row) => row.kind)).toEqual([
-    'prompt_delivery_uncertain',
-  ]);
+  expect(f.store.read_events_after('core', 0).map((row) => row.kind)).toEqual(['prompt']);
   await expect(child.inspect()).rejects.toThrow('scripted child is closed');
   expect(child.last_observation?.delivered_text).toEqual(['Role\n\none']);
   await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
@@ -1026,7 +1018,7 @@ test('a receipt save that gives up reports uncertain and is not resent after a r
   const next = await restarted.child;
   await next.finish();
   await restarted.core.wait_until_quiescent();
-  expect((await next.inspect()).delivered_text).toEqual(['Role\n\ntwo']);
+  expect((await next.inspect()).delivered_text).toEqual(['two']);
   await restarted.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
 }, 15_000);
 

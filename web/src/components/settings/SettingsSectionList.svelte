@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { shortcutAttributes } from "../../lib/keyboard/shortcuts";
   import { settingsView } from "../../lib/pageReads";
   import { SETTINGS_GROUPS, settingsHref, settingsSectionLabel, type SettingsSection } from "../../lib/settings/address";
   import { openAddIPhone } from "../../lib/iphone/addIPhone.svelte";
@@ -6,7 +7,7 @@
   import PageLine from "../pageHeader/PageLine.svelte";
   import SettingsSectionIcon from "./SettingsSectionIcon.svelte";
 
-  /* The Settings sections, each with its icon, in three groups that space separates. In the
+  /* The Settings sections, each with its icon, in four groups that space separates. In the
      wide layout they open in the sidebar's bottom card while Settings is on the page; on a
      phone they are Settings' first screen, and each group is one card. */
   let { section, page = false }: { section: SettingsSection | null; page?: boolean } = $props();
@@ -18,7 +19,7 @@
   {#each SETTINGS_GROUPS as group (group[0].key)}
     <div class="settings-sections-group">
       {#each group.filter(({ key }) => key !== "self-improving" || $selfImprovingStaffIsShown) as item (item.key)}
-        <a class="settings-sections-item" href={settingsHref(item.key)} aria-current={section === item.key ? "page" : undefined} data-settings-section={item.key}>
+        <a class="settings-sections-item" {...item.key === "usage" ? shortcutAttributes("usage") : {}} href={settingsHref(item.key)} aria-current={section === item.key ? "page" : undefined} data-settings-section={item.key}>
           <SettingsSectionIcon section={item.key} />{item.label}
           {#if page}{@render end()}{/if}
         </a>

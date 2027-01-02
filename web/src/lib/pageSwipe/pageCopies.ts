@@ -50,6 +50,23 @@ function stands(node: HTMLElement): void {
   node.inert = true;
 }
 
+/** Elements whose on-screen subtrees can be cloned whole in one native call when they contain no
+ *  special nodes or scroll offsets. Layout containers stay on the recursive path so inner scrollers
+ *  and off-screen descendants are always handled. */
+const CLONE_WHOLE_TAGS = new Set([
+  "P", "SPAN", "A", "CODE", "STRONG", "EM", "B", "I", "U", "S", "SMALL", "MARK",
+  "SUB", "SUP", "KBD", "SAMP", "VAR", "ABBR", "CITE", "Q", "TIME", "LABEL",
+  "BUTTON", "SUMMARY", "H1", "H2", "H3", "H4", "H5", "H6",
+  "CAPTION", "FIGCAPTION", "IMG", "PICTURE", "BR", "HR",
+]);
+
+function shallowClone(source: HTMLElement): HTMLElement {
+  const copy = source.cloneNode(false) as HTMLElement;
+  copy.removeAttribute("name");
+  copy.removeAttribute("autofocus");
+  return copy;
+}
+
 /** Null for a page with a secret: a copied field keeps what was typed in it, so the secret would stay
  *  in memory and show again. */
 export function copyPage(page: HTMLElement, fileIsEmpty = false): PageCopy | null {
@@ -62,12 +79,48 @@ export function copyPage(page: HTMLElement, fileIsEmpty = false): PageCopy | nul
   const slot = page.querySelector(".live-page-slot"), large = slot && page.querySelector("[data-in-viewer]");
   let inSlot = false;
 
+  // Ancestors of any node that needs custom handling cannot take the whole-subtree cloneNode(true) fast path.
+  const special = new Set<Node>();
+  const markSpecial = (node: Node | null) => {
+    for (let cur: Node | null = node; cur && cur !== page; cur = cur.parentNode) {
+      if (special.has(cur)) break;
+      special.add(cur);
+    }
+  };
+  const specialSelector = fileIsEmpty
+    ? "iframe, canvas, video, [data-in-viewer], [data-artifact-file], [name], [autofocus], [hidden], pre"
+    : "iframe, canvas, video, [data-in-viewer], [name], [autofocus], [hidden], pre";
+  for (const el of page.querySelectorAll(specialSelector)) markSpecial(el);
+  if (large) {
+    markSpecial(slot);
+    markSpecial(large);
+  }
+
   function copyOf(source: Node): Node {
     if (!(source instanceof Element)) return source.cloneNode(false);
+    if (source instanceof SVGElement && !special.has(source)) return source.cloneNode(true);
     if (source instanceof HTMLElement && source !== page) {
+      if (source.hidden) return shallowClone(source);
       const box = source.getBoundingClientRect();
+      if (
+        box.width === 0 && box.height === 0
+        && source.getClientRects().length === 0
+        && source !== slot && source !== large
+        && getComputedStyle(source).display !== "contents"
+      ) {
+        return shallowClone(source);
+      }
       const empty = box.bottom < pane.top || box.top > pane.bottom ? emptied(source, box) : null;
       if (empty) return empty;
+      if (
+        box.height > 0 && box.top >= pane.top && box.bottom <= pane.bottom
+        && !special.has(source)
+        && CLONE_WHOLE_TAGS.has(source.tagName)
+        && !source.scrollTop && !source.scrollLeft
+        && source.scrollHeight <= source.clientHeight && source.scrollWidth <= source.clientWidth
+      ) {
+        return source.cloneNode(true);
+      }
     }
     if (source === large && !inSlot) return document.createElement("div");
     if (fileIsEmpty && source instanceof HTMLElement && source.hasAttribute("data-artifact-file")) return document.createElement("div");

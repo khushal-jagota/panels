@@ -281,6 +281,11 @@ test('source unavailability, unproven cleanup and unpublished work never change 
   database.write((tx) =>
     tx.run('UPDATE tickets SET employee_account_id=NULL WHERE id=?', [ticket.id]),
   );
+  expect(await refusal()).toBe('Choose an account before moving this work.');
+  expect(registry.work_move_files_sent).toHaveBeenCalledTimes(1);
+  database.write((tx) =>
+    tx.run('UPDATE tickets SET employee_account_id=? WHERE id=?', [program, ticket.id]),
+  );
   expect(kill).not.toHaveBeenCalled();
   expect(read(database, ticket.id).conversation_id).toBe('conv_source');
   database.read((sql) => require_recipient_available(sql, { kind: 'ticket', id: ticket.id }));
@@ -601,6 +606,7 @@ test('Chief and Manager moves retain their own destination after reset and recei
   };
   const id = manager(database, 'Move this Manager');
   database.write((tx) => {
+    tx.run('UPDATE managers SET manager_account_id=manager_backend WHERE id=?', [id]);
     tx.run('INSERT OR IGNORE INTO agents(agent_key,conversation_id) VALUES (?,NULL)', [
       `manager_${id}`,
     ]);

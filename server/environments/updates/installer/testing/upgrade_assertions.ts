@@ -1023,6 +1023,173 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { tickets: 0 },
     };
   },
+  ts_20270316_watch_accounts(tx) {
+    if (!tx.get("SELECT 1 FROM sqlite_schema WHERE name='watch_scripts'"))
+      return {
+        read: (sql) => sql.all('SELECT id FROM watch_scripts WHERE legacy_account_id IS NULL'),
+        expected: [],
+      };
+    tx.run(`INSERT INTO watch_scripts(id,actor_kind,actor_id,name,text,tested_text,every_seconds,created_at)
+      VALUES('old_look','chief','chief','old_look','draft','live',120,1)`);
+    return {
+      read: (sql) =>
+        sql.get(
+          "SELECT text,tested_text,legacy_account_id,tested_legacy_account_id FROM watch_scripts WHERE id='old_look'",
+        ),
+      expected: {
+        text: 'draft',
+        tested_text: 'live',
+        legacy_account_id: 'claude',
+        tested_legacy_account_id: 'claude',
+      },
+    };
+  },
+  ts_20270315_message_history(tx) {
+    const present = tx.get("SELECT 1 FROM sqlite_schema WHERE name='messages'");
+    if (present) {
+      tx.run(`INSERT INTO messages(message_id,recipient_kind,recipient_id,target,state,attempt_id,payload)
+        VALUES ('old-question','chief','chief','{}','uncertain','old','{}')`);
+      tx.run(`INSERT INTO tickets(id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,workflow_json)
+        VALUES ('t_old_note','Note','codex','done','none','{}',1,1,'{"stages":[{"id":"done"}]}')`);
+      tx.run(`INSERT INTO ticket_step_attempts(ticket_id,stage,state,error_reason,opened_at,updated_at)
+        VALUES ('t_old_note','done','errored','delivery uncertain',1,2)`);
+    }
+    return {
+      read: (sql) => [
+        sql.all("SELECT state FROM messages WHERE message_id='old-question'"),
+        sql.all("SELECT state,error_reason FROM ticket_step_attempts WHERE ticket_id='t_old_note'"),
+      ],
+      expected: present
+        ? [[{ state: 'discarded' }], [{ state: 'waiting', error_reason: null }]]
+        : [[], []],
+    };
+  },
+  ts_20270314_reviewer_accounts(tx) {
+    if (!tx.get("SELECT 1 FROM sqlite_schema WHERE name='agent_accounts'"))
+      return {
+        read: (sql) =>
+          sql.all(
+            "SELECT id FROM tickets WHERE json_extract(ceiling_holder,'$.kind')='agent' AND instr(json_extract(ceiling_holder,'$.id'),'@')=0",
+          ),
+        expected: [],
+      };
+    tx.run(`INSERT INTO agent_accounts(account_id,backend_key,name,owner_kind,owner_id,is_default,created_at)
+      VALUES ('rose_work','rose','Work','person','owner',1,1)`);
+    const reviewer = { kind: 'agent', id: 'rose/family/model/high' };
+    const workflow = {
+      stages: [{ reviewer: reviewer.id, after_fail: [{ reviewer: 'rose/repair/' }] }],
+    };
+    tx.run("INSERT INTO worker_types VALUES('rose_type',999,?,1)", [JSON.stringify(workflow)]);
+    tx.run(
+      `INSERT INTO tickets(id,title,employee_backend,employee_account_id,stage,ceiling,field_values,created_at,updated_at,workflow_json,stage_reviewers,ceiling_holder,pending_proposal)
+      VALUES ('t_rose','Rose','rose','rose','first','first','{}',1,1,?,?,?,'{}')`,
+      [
+        JSON.stringify(workflow),
+        JSON.stringify({
+          first: reviewer,
+          next: reviewer,
+          last: { kind: 'agent', id: 'rose@rose/named/' },
+        }),
+        JSON.stringify(reviewer),
+      ],
+    );
+    tx.run(
+      "INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at,account_id) VALUES('c_rose','rose','.','{}',1,'rose')",
+    );
+    tx.run(
+      "INSERT INTO agents(agent_key,conversation_id) VALUES('reviewer_t_rose/first/rose/family/model/high','c_rose')",
+    );
+    tx.run(
+      "INSERT INTO needs(need_key,kind,recipient_kind,recipient_id,state,created_at,updated_at) VALUES('review_notice:t_rose:first:agent:rose/family/model/high','review_notice','reviewer','t_rose/first/rose/family/model/high','done',1,1)",
+    );
+    return {
+      read: (sql) =>
+        sql.get(`SELECT json_extract(stage_reviewers,'$.first.id') AS active_id,json_extract(ceiling_holder,'$.id') AS holder,
+        json_extract(stage_reviewers,'$.next.id') AS future,json_extract(stage_reviewers,'$.last.id') AS named,
+        json_extract(workflow_json,'$.stages[0].after_fail[0].reviewer') AS repair,
+        (SELECT json_extract(definition_json,'$.stages[0].reviewer') FROM worker_types WHERE worker_type='rose_type') AS preset,
+        (SELECT agent_key FROM agents WHERE conversation_id='c_rose') AS agent,
+        (SELECT recipient_id FROM needs WHERE need_key='review_notice:t_rose:first:agent:rose@rose/family/model/high') AS recipient
+        FROM tickets WHERE id='t_rose'`),
+      expected: {
+        active_id: 'rose@rose/family/model/high',
+        holder: 'rose@rose/family/model/high',
+        future: 'rose@rose_work/family/model/high',
+        named: 'rose@rose/named/',
+        repair: 'rose@rose_work/repair/',
+        preset: 'rose@rose_work/family/model/high',
+        agent: 'reviewer_t_rose/first/rose@rose/family/model/high',
+        recipient: 't_rose/first/rose@rose/family/model/high',
+      },
+    };
+  },
+  ts_20270313_worker_type_accounts(tx) {
+    if (!tx.get("SELECT 1 FROM sqlite_schema WHERE name='agent_accounts'"))
+      return {
+        read: (sql) =>
+          sql.all(
+            "SELECT worker_type FROM worker_types WHERE json_extract(definition_json,'$.profile.default_backend') IS NOT NULL AND json_extract(definition_json,'$.profile.default_account_id') IS NULL",
+          ),
+        expected: [],
+      };
+    tx.run(`INSERT INTO agent_accounts(account_id,backend_key,name,owner_kind,owner_id,is_default,created_at)
+      VALUES ('nursery_work','nursery','Work','person','owner',1,1)`);
+    for (const [name, profile] of Object.entries({
+      nursery_a: { default_backend: 'nursery' },
+      nursery_b: { default_backend: 'nursery', default_account_id: 'nursery_other' },
+      nursery_c: { default_backend: 'farm' },
+    }))
+      tx.run('INSERT INTO worker_types VALUES(?,999,?,1)', [name, JSON.stringify({ profile })]);
+    return {
+      read: (sql) =>
+        sql.all(
+          "SELECT json_extract(definition_json,'$.profile.default_account_id') AS account FROM worker_types WHERE worker_type IN ('nursery_a','nursery_b','nursery_c') ORDER BY worker_type",
+        ),
+      expected: ['nursery_work', 'nursery_other', 'farm'].map((account) => ({ account })),
+    };
+  },
+  ts_20270312_schedule_accounts(tx) {
+    if (!tx.get("SELECT 1 FROM sqlite_schema WHERE name='agent_accounts'"))
+      return {
+        read: (sql) =>
+          sql.all(
+            "SELECT id FROM manager_schedules WHERE ticket IS NOT NULL AND json_extract(ticket,'$.input.employee_backend') IS NOT NULL AND json_extract(ticket,'$.input.employee_account_id') IS NULL",
+          ),
+        expected: [],
+      };
+    tx.run(`INSERT INTO agent_accounts(account_id,backend_key,name,owner_kind,owner_id,is_default,created_at)
+      VALUES ('orchard_work','orchard','Work','person','owner',1,1)`);
+    for (const machine of ['local', 'cloud']) {
+      const ticket = {
+        input: {
+          machine_id: machine,
+          employee_backend: 'orchard',
+          employee_account_id: null,
+          stage_reviewers: { pick: { kind: 'agent', id: 'orchard/model/low' } },
+        },
+        reviewers: { pick: { kind: 'agent', id: 'orchard@named/model/low' } },
+        workflow: { stages: [{ after_fail: [{ reviewer: 'orchard/family/model/high' }] }] },
+      };
+      tx.run(
+        "INSERT INTO manager_schedules(id,actor_kind,actor_id,name,timing,ticket,next_at) VALUES(?,'chief','chief',?,'{}',?,90)",
+        ['fruit_' + machine, machine, JSON.stringify(ticket)],
+      );
+    }
+    return {
+      read: (sql) =>
+        sql.all(`SELECT json_extract(ticket,'$.input.employee_account_id') AS worker,
+        json_extract(ticket,'$.input.stage_reviewers.pick.id') AS reviewer,
+        json_extract(ticket,'$.reviewers.pick.id') AS named,
+        json_extract(ticket,'$.workflow.stages[0].after_fail[0].reviewer') AS repair
+        FROM manager_schedules WHERE id IN ('fruit_local','fruit_cloud') ORDER BY id`),
+      expected: ['orchard', 'orchard_work'].map((worker) => ({
+        worker,
+        reviewer: `orchard@${worker}/model/low`,
+        named: 'orchard@named/model/low',
+        repair: `orchard@${worker}/family/model/high`,
+      })),
+    };
+  },
   ts_20270311_learning_tries(tx) {
     // All work that lost tries goes on by itself. Work that is done or waits for its day stays.
     // A home from before the notes has no such work, or reads it all again.
@@ -1503,7 +1670,7 @@ const assertions: Record<string, UpgradeAssertion> = {
             queue: [{ id: 'new' }],
             deliveries: [
               { id: 'old', state: 'discarded' },
-              { id: 'unsure', state: 'uncertain' },
+              { id: 'unsure', state: 'discarded' },
               { id: 'new', state: 'waiting' },
             ],
             chat: [
@@ -1723,8 +1890,8 @@ const assertions: Record<string, UpgradeAssertion> = {
           row('first in queue', 'waiting', 'first in queue'),
           row('sending', 'sending', 'sending'),
           row('not placed', 'waiting', 'not placed'),
-          row('uncertain', 'uncertain', 'uncertain', { fate: 'uncertain' }),
-          row('unsure in queue', 'uncertain', 'unsure in queue', { fate: 'uncertain' }),
+          row('uncertain', 'discarded', 'uncertain', { fate: 'recorded' }),
+          row('unsure in queue', 'discarded', 'unsure in queue', { fate: 'recorded' }),
           row(
             'refused',
             'refused',
@@ -1732,7 +1899,7 @@ const assertions: Record<string, UpgradeAssertion> = {
             { fate: 'refused', refusal_reason: 'backend_rejected_prompt', reason: 'Too long' },
             { digest: 'digest refused' },
           ),
-          row('old cleanup', 'uncertain', 'old cleanup', { fate: 'uncertain' }),
+          row('old cleanup', 'discarded', 'old cleanup', { fate: 'recorded' }),
           row(
             'from an agent',
             'delivered',

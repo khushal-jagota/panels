@@ -1,9 +1,8 @@
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { ChildReference, TurnToken } from '../backends/contracts.ts';
 import {
-  AUTOMATIC_START_INTERVAL_SECONDS,
+  START_RETRY_SECONDS,
   LONG_PLACE_HOLD_SECONDS,
-  MAX_AUTOMATIC_STARTS,
   SLOWEST_PACE_SECONDS,
   STILL_ASKS_SECONDS,
 } from './config.ts';
@@ -91,14 +90,11 @@ function turn_key(turn: TurnToken): string {
 }
 
 export class AutomaticStartAdmission {
-  readonly limit: number;
   readonly #clock: () => number;
   readonly #turn_is_over: (turn: TurnToken) => boolean;
   readonly #requests = new Map<string, Reservation>();
   readonly #destinations = new Map<string, Map<string, Reservation>>();
   readonly #turn_destinations = new Map<string, string>();
-  readonly #next_start = new Map<string, number>();
-  readonly #last_permit = new Map<string, string>();
   readonly #observed_turns = new Map<string, number>();
   #eligibility_sequence = 0;
   #ask_sequence = 0;
@@ -106,14 +102,10 @@ export class AutomaticStartAdmission {
   #reachable: (destination: string) => boolean = () => true;
   constructor(
     options: {
-      limit?: number;
       clock?: () => number;
       turn_is_over?: (turn: TurnToken) => boolean;
     } = {},
   ) {
-    this.limit = options.limit ?? MAX_AUTOMATIC_STARTS;
-    if (this.limit < 2)
-      throw new Error('Automatic starts need a Worker slot and a supervisor slot');
     this.#clock = options.clock ?? (() => performance.now() / 1000);
     this.#turn_is_over = options.turn_is_over ?? (() => false);
   }
@@ -213,28 +205,11 @@ export class AutomaticStartAdmission {
   }
   /** The User's decisions go first, then supervisors, then Workers, and the oldest of each. */
   #line_lets(entries: Reservation[], members: Reservation[], last_ask: number): boolean {
-    const destination = entries[0]!.request.destination;
-    const active = new Map(
-      members.filter((entry) => entry.active).map((entry) => [entry.permit, entry]),
-    );
-    if (this.#clock() < (this.#next_start.get(destination) ?? -Infinity)) return false;
-    // Each machine keeps its last start slot for a supervisor. Decisions of the User can bring the
-    // Workers above their share, and do not take that slot either.
-    const worker_slots = this.limit - 1;
-    const workers = [...active.values()].filter(
-      (entry) => entry.request.work_class === 'worker',
-    ).length;
-    const workers_full = workers >= worker_slots;
-    if (Math.min(workers, worker_slots) + (active.size - workers) >= this.limit) return false;
-    if (workers_full && entries.every((entry) => entry.request.work_class === 'worker'))
-      return false;
     const first = Math.min(...entries.map(rank));
     const order = Math.min(...entries.map((entry) => entry.eligible_order ?? Infinity));
     return !members.some(
       (entry) =>
         this.#still_waits(entry, last_ask) &&
-        // A Worker that cannot take the kept slot does not hold it back.
-        !(workers_full && entry.request.work_class === 'worker') &&
         (rank(entry) < first || (rank(entry) === first && entry.eligible_order! < order)),
     );
   }
@@ -325,12 +300,10 @@ export class AutomaticStartAdmission {
     if (!entries.every((entry) => this.#reachable(entry.request.destination))) return false;
     let permit = entries.find((entry) => entry.active)?.permit;
     if (permit === undefined) {
-      // A decision of the User does not wait, but it counts, so automatic starts wait for it.
+      // A decision of the User bypasses the line when the machine is online.
       const at_once = entries.some((entry) => entry.from_user && !entry.waited_for_machine);
       if (!at_once && !this.#line_lets(entries, members, last_ask)) return false;
       permit = entries[0].request.identity;
-      this.#last_permit.set(destination, permit);
-      this.#next_start.set(destination, this.#clock() + AUTOMATIC_START_INTERVAL_SECONDS);
     }
     for (const entry of entries) {
       this.#take_place(entry, permit ?? null);
@@ -366,25 +339,9 @@ export class AutomaticStartAdmission {
   handoff(identity: string | null): void {
     for (const entry of this.#entries([identity])) entry.managed = true;
   }
-  #refund(permit: string | null, refundable: boolean, destination: string): void {
-    if (
-      refundable &&
-      permit !== null &&
-      this.#last_permit.get(destination) === permit &&
-      !this.#members(destination).some((entry) => entry.active && entry.permit === permit)
-    ) {
-      this.#next_start.set(
-        destination,
-        Math.min(this.#next_start.get(destination) ?? this.#clock(), this.#clock()),
-      );
-      this.#last_permit.delete(destination);
-    }
-  }
   queue(identity: string | null, options: { eligible?: boolean } = {}): void {
     const entry = this.#entries([identity])[0];
     if (!entry) return;
-    const permit = entry.permit;
-    const refundable = entry.phase === 'preparing';
     if (entry.phase !== 'failed') entry.phase = options.eligible ? 'eligible' : 'queued';
     if (!options.eligible) entry.eligible_order = null;
     else this.#mark_eligible(entry);
@@ -397,7 +354,6 @@ export class AutomaticStartAdmission {
     entry.source = null;
     entry.uncertain = false;
     entry.managed = true;
-    this.#refund(permit, refundable, entry.request.destination);
   }
   reuse_outcome(identity: string | null, options: { queued: boolean }): void {
     const entry = this.#entries([identity])[0];
@@ -406,7 +362,6 @@ export class AutomaticStartAdmission {
       if (entry.phase !== 'attempted' && !entry.uncertain) this.queue(identity);
     } else if (entry.turn === null && !entry.managed) {
       this.#remove(entry.request.identity);
-      this.#refund(entry.permit, entry.phase === 'preparing', entry.request.destination);
     }
   }
   wait_if_unadmitted(identity: string | null): void {
@@ -424,7 +379,7 @@ export class AutomaticStartAdmission {
     this.mark_eligible(keys);
     return this.#admit_group(keys);
   }
-  /** The same order as the line, for callers that let only some of their starts ask at once. */
+  /** Order deferred conversations before retrying them together. */
   priority(identities: Iterable<string | null>): readonly [number, number] {
     const entries = this.#entries(identities);
     const orders = entries.flatMap((entry) =>
@@ -507,7 +462,7 @@ export class AutomaticStartAdmission {
   }
   poll_delay(fallback: number): number {
     this.#refresh();
-    return this.#requests.size ? Math.min(fallback, AUTOMATIC_START_INTERVAL_SECONDS) : fallback;
+    return this.#requests.size ? Math.min(fallback, START_RETRY_SECONDS) : fallback;
   }
   retain_deferred(prefix: string, identities: ReadonlySet<string>): void {
     for (const [identity, entry] of this.#requests) {
