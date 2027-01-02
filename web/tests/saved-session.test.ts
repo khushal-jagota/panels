@@ -17,6 +17,12 @@ function installFakeIndexedDb() {
   const dbs: FakeDb[] = [];
   let openCalls = 0;
   let putCalls = 0;
+  let writeTxCalls = 0;
+  let clearCalls = 0;
+  let failNextWrite = false;
+  let holdWriteCompletion = false;
+  const pendingCompletions: Array<() => void> = [];
+  const putKeys: string[] = [];
 
   const open = vi.fn(() => {
     openCalls += 1;
@@ -35,10 +41,42 @@ function installFakeIndexedDb() {
       close: vi.fn(() => {
         db.closed = true;
       }),
-      transaction: vi.fn((_name: string, _mode?: string) => {
+      transaction: vi.fn((_name: string, mode?: string) => {
+        const isWrite = mode === "readwrite";
+        const willFail = isWrite && failNextWrite;
+        if (isWrite) {
+          writeTxCalls += 1;
+          failNextWrite = false;
+        }
+        const staged = new Map(store);
+        let stagedCleared = false;
+        let completeScheduled = false;
+        const finish = () => {
+          if (willFail) {
+            tx.error = new Error("Simulated IDB write failure");
+            tx.onerror?.();
+            return;
+          }
+          if (stagedCleared) store.clear();
+          for (const [k, v] of staged) store.set(k, v);
+          for (const k of [...store.keys()]) {
+            if (!staged.has(k)) store.delete(k);
+          }
+          tx.oncomplete?.();
+        };
+        const scheduleComplete = () => {
+          if (completeScheduled) return;
+          completeScheduled = true;
+          if (isWrite && holdWriteCompletion) {
+            pendingCompletions.push(finish);
+          } else {
+            queueMicrotask(finish);
+          }
+        };
         const tx: {
           oncomplete: (() => void) | null;
           onerror: (() => void) | null;
+          onabort: (() => void) | null;
           error: unknown;
           objectStore: () => {
             get: (key: string) => {
@@ -48,10 +86,13 @@ function installFakeIndexedDb() {
               onerror: (() => void) | null;
             };
             put: (value: unknown, key: string) => void;
+            delete: (key: string) => void;
+            clear: () => void;
           };
         } = {
           oncomplete: null,
           onerror: null,
+          onabort: null,
           error: null,
           objectStore: () => ({
             get: (key: string) => {
@@ -66,8 +107,19 @@ function installFakeIndexedDb() {
             },
             put: (value: unknown, key: string) => {
               putCalls += 1;
-              store.set(key, value);
-              queueMicrotask(() => tx.oncomplete?.());
+              putKeys.push(key);
+              staged.set(key, value);
+              scheduleComplete();
+            },
+            delete: (key: string) => {
+              staged.delete(key);
+              scheduleComplete();
+            },
+            clear: () => {
+              clearCalls += 1;
+              stagedCleared = true;
+              staged.clear();
+              scheduleComplete();
             },
           }),
         };
@@ -85,9 +137,19 @@ function installFakeIndexedDb() {
     store,
     dbs,
     open,
+    putKeys,
+    pendingCompletions,
+    set failNextWrite(v: boolean) { failNextWrite = v; },
+    set holdWriteCompletion(v: boolean) { holdWriteCompletion = v; },
     get openCalls() { return openCalls; },
     get putCalls() { return putCalls; },
+    get writeTxCalls() { return writeTxCalls; },
+    get clearCalls() { return clearCalls; },
   };
+}
+
+async function flushMicrotasks() {
+  for (let i = 0; i < 6; i++) await Promise.resolve();
 }
 
 describe("savedSession", () => {
@@ -139,30 +201,30 @@ describe("savedSession", () => {
 
     // Running idle callback writes using the SAME open DB connection
     idleCallback!();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(idb.putCalls).toBe(1);
+    await flushMicrotasks();
+    expect(idb.writeTxCalls).toBe(1);
     expect(idb.openCalls).toBe(1);
     expect(idb.dbs[0].closed).toBe(false);
 
-    // onversionchange closes the cached DB; next write opens a fresh one
+    // onversionchange closes the cached DB; next write opens a fresh one and writes ONLY the changed query
+    const putsBefore = idb.putCalls;
     idb.dbs[0].onversionchange?.(new Event("versionchange"));
     expect(idb.dbs[0].closed).toBe(true);
 
     client.setQueryData(["item", 1], { v: 4 });
     vi.advanceTimersByTime(2_500);
     idleCallback!();
-    await Promise.resolve();
-    await Promise.resolve();
+    await flushMicrotasks();
     expect(idb.openCalls).toBe(2);
-    expect(idb.putCalls).toBe(2);
+    expect(idb.writeTxCalls).toBe(2);
+    expect(idb.putCalls - putsBefore).toBe(1);
 
     // stopSavingSession closes the cached DB and cancels pending work
     client.setQueryData(["item", 1], { v: 5 });
     stopSavingSession();
     expect(idb.dbs[1].closed).toBe(true);
     vi.advanceTimersByTime(5_000);
-    expect(idb.putCalls).toBe(2);
+    expect(idb.writeTxCalls).toBe(2);
   });
 
   it("flushes pending dirty state immediately on pagehide and visibilitychange(hidden)", async () => {
@@ -177,18 +239,18 @@ describe("savedSession", () => {
 
     client.setQueryData(["item", 1], { v: 1 });
     client.setQueryData(["item", 1], { v: 2 });
-    expect(idb.putCalls).toBe(0);
+    expect(idb.writeTxCalls).toBe(0);
 
     window.dispatchEvent(new Event("pagehide"));
     await Promise.resolve();
     await Promise.resolve();
-    expect(idb.putCalls).toBe(1);
+    expect(idb.writeTxCalls).toBe(1);
 
     // Second pagehide with no new changes should not write again
     window.dispatchEvent(new Event("pagehide"));
     await Promise.resolve();
     await Promise.resolve();
-    expect(idb.putCalls).toBe(1);
+    expect(idb.writeTxCalls).toBe(1);
 
     // visibilitychange to hidden flushes dirty state
     client.setQueryData(["item", 1], { v: 3 });
@@ -196,7 +258,43 @@ describe("savedSession", () => {
     document.dispatchEvent(new Event("visibilitychange"));
     await Promise.resolve();
     await Promise.resolve();
-    expect(idb.putCalls).toBe(2);
+    expect(idb.writeTxCalls).toBe(2);
+  });
+
+  it("writes only the single changed query when 64 queries are cached and restores all of them", async () => {
+    const idb = installFakeIndexedDb();
+    vi.stubGlobal("requestIdleCallback", vi.fn((cb: () => void) => { cb(); return 1; }));
+    vi.stubGlobal("cancelIdleCallback", vi.fn());
+
+    const { restoreSavedSession, stopSavingSession } = await import("../src/lib/savedSession");
+    const client = new QueryClient();
+    client.setQueryDefaults(["item"], { meta: { resourceBody: true } });
+    await restoreSavedSession(client);
+
+    for (let i = 0; i < 64; i++) {
+      client.setQueryData(["item", i], { id: i, v: 1 });
+    }
+    vi.advanceTimersByTime(2_500);
+    await flushMicrotasks();
+    expect(idb.writeTxCalls).toBe(1);
+
+    // Now update just 1 of the 64 queries: only 1 IDB put should happen (not 64 + meta)
+    const putsAfterInitial = idb.putCalls;
+    idb.putKeys.length = 0;
+    client.setQueryData(["item", 7], { id: 7, v: 2 });
+    vi.advanceTimersByTime(2_500);
+    await flushMicrotasks();
+    expect(idb.writeTxCalls).toBe(2);
+    expect(idb.putCalls - putsAfterInitial).toBe(1);
+    expect(idb.putKeys).toEqual(['q:["item",7]']);
+
+    // Restoring into a fresh QueryClient recovers all 64 queries with the updated value for item 7
+    stopSavingSession();
+    const restoredClient = new QueryClient();
+    await restoreSavedSession(restoredClient);
+    expect(restoredClient.getQueryData(["item", 0])).toEqual({ id: 0, v: 1 });
+    expect(restoredClient.getQueryData(["item", 7])).toEqual({ id: 7, v: 2 });
+    expect(restoredClient.getQueryData(["item", 63])).toEqual({ id: 63, v: 1 });
   });
 
   it("flushes by MAX_SAVE_WAIT_MS even under continuous live updates", async () => {
@@ -217,5 +315,114 @@ describe("savedSession", () => {
       await Promise.resolve();
     }
     expect(idb.putCalls).toBeGreaterThanOrEqual(1);
+  });
+
+  it("recovers dirty state after a failed write and serializes overlapping writes without overtaking", async () => {
+    const idb = installFakeIndexedDb();
+    vi.stubGlobal("requestIdleCallback", vi.fn((cb: () => void) => { cb(); return 1; }));
+    vi.stubGlobal("cancelIdleCallback", vi.fn());
+
+    const { restoreSavedSession, stopSavingSession } = await import("../src/lib/savedSession");
+    const client = new QueryClient();
+    client.setQueryDefaults(["item"], { meta: { resourceBody: true } });
+    await restoreSavedSession(client);
+
+    // First write fails: nothing should be committed and dirty state must be restored.
+    idb.failNextWrite = true;
+    client.setQueryData(["item", 1], { v: 1 });
+    window.dispatchEvent(new Event("pagehide"));
+    await flushMicrotasks();
+    expect(idb.store.size).toBe(0);
+
+    // Next flush retries the unsaved query and succeeds even though ["item", 1] did not change again.
+    window.dispatchEvent(new Event("pagehide"));
+    await flushMicrotasks();
+    expect(idb.store.has('q:["item",1]')).toBe(true);
+
+    // Overlapping writes must serialize so an earlier write cannot overtake a later one.
+    idb.holdWriteCompletion = true;
+    client.setQueryData(["item", 1], { v: 2 });
+    window.dispatchEvent(new Event("pagehide"));
+    await flushMicrotasks();
+    expect(idb.pendingCompletions.length).toBe(1);
+
+    client.setQueryData(["item", 1], { v: 3 });
+    window.dispatchEvent(new Event("pagehide"));
+    await flushMicrotasks();
+    // Second write waits until first write completes.
+    expect(idb.pendingCompletions.length).toBe(1);
+
+    // Complete first write -> second write immediately starts with v: 3.
+    idb.pendingCompletions.shift()!();
+    await flushMicrotasks();
+    expect(idb.pendingCompletions.length).toBe(1);
+    idb.pendingCompletions.shift()!();
+    await flushMicrotasks();
+
+    stopSavingSession();
+    const restored = new QueryClient();
+    await restoreSavedSession(restored);
+    expect(restored.getQueryData(["item", 1])).toEqual({ v: 3 });
+  });
+
+  it("does not erase the saved copy when an offline session drops restored queries via gcTime", async () => {
+    const idb = installFakeIndexedDb();
+    vi.stubGlobal("requestIdleCallback", vi.fn((cb: () => void) => { cb(); return 1; }));
+    vi.stubGlobal("cancelIdleCallback", vi.fn());
+
+    const { restoreSavedSession, stopSavingSession } = await import("../src/lib/savedSession");
+    const client1 = new QueryClient();
+    client1.setQueryDefaults(["item"], { meta: { resourceBody: true } });
+    await restoreSavedSession(client1);
+    client1.setQueryData(["item", 1], { v: "saved-offline" });
+    window.dispatchEvent(new Event("pagehide"));
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(idb.store.has('q:["item",1]')).toBe(true);
+    stopSavingSession();
+
+    // New offline session restores the saved query, then drops it (simulating gcTime expiry) with no successful reads.
+    const txBeforeOffline = idb.writeTxCalls;
+    const client2 = new QueryClient();
+    await restoreSavedSession(client2);
+    expect(client2.getQueryData(["item", 1])).toEqual({ v: "saved-offline" });
+
+    client2.removeQueries({ queryKey: ["item", 1] });
+    vi.advanceTimersByTime(15_000);
+    window.dispatchEvent(new Event("pagehide"));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // No write occurred and the saved copy remains intact for the next launch.
+    expect(idb.writeTxCalls).toBe(txBeforeOffline);
+    expect(idb.store.has('q:["item",1]')).toBe(true);
+  });
+
+  it("clears stale records from previous builds or legacy format on the first write of a fresh session", async () => {
+    const idb = installFakeIndexedDb();
+    vi.stubGlobal("requestIdleCallback", vi.fn((cb: () => void) => { cb(); return 1; }));
+    vi.stubGlobal("cancelIdleCallback", vi.fn());
+
+    // Pre-populate store with stale records from an older build and legacy "last" key.
+    idb.store.set("meta", { build: "old-build-url", queryHashes: ['["stale",1]'] });
+    idb.store.set('q:["stale",1]', { queryHash: '["stale",1]', queryKey: ["stale", 1], state: { data: { old: true } } });
+    idb.store.set("last", { build: "old-build-url", queries: { queries: [], mutations: [] }, navigation: null });
+
+    const { restoreSavedSession } = await import("../src/lib/savedSession");
+    const client = new QueryClient();
+    client.setQueryDefaults(["item"], { meta: { resourceBody: true } });
+    await restoreSavedSession(client);
+
+    client.setQueryData(["item", 1], { v: "fresh" });
+    window.dispatchEvent(new Event("pagehide"));
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(idb.clearCalls).toBe(1);
+    expect(idb.store.has('q:["stale",1]')).toBe(false);
+    expect(idb.store.has("last")).toBe(false);
+    expect(idb.store.has('q:["item",1]')).toBe(true);
   });
 });
