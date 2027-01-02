@@ -25,7 +25,6 @@ export function workspaceRailWash(root: HTMLElement) {
   let focused: HTMLElement | null = null;
   const observed = new Set<Element>();
   const tokens = new Map<string, string>();
-  const radii = new WeakMap<HTMLElement, string>();
   const css = (name: string) => {
     let value = tokens.get(name);
     if (value === undefined) { value = getComputedStyle(root).getPropertyValue(name).trim(); if (value) tokens.set(name, value); }
@@ -72,7 +71,7 @@ export function workspaceRailWash(root: HTMLElement) {
    * a little off its place, so its own move comes off: the fill belongs where the row rests. */
   function visibleRect(node: HTMLElement): DOMRect {
     const rect = node.getBoundingClientRect();
-    if (node.style.translate || node.dataset.key === 'down' || node.matches(':active')) {
+    if (node.style.translate || node.dataset.key === 'down' || node.matches(':hover, :active')) {
       rect.y -= parseFloat(getComputedStyle(node).translate.split(' ')[1] ?? '') || 0;
     }
     const clip = node.closest<HTMLElement>('.workspace-ticket-bucket');
@@ -88,13 +87,7 @@ export function workspaceRailWash(root: HTMLElement) {
     return new DOMRect(rect.left, top, rect.width, bottom - top);
   }
   function radiusOf(node: HTMLElement): string {
-    if (node.style.borderRadius) return node.style.borderRadius;
-    let value = radii.get(node);
-    if (value === undefined) {
-      value = getComputedStyle(node).borderRadius;
-      radii.set(node, value);
-    }
-    return value;
+    return node.style.borderRadius || getComputedStyle(node).borderRadius;
   }
   function geometry(node: HTMLElement): Target | null {
     const hostNode = node.closest<HTMLElement>('.manager-card, .active-work-scroll, .settled-body');
@@ -238,12 +231,14 @@ export function workspaceRailWash(root: HTMLElement) {
   const ownLayer=(node: Node)=>node instanceof Element && node.closest('.rail-wash, .rail-wash-origin')!==null;
   const observer=new MutationObserver(records=>{
     let changed=false;
+    let moved=false;
     for (const {target,type,attributeName,addedNodes,removedNodes} of records) {
       if (ownLayer(target) || type==='childList' && [...addedNodes,...removedNodes].every(ownLayer)) continue;
       changed=true;
-      if (type==='childList' || attributeName==='aria-current') rowsChanged=true;
+      if (type==='childList') { rowsChanged=true; moved=true; }
+      else if (attributeName==='aria-current') rowsChanged=true;
     }
-    if(changed)update(false);
+    if(changed)update(moved);
   });
   observer.observe(root,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['aria-current','class','style','data-rail-motion-busy']});
   // Waiting for the next frame left a sliding group's fill one frame behind its row.

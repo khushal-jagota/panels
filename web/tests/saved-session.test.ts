@@ -198,4 +198,24 @@ describe("savedSession", () => {
     await Promise.resolve();
     expect(idb.putCalls).toBe(2);
   });
+
+  it("flushes by MAX_SAVE_WAIT_MS even under continuous live updates", async () => {
+    const idb = installFakeIndexedDb();
+    vi.stubGlobal("requestIdleCallback", vi.fn((cb: () => void) => { cb(); return 1; }));
+    vi.stubGlobal("cancelIdleCallback", vi.fn());
+
+    const { restoreSavedSession } = await import("../src/lib/savedSession");
+    const client = new QueryClient();
+    client.setQueryDefaults(["item"], { meta: { resourceBody: true } });
+    await restoreSavedSession(client);
+
+    // Emit an update every 1,000ms (faster than the 2,500ms debounce) for 11 seconds
+    for (let i = 1; i <= 11; i++) {
+      client.setQueryData(["item", 1], { v: i });
+      vi.advanceTimersByTime(1_000);
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    expect(idb.putCalls).toBeGreaterThanOrEqual(1);
+  });
 });

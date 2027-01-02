@@ -10,6 +10,7 @@ const DATABASE = "panels-saved-session";
 const STORE = "saved";
 const RECORD = "last";
 const SAVE_DELAY_MS = 2_500;
+const MAX_SAVE_WAIT_MS = 10_000;
 const IDLE_TIMEOUT_MS = 2_000;
 const READ_LIMIT_MS = 1_000;
 
@@ -123,6 +124,7 @@ let latestNavigation: NavigationPublication | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let idleHandle: number | undefined;
 let dirty = false;
+let firstDirtyAt: number | null = null;
 let detachLifecycle: (() => void) | undefined;
 let unsubscribeCache: (() => void) | undefined;
 
@@ -167,9 +169,16 @@ function scheduleIdleSave(): void {
 function scheduleSave(): void {
   if (!client) return;
   dirty = true;
+  const now = Date.now();
+  if (firstDirtyAt === null) firstDirtyAt = now;
+  const remaining = MAX_SAVE_WAIT_MS - (now - firstDirtyAt);
   cancelIdle();
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(scheduleIdleSave, SAVE_DELAY_MS);
+  if (remaining <= 0) {
+    saveNow();
+    return;
+  }
+  saveTimer = setTimeout(scheduleIdleSave, Math.min(SAVE_DELAY_MS, remaining));
 }
 
 function saveNow(): void {
@@ -178,6 +187,7 @@ function saveNow(): void {
   cancelIdle();
   if (!client || !dirty) return;
   dirty = false;
+  firstDirtyAt = null;
   const session: SavedSession = {
     build: SCREENS_BUILD,
     queries: dehydrate(client, { shouldDehydrateQuery: savedForNextLaunch }),
@@ -206,6 +216,7 @@ export function stopSavingSession(): void {
   saveTimer = undefined;
   cancelIdle();
   dirty = false;
+  firstDirtyAt = null;
   detachLifecycle?.();
   unsubscribeCache?.();
   unsubscribeCache = undefined;

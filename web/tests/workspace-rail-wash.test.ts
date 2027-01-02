@@ -145,14 +145,54 @@ describe("workspaceRailWash", () => {
 
     // Trigger a scroll so follow() runs decorate() again on the same unchanged box
     root.dispatchEvent(new Event("scroll"));
-    const computedSpy = vi.spyOn(window, "getComputedStyle");
     flushFrame();
     await Promise.resolve();
 
     expect(styleMutations).toBe(0);
-    expect(computedSpy).not.toHaveBeenCalled();
 
     styleObserver.disconnect();
+    wash.destroy();
+  });
+
+  it("updates fill borderRadius when a row's corners change and subtracts hover translate", async () => {
+    const { root, cardA, rowA } = makeRail();
+    rowA.setAttribute("aria-current", "page");
+    let currentRadius = "12px 12px 0px 0px";
+    const origGcs = window.getComputedStyle;
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el: Element) => {
+      const style = origGcs(el);
+      if (el === rowA) {
+        return new Proxy(style, {
+          get(target, prop) {
+            if (prop === "borderRadius") return currentRadius;
+            if (prop === "translate") return "0px -1.5px";
+            return Reflect.get(target, prop);
+          },
+        });
+      }
+      return style;
+    });
+
+    const origMatches = HTMLElement.prototype.matches;
+    vi.spyOn(HTMLElement.prototype, "matches").mockImplementation(function (this: HTMLElement, sel: string) {
+      if (this === rowA && sel.includes(":hover")) return true;
+      return origMatches.call(this, sel);
+    });
+
+    const wash = workspaceRailWash(root);
+    flushFrame();
+    const itemWash = cardA.querySelector<HTMLElement>(".rail-wash--item")!;
+    expect(itemWash.style.borderRadius).toBe("12px 12px 0px 0px");
+    // rowA rect.y is 10; subtracting -1.5px hover lift lands at 11.5px
+    expect(itemWash.style.top).toBe("11.5px");
+
+    // Manager card toggles .bare -> row corners change to 12px all around
+    currentRadius = "12px";
+    cardA.classList.add("bare");
+    await Promise.resolve();
+    flushFrame();
+    expect(itemWash.style.borderRadius).toBe("12px");
+
     wash.destroy();
   });
 });
