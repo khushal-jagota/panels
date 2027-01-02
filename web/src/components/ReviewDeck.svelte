@@ -53,7 +53,8 @@
 <style>
   .deck-place { position:absolute; inset:0; pointer-events:none; }
   .deck-item { pointer-events:auto; isolation:isolate; display:flex; flex-direction:column; overflow:clip; background:var(--surface-1); box-shadow:var(--page-swipe-shadow); }
-  .deck-item > :global(.page-swipe-shade) { z-index:2; }
+  /* The shade covers the top line (5), which sits above the custom final page (2). */
+  .deck-item > :global(.page-swipe-shade) { z-index:6; }
   .review-scroll { flex:1; min-height:0; display:flex; flex-direction:column; overflow:hidden auto; }
   .review-scroll:has(:global([data-review-empty])) { container-type:size; }
   .review-character { position:absolute; inset:0; z-index:-1; overflow:clip; pointer-events:none; }
