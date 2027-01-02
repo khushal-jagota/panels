@@ -23,6 +23,8 @@ The test downloads the selected publication and packages from GitHub. A local co
 
 For each run, download **manual-replay-darwin**. Check both tags and hashes in `qualification-inputs.json`. Check the Developer ID team and the original and joined bundle hashes in `mac-launcher-signatures.json`. In `public-update.json`, compare the initial and final folders, service programs and process IDs. Check for HTTP 200 and a completed conversation with a file. Check cleanup in `proof.json`.
 
+Read the Contacts result in `public-update.json` separately. The signed Messages helper asks for Contacts through Connections on the disposable Mac. The test tries to accept the system dialog and reads the permission again after Update. If the Mac does not grant access before Update, the result is inconclusive. Lost access does not fail the update check.
+
 If the check fails, keep the run link and report the last phase. Check the home revision, joined build and file result after the failure. A recovery error means the run did not prove the old machine still works. A working old machine does not turn a failed update into a pass.
 
 For the rehearsal before publication, use the code before the folder move and the two latest public tags at that point.

@@ -12,6 +12,7 @@ import { DEFAULT_BACKEND_PEER_REPLY } from '../../../tools/smoke/codex_peer.ts';
 import { smoke_file_turn } from '../../../tools/smoke/steps.ts';
 import { launchd_field } from '../../updates/darwin/logic/launchd.ts';
 import type { UpdateStatusView } from '../../updates/view_contracts.d.ts';
+import { public_mac_contacts } from './public_mac_contacts.ts';
 import { finish_home_setup } from './finish_home_setup.ts';
 import { installed_mac_launcher } from './installed_mac_launcher.ts';
 import { installed_update_labels } from './installed_update_labels.ts';
@@ -119,6 +120,9 @@ export async function public_mac_update(o: {
     report.target_build = build;
     await save('Prove the old machine works');
     report.before_work = await turn();
+    await save('Check Contacts access for the signed Messages helper');
+    const contacts = await public_mac_contacts(url, machine_id, original, true);
+    report.contacts_before = contacts;
     await page.goto(url);
     await save('Check the unchanged joined app and press Update');
     await launcher.verify_unchanged();
@@ -185,6 +189,15 @@ export async function public_mac_update(o: {
     report.health = health.status;
     await save('Complete joined work and read its file');
     report.work = await turn();
+    const after = await public_mac_contacts(url, machine_id, current, false);
+    report.contacts_after = after;
+    report.contacts_result =
+      !contacts.allowed || after.allowed === undefined
+        ? 'Could not establish whether Contacts access survived'
+        : after.allowed
+          ? 'The Messages helper kept Contacts access'
+          : 'The Messages helper lost Contacts access';
+    console.log(report.contacts_result);
     await save('Passed');
   } catch (error) {
     report.error = String(error);

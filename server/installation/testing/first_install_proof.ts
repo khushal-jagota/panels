@@ -176,7 +176,9 @@ const report: Record<string, unknown> = {
   boundary:
     'Real sealed candidate archives, the Python bootstrap, native service managers, first machine local socket, and second machine credential enrollment on the same clean runner account.',
   exclusions:
-    'No provider login, physical sleep or macOS permission consent. The installed qualification uses a local release feed.',
+    process.env.MAC_LAUNCHER_QUALIFICATION === 'public'
+      ? 'No provider login or physical sleep. The public check uses a local release feed and tests Contacts separately.'
+      : 'No provider login, physical sleep or macOS permission consent. The installed qualification uses a local release feed.',
   ...(system === 'darwin'
     ? { launcher_signature: qualifying ? process.env.MAC_LAUNCHER_QUALIFICATION : 'ad-hoc' }
     : {}),
