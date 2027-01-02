@@ -40,6 +40,10 @@ Connections holds the logins and keys that people and agents use for outside ser
 
 A new account starts on "Ask before changes". GitHub starts on "No permissions". The first Custom starts from what the account does at that moment, and a later Custom brings back its earlier choices. Under Custom, each tool is Allow, Ask or Off.
 
+When Custom starts from "No permissions", the home saves the complete list of tools for that account. Those tools start on Allow. Each later tool starts on Ask, even if it only reads. An individual choice takes precedence. Leaving Custom and returning keeps the original list. When Custom starts from "Ask before changes", new reads still run and other new tools ask.
+
+Older homes saved individual choices but no tool list. For each account whose Custom started from "No permissions", the home saves the first complete list it gets after the update, even if Custom is inactive. A tool added before that list can inherit Allow. If the lookup fails, the home retries on the next full lookup or account check. It never saves a partial list.
+
 "Always allow" on a card opens that one tool, for every agent. If the account was on "Ask before changes", it goes to Custom, and older choices do not come back with it. "Always allow everything" sets the account to "No permissions".
 
 A tool of an MCP address counts as reading or changing only if the service says so. The connector calls every other such tool "destructive", so Regular Staff shows "does not say".

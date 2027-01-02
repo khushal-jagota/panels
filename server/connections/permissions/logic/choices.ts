@@ -24,7 +24,8 @@ export function tool_choice(
   if (account.permission === 'custom') {
     const own = Object.hasOwn(account.choices, tool.name) ? account.choices[tool.name] : undefined;
     if (own) return own;
-    if (account.custom_base === 'none') return 'allow';
+    if (account.custom_base === 'none')
+      return account.custom_tools?.includes(tool.name) ? 'allow' : 'ask';
   }
   return tool.effect === 'read' ? 'allow' : 'ask';
 }

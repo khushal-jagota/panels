@@ -5,18 +5,39 @@ import { find_account } from '../accounts/data.ts';
 import type { Facts } from './logic/decide.ts';
 
 export function read_permissions(sql: ReadSql, account_id: string): PermissionSnapshot {
-  const account = sql.get<Pick<PermissionSnapshot, 'permission' | 'custom_base'>>(
-    'SELECT permission,custom_base FROM connection_accounts WHERE account_id=?',
-    [account_id],
-  )!;
+  const { custom_tools, ...account } = sql.get<
+    Pick<PermissionSnapshot, 'permission' | 'custom_base'> & { custom_tools: string | null }
+  >('SELECT permission,custom_base,custom_tools FROM connection_accounts WHERE account_id=?', [
+    account_id,
+  ])!;
   const rows = sql.all<{ tool: string; choice: ToolChoice }>(
     'SELECT tool,choice FROM connection_tool_choices WHERE account_id=? ORDER BY tool',
     [account_id],
   );
   return {
     ...account,
+    ...(custom_tools === null ? {} : { custom_tools: JSON.parse(custom_tools) as string[] }),
     choices: Object.fromEntries(rows.map(({ tool, choice }) => [tool, choice])),
   };
+}
+export function needs_list(sql: ReadSql, id: string): boolean {
+  return !!sql.get(
+    "SELECT 1 FROM connection_accounts WHERE account_id=? AND custom_base='none' AND custom_tools IS NULL",
+    [id],
+  );
+}
+export function save_list(tx: TransactionSql, id: string, tools: string[]): void {
+  tx.run(
+    "UPDATE connection_accounts SET custom_tools=? WHERE account_id=? AND custom_base='none' AND custom_tools IS NULL",
+    [JSON.stringify(tools), id],
+  );
+}
+export function awaiting_lists(sql: ReadSql): string[] {
+  return sql
+    .all<{ account_id: string }>(
+      "SELECT account_id FROM connection_accounts WHERE custom_base='none' AND custom_tools IS NULL",
+    )
+    .map((row) => row.account_id);
 }
 export function write_permissions(
   tx: TransactionSql,
@@ -25,8 +46,14 @@ export function write_permissions(
   now: number,
 ): void {
   tx.run(
-    'UPDATE connection_accounts SET permission=?,custom_base=?,updated_at=? WHERE account_id=?',
-    [value.permission, value.custom_base, now, account_id],
+    'UPDATE connection_accounts SET permission=?,custom_base=?,custom_tools=?,updated_at=? WHERE account_id=?',
+    [
+      value.permission,
+      value.custom_base,
+      value.custom_tools ? JSON.stringify(value.custom_tools) : null,
+      now,
+      account_id,
+    ],
   );
   tx.run('DELETE FROM connection_tool_choices WHERE account_id=?', [account_id]);
   for (const [tool, choice] of Object.entries(value.choices))

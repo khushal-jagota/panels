@@ -138,7 +138,9 @@ export interface ConnectAttempt {
 }
 export interface PermissionSnapshot {
   permission: ConnectionPermission;
-  /** What a tool without its own choice does under Custom. Null before the first Custom. */
+  /** The setting that Custom started from. Null before the first Custom. */
   custom_base: 'none' | 'changes' | null;
+  /** Tools that inherited Allow from No permissions. Absent until the first complete list. */
+  custom_tools?: string[];
   choices: Record<string, ToolChoice>;
 }

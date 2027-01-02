@@ -196,6 +196,52 @@ async function home(programs: Record<string, ServiceProgram> = {}, open?: OpenDe
   };
 }
 
+test('Custom inherits No permissions only for tools on the first complete list', async () => {
+  const { f, call, agent, connect, connector, operations } = await home();
+  const account = (await connect()).json().account_id;
+  const path = '/accounts/' + account;
+  const change = async (permission: string, choices?: Record<string, string>) => {
+    const result = await call('PATCH', path + '/permissions', { permission, choices });
+    expect(result.statusCode, result.body).toBe(200);
+  };
+  const choices = async () =>
+    (await call('GET', path + '/tools')).json().tools.map((t: { choice: string }) => t.choice);
+  await change('none');
+  await change('custom', { list_notes: 'off' });
+  connector.extra_actions = [
+    ['new_read', 'read'],
+    ['new_write', 'write'],
+  ];
+  expect(await choices()).toEqual(['off', 'allow', 'allow', 'allow', 'ask', 'ask']);
+  expect((await agent('/run', { account, tool: 'new_read', input: {} })).json().state).toBe(
+    'waiting',
+  );
+  await change('none');
+  expect(await choices()).toEqual(Array(6).fill('allow'));
+  await change('custom');
+  expect(await choices()).toEqual(['off', 'allow', 'allow', 'allow', 'ask', 'ask']);
+
+  // Simulate an upgrade. Even a single-tool request must remember all the other tools.
+  f.database.write((tx) =>
+    tx.run('UPDATE connection_accounts SET custom_tools=NULL WHERE account_id=?', [account]),
+  );
+  const lookup = vi.spyOn(connector, 'call').mockRejectedValueOnce(new Error('offline'));
+  await operations.permissions.fill_missing_lists();
+  expect(lookup).toHaveBeenCalled();
+  lookup.mockRestore();
+  expect(
+    f.database.read(
+      (sql) => operations.permissions.facts(sql, account).account?.permissions.custom_tools,
+    ),
+  ).toBeUndefined();
+  expect((await operations.tools(account, 'new_read')).tools[0]?.choice).toBe('allow');
+  connector.extra_actions.push(['later', 'read']);
+  expect(await choices()).toEqual(['off', 'allow', 'allow', 'allow', 'allow', 'allow', 'ask']);
+  expect(await operations.permissions.named_in_script([account], 'use("later")')).toMatchObject([
+    { account_id: account, tools: [{ tool: 'later' }] },
+  ]);
+});
+
 test('an action reaches the service only as the permissions of its account say', async () => {
   check_request_words();
   const phone = invented_phone();
@@ -452,6 +498,17 @@ test('an action reaches the service only as the permissions of its account say',
   const listed = (await call('GET', `/accounts/${account}/tools`)).json();
   expect(listed.account.permission).toBe('custom');
   expect(listed.tools.map((tool: any) => tool.choice)).toEqual(['allow', 'allow', 'allow', 'ask']);
+
+  // Custom from Always allow still uses the effect of a later tool.
+  connector.extra_actions = [
+    ['another_read', 'read'],
+    ['another_write', 'write'],
+  ];
+  expect((await operations.tools(account)).tools.slice(-2).map((t) => t.choice)).toEqual([
+    'allow',
+    'ask',
+  ]);
+  connector.extra_actions = [];
 
   // Off also stops an ask that waited, and Dangerous mode does not open it.
   const held = await run('unlabelled');
