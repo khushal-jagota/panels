@@ -36,7 +36,7 @@ async function a_worker_type(url: string): Promise<string> {
     body: '{}',
     ...limit,
   });
-  assert.ok(added.ok, 'The Coding package was not added: ' + (await added.text()));
+  assert.ok(added.ok, 'Could not hire the Coding Manager: ' + (await added.text()));
   return 'coder';
 }
 export async function prepare_histories(url: string, machine_id: string) {

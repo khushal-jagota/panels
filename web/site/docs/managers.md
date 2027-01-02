@@ -11,7 +11,7 @@ It then does for that work what The Boss does for everything: it finds the work,
 - **You want it apart.** You talk about the launch in one chat and about your mail in another, and each has a page that shows how it goes.
 - **There is a lot of it.** A line of work that goes on for months has somebody who knows all of it.
 
-Ask The Boss: "Make a Manager for the launch in May." It asks you one to three easy questions, and begins. Managers run side by side. For code, there is a [[Packages|package]] with the steps ready from the start.
+Ask The Boss: "Make a Manager for the launch in May." It asks you one to three easy questions, and begins. Managers run side by side. For code, there is a [[Managers to hire|ready Manager]] with the steps ready from the start.
 
 ## It learns how you like things
 

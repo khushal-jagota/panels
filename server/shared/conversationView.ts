@@ -93,6 +93,22 @@ export interface BackgroundTaskEndedRowBody {
   task_status: string;
 }
 
+export interface MemoryStep {
+  label: string;
+  preview: string;
+  lines: string[];
+  slug?: string;
+  ended?: string;
+  failed?: boolean;
+  running?: boolean;
+}
+export interface MemoryActivity {
+  label: string;
+  preview: string;
+  running: boolean;
+  steps: MemoryStep[];
+}
+
 export interface PromptRowBody {
   kind: 'prompt';
   content: Array<ViewMessagePiece>;
@@ -103,6 +119,7 @@ export interface PromptRowBody {
   worker_step?: ViewWorkerStepOpener;
   /** Regular Staff added this text from the memory, with so many pages. */
   memory_pages?: number;
+  memory?: MemoryActivity;
 }
 
 export interface ViewWorkerStepOpener {

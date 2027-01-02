@@ -55,6 +55,7 @@ export type TranscriptRow =
       sentAtUnixMilliseconds: number;
       workerStep?: ViewWorkerStepOpener | null;
       memoryPages?: number;
+      memory?: import('./view/contracts').MemoryActivity;
     }
   | {
       key: string;

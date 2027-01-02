@@ -50,29 +50,29 @@ async function read_folder(inv: Invocation, folder: string): Promise<unknown> {
 export async function run_package_command(inv: Invocation): Promise<CommandResult> {
   const v = inv.values;
   const listed = `/api/packages/${encodeURIComponent(v.package_id ?? '')}`;
-  switch (inv.command.path[1]) {
+  switch (inv.command.path[2]) {
     case 'guide':
       return emit({ guide: PACKAGE_GUIDE }, v.as_json, PACKAGE_GUIDE.trimEnd());
     case 'list': {
       const data: PackageListResponse = await send(inv, 'GET', '/api/packages');
       const rows = data.packages.map(
         (row) =>
-          `${row.id} · ${row.title}${row.official ? ' · Official' : ''}${row.added_manager_id ? ' · Added' : ''}\n  ${row.line}`,
+          `${row.id} · ${row.title}${row.official ? ' · Official' : ''}${row.added_manager_id ? ' · Hired' : ''}\n  ${row.line}`,
       );
       if (data.list_error) rows.push(data.list_error);
-      return emit(data, v.as_json, rows.join('\n') || 'No packages.');
+      return emit(data, v.as_json, rows.join('\n') || 'No ready Managers.');
     }
     case 'show': {
       const data: PackageResponse = await send(inv, 'GET', listed);
       return emit(data, v.as_json, json(data, { indent: 2 }));
     }
-    case 'add': {
+    case 'hire': {
       const data = await send(inv, 'POST', `${listed}/add`, { json_body: {} });
-      return emit(data, v.as_json, `Added · ${data.manager.title} · ${data.manager.id}`);
+      return emit(data, v.as_json, `Hired · ${data.manager.title} · ${data.manager.id}`);
     }
     default: {
       const manager = inv.environment.REGULAR_STAFF_MANAGER_ID;
-      if (!manager) return fail_validation(inv, 'Only a Manager can write its own package.');
+      if (!manager) return fail_validation(inv, 'Only a Manager can write its own draft.');
       const data: ManagerPackageResponse = await send(
         inv,
         'PUT',

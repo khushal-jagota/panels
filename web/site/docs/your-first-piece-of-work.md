@@ -5,7 +5,7 @@ Say what you want done, and your agents start. What needs you comes back to you,
 
 ## The setup asks for it
 
-After you [[Install it|install Regular Staff]], the app opens its setup. You choose your agents, then a model and a look for [[The Boss]], the agent that you give work to. If you want your agents to work on code, add the Coding [[Packages|package]]. It brings a [[Managers|Manager]] that looks after your code. For all other work, you add nothing. With Coding, you also connect GitHub. You choose your code later, in Settings, Projects.
+After you [[Install it|install Regular Staff]], the app opens its setup. You choose your agents, then a model and a look for [[The Boss]], the agent that you give work to. If you want your agents to work on code, hire the [[Managers to hire|Coding Manager]]. It looks after your code. For all other work, you add nothing. With Coding, you also connect GitHub. You choose your code later, in Settings, Projects.
 
 The last step says **Give The Boss a first task.** One sentence is enough. You can change all the earlier choices later.
 

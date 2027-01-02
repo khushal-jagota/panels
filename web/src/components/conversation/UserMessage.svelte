@@ -22,7 +22,9 @@
   import { RESEND_RECORDED_MESSAGE, type ResendRecordedMessage } from '../../lib/conversation/resendRefused';
   import { getContext } from 'svelte';
   import { localMediaOf, sentAttachmentsOf, type LocalMediaPiece } from '../../lib/conversation/localSentMedia';
-  let { presentationRowKey = null, row = null, local = null, conversationId, ownSenderLabel = null, onStopDrawingMessage, onSendAgain }: {
+  import MemoryRow from "./items/MemoryRow.svelte";
+  let { full = false, presentationRowKey = null, row = null, local = null, conversationId, ownSenderLabel = null, onStopDrawingMessage, onSendAgain }: {
+    full?: boolean;
     presentationRowKey?: string | null;
     row?: PromptRow | null;
     local?: SentMessage | null;
@@ -208,7 +210,9 @@
 {/snippet}
 <article bind:this={root} class={label === null ? 'chat-u' : 'chat-system'} class:restored={local?.restored && !row} data-undelivered={undelivered ? "" : undefined} data-conversation-accepted={row?.kind === "prompt" || (local && homeHasTheSend(local)) ? "true" : undefined} data-conversation-sending={local && !local.restored && isSending(local) ? "true" : undefined} data-conversation-row={row?.kind} data-conversation-outgoing={local?.messageId}
   data-conversation-held-row={held ? (held.heldPromptId ? `held:${held.heldPromptId}` : `local:${local?.messageId}`) : undefined} data-local-video-send={upload ? local?.messageId : undefined}>
-  {#if fromRegularStaff}
+  {#if row?.kind === "prompt" && row.memory}
+    <MemoryRow activity={row.memory} {full} original={panelsMessageWords} />
+  {:else if fromRegularStaff}
     <ConversationItem icon="panels" label={memoryPages === undefined ? "Regular Staff system" : memoryPages === 0 ? "The memory added how to work with you" : `The memory added ${memoryPages} ${memoryPages === 1 ? "page" : "pages"}`} details={panelsMessageWords}
       ended={agentOutcome} failed={agentFailure !== null} data-conversation-message-from="panels"/>
   {:else if label !== null}

@@ -7,7 +7,7 @@ It is easy now to have a website made. The work starts the day after: a reader f
 
 ## A newsletter that keeps going
 
-You want readers of your website to sign up for a newsletter. You add the [[Packages|Coding package]] and tell the [[Managers|Manager]] of your website.
+You want readers of your website to sign up for a newsletter. You hire the [[Managers to hire|Coding Manager]] and tell the [[Managers|Manager]] of your website.
 
 1. A [[Workers|Worker]] plans a box that opens over the page. You want it at the end of each article, so you send the plan back. Nothing is built yet.
 2. The Worker builds it. The Manager signs up as a test, sees that nothing says "it worked", and sends the box back.

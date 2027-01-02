@@ -20,6 +20,7 @@ import type { LookupKind } from '../projection_contracts.ts';
 import type { ConversationViewLens, ViewHistoryScope, ViewPageCursor } from '../contracts.ts';
 import { FACTS_VERSION } from '../../record/data/facts.ts';
 import { TRANSCRIPT_KINDS, read_items, read_calls, type Fact } from './items.ts';
+import { add_memory, is_memory_call } from './memory.ts';
 import { HISTORY_PAGE_ITEMS, TIMELINE_TURN_BATCH } from '../configuration.ts';
 
 type Position = { sequence: number };
@@ -345,6 +346,7 @@ export class Selection {
         fact.changed_sequence = Math.max(fact.changed_sequence, linked);
       }
     }
+    for (const row of events) add_memory(this.sql, this.id, row, this.latest);
     return layout(first, last, events, prior);
   }
   private sources(
@@ -572,11 +574,15 @@ export class Selection {
           break;
         }
         case 'tool_call_started':
-          if (e.sends_message) return;
+          if (e.sends_message || is_memory_call(e.payload)) return;
           tool = e.payload.tool_call_id;
           break;
         case 'tool_call_finished':
-          if (e.payload.tool_call_id !== tool) return;
+          if (
+            e.payload.tool_call_id !== tool ||
+            (prior.tool?.payload.kind === 'tool_call_started' && is_memory_call(prior.tool.payload))
+          )
+            return;
           tool = null;
           break;
         case 'agent_message':
@@ -696,12 +702,19 @@ export class Selection {
       const prior = new Set<number>();
       const events = this.sql.all<Fact>(
         `SELECT kind,sequence,CASE WHEN kind='tool_call_finished' THEN json_remove(payload,'$.detail') ELSE payload END AS payload FROM conversation_events WHERE conversation_id=? AND sequence BETWEEN ? AND ?
-        AND kind IN (${OUTCOME_KINDS_SQL},'tool_call_finished','background_task_started','background_task_ended','credential_request','connection_card','answer_applied')`,
+        AND kind IN (${OUTCOME_KINDS_SQL},'tool_call_started','tool_call_finished','background_task_started','background_task_ended','credential_request','connection_card','answer_applied')`,
         [this.id, Math.max(after + 1, s.first), s.last],
       );
       for (const row of events) {
         const payload = decode(row.kind, row.payload);
         const effect = event_effect(payload);
+        if (payload.kind === 'tool_call_started' && is_memory_call(payload)) {
+          const anchor = this.sql.get<Position>(
+            "SELECT sequence FROM conversation_events WHERE conversation_id=? AND kind='prompt' AND sequence<? AND json_extract(payload,'$.memory_pages') IS NOT NULL ORDER BY sequence DESC LIMIT 1",
+            [this.id, row.sequence],
+          );
+          if (anchor) prior.add(anchor.sequence);
+        }
         if (effect.sender_message_id)
           prior.add(
             message_sequence(this.sql, this.id, effect.sender_message_id, row.sequence) ?? 0,

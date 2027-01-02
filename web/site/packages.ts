@@ -28,9 +28,9 @@ function draw_list(): void {
   const query = search.value.trim().toLowerCase();
   const found = cards.filter((card) => [card.title, card.line, ...card.workers].join(" ").toLowerCase().includes(query));
   const group = (title: string, members: Card[]) => members.length ? html`<h2>${title}</h2>${members.map(card_row)}` : null;
-  list.innerHTML = html`${group("By Regular Staff", found.filter((card) => card.official))}${group("Community packages", found.filter((card) => !card.official))}${
+  list.innerHTML = html`${group("By Regular Staff", found.filter((card) => card.official))}${group("Managers from the community", found.filter((card) => !card.official))}${
     found.length ? null : html`<p class="none">Nothing here for “${search.value.trim()}”.</p>`}${
-    query ? null : row(OWN, html`<span class="face plus">${PLUS}</span>`, html`Make your own`, "Turn a Manager into a package.")}`.text;
+    query ? null : row(OWN, html`<span class="face plus">${PLUS}</span>`, html`Share a Manager`, "Share how one of your Managers works.")}`.text;
   paint_characters();
 }
 
@@ -67,19 +67,19 @@ function package_text(card: Card): Html {
   const soon = card.example?.coming_soon;
   return html`<div class="inside">${picture(card, 300, 2.9, "hero-pic")}<div class="ihead"><h2>${card.title}${seal(card)}</h2>${
     soon ? html`<span class="soon">Coming soon</span>` : html`<a class="felt-key" href="${DOWNLOAD}">Download for macOS</a>`}</div><p class="iline">${card.line}</p>${
-    soon ? null : html`<p class="have">For Apple Silicon Macs with macOS 15 or newer. On Linux? <a href="${GUIDE}">Read the install guide</a>.</p><p class="have">Have it already? Add it in <b>Settings</b>, <b>Packages</b>.</p>`}<div class="body"></div></div>`;
+    soon ? null : html`<p class="have">For Apple Silicon Macs with macOS 15 or newer. On Linux? <a href="${GUIDE}">Read the install guide</a>.</p><p class="have">Already use Regular Staff? Hire this Manager in <b>Settings</b> → <b>Managers to hire</b>.</p>`}<div class="body"></div></div>`;
 }
-const MAKE = html`<div class="make"><h2>Make your own</h2><p>In Regular Staff, tell one of your Managers this. It writes the package, and you decide if other people can add it.</p><span class="say">Turn yourself into a package.</span></div>`;
+const MAKE = html`<div class="make"><h2>Share a Manager</h2><p>Send this message to one of your Managers in Regular Staff. It writes a draft. You decide whether to publish it for others to hire.</p><span class="say">Write a draft so other people can hire a Manager that works like you.</span></div>`;
 async function draw_detail(): Promise<void> {
   const card = open_card();
   detail_drawn = true;
-  detail.innerHTML = html`<button class="back" data-back>${BACK}Packages</button>${card ? package_text(card) : MAKE}`.text;
+  detail.innerHTML = html`<button class="back" data-back>${BACK}Managers to hire</button>${card ? package_text(card) : MAKE}`.text;
   paint_characters();
   if (!card) return;
   const body = detail.querySelector(".body")!, read = await read_inside(card).catch(() => null);
   if (!body.isConnected) return;
   inside = read;
-  body.innerHTML = (read ? inside_text(read) : html`<p class="failed">This package did not load. Try again later.</p>`).text;
+  body.innerHTML = (read ? inside_text(read) : html`<p class="failed">This Manager did not load. Try again later.</p>`).text;
 }
 
 function pick(id: string): void {

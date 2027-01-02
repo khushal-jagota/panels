@@ -38,7 +38,7 @@
   {#if prompt?.kind === 'prompt' && prompt.workerStep && !local}<WorkerStepMessage opener={prompt.workerStep} lens={reader.lens} conversationId={reader.id}/>
   {:else if prompt?.kind === 'prompt_refused' && prompt.workerStep && !local}<WorkerStepMessage opener={prompt.workerStep} lens={reader.lens} conversationId={reader.id} outcome={{ kind: "refused", reason: workerStepRefusal(prompt.reason, prompt.sentence), detail: prompt.sentence }}/>
   {:else if prompt?.kind === 'prompt_uncertain' && prompt.workerStep && !local}<WorkerStepMessage opener={prompt.workerStep} lens={reader.lens} conversationId={reader.id}/>
-  {:else if prompt || local}{#key presentationAttempt}<UserMessage presentationRowKey={item?.key ?? null} row={prompt} {local} conversationId={reader.id} {ownSenderLabel} {onStopDrawingMessage} {onSendAgain}/>{/key}{:else if error}<p class="c2-message-load-note" role="status">{error}</p>{/if}
+  {:else if prompt || local}{#key presentationAttempt}<UserMessage full={reader.lens === "full"} presentationRowKey={item?.key ?? null} row={prompt} {local} conversationId={reader.id} {ownSenderLabel} {onStopDrawingMessage} {onSendAgain}/>{/key}{:else if error}<p class="c2-message-load-note" role="status">{error}</p>{/if}
 </SkeletonRegion>
 <style>
   .c2-message-load-note { margin: 0; color: var(--cv-t3); font-family: var(--cv-font); font-size: var(--cv-type-meta); line-height: var(--cv-leading-meta); }

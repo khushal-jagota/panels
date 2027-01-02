@@ -43,7 +43,11 @@ export function tool_call_started(
       id: given.id,
       title: shortened(given.command, TOOL_CALL_TITLE_MAXIMUM_CHARACTERS),
       tool_kind: 'execute',
-      detail: given.cwd,
+      detail:
+        given.command.length > TOOL_CALL_TITLE_MAXIMUM_CHARACTERS &&
+        /\bstaff\s+memory\s+use\b/.test(given.command)
+          ? JSON.stringify({ command: without_known_keys(given.command), cwd: given.cwd })
+          : given.cwd,
     };
   }
   if (item.type === 'fileChange') {

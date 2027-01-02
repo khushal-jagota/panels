@@ -49,6 +49,7 @@
     "typescript": "5.9.3",
     "vitest": "4.1.10",
     "prettier": "3.10.0",
+    "prosemirror-model": "1.26.0",
     "@types/web-push": "3.6.4",
     "@types/ws": "8.18.1",
     "@types/yauzl": "3.4.0",
