@@ -6,7 +6,7 @@ Every part that needs a date uses the same small month, the same reader of typed
 
 - `SmallMonth.svelte` shows one month. Its place says which days have a mark, which day has a ring and which days stand on a band, and gets back the day that a person pressed. The arrow keys move over days and weeks, Home and End go to the ends of the week, and Page Up and Page Down move a month, or a year with Shift.
 - `DateField.svelte` is a field for a typed date with the small month under it. If its place takes a time, a line says which date and time it understood and which words it leaves out. Without a time, the month and its ring show the date. Enter takes the date. Escape goes from the month to the field, and from there to the place, which closes the popover that it put around the field.
-- `createDateSettings` gives the settings of the person and the time now in their zone. `saveDateSettings` changes them.
+- `createDateSettings` gives the settings of the person, the zone that counts on this screen and the time now in it. `saveDateSettings` changes them.
 
 ## The reader
 
@@ -18,9 +18,11 @@ Days are text such as `2027-01-15` and times are text such as `13:00`. They are 
 
 ## What a person chose
 
-`server/person_choices/` keeps one value for each person and name. The date settings are the first day of the week, 12 or 24 hours, and the time zone. The time zone is empty until the person chose one, and then screens use the zone of the device.
+`server/person_choices/` keeps one value for each person and name. The date settings are the first day of the week, 12 or 24 hours, and the time zone. The time zone is empty until the person chose one, and a person can make it empty again. Then a screen uses the zone of its device, and sees within a minute that the device moved.
 
-A part that must hear a change, such as a new time zone, hands a listener to `person_choices` in `server/areas.ts`. The listener runs in the same database write as the change, so both are saved or neither is.
+The home also keeps the zone of the device that the person used last. A window tells it when the person uses the window again, and only if the home knows another zone. `time_zone_of` gives the zone that counts at home: the chosen one, or else the one of the last device. It is null until a device told its zone.
+
+A part that must hear when this zone changes hands a listener to `date_settings_routes` in `server/areas.ts`. The listener runs in the same database write as the change, so both are saved or neither is.
 
 A screen reads and changes the settings of its own person. The Boss can change them when that person wrote to it.
 

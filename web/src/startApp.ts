@@ -14,6 +14,7 @@ import { desktopBridge } from "./desktop/bridge";
 import { wasSharingFor } from "./desktop/homeSharing";
 import { pictureUrl } from "./lib/sidebarCards";
 import { keepPushSubscription } from "./lib/pushSubscription";
+import { tellDeviceZone } from "./lib/dates/deviceZone";
 import { followInstallPrompt } from "./lib/phone/installedApp.svelte";
 import { registerServiceWorker } from "./lib/serviceWorkerRegistration";
 import { readUpdateSession, startingUpdateProgress, takeDesktopUpdateDone } from "./lib/updates/cover";
@@ -28,6 +29,7 @@ const drivers = queryClient.prefetchQuery(queries.drivers());
 
 registerServiceWorker();
 followInstallPrompt();
+tellDeviceZone();
 
 // Fonts and marks load on first draw and land after the page, which moved the first Ticket page.
 const whenIdle = (work: () => void) => {

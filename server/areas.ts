@@ -51,7 +51,6 @@ import { routes as startingFiles } from './starting_files/routes.ts';
 import { routes as agentAccess } from './agent_access/routes.ts';
 import { routes as chief_changes } from './chief_changes/routes.ts';
 import { routes as dangerous_mode } from './dangerous_mode/routes.ts';
-import { person_choices } from './person_choices/index.ts';
 import { date_settings_routes } from './person_choices/date_settings.ts';
 import { initialize_notifications } from './notifications/data.ts';
 import { close_orphaned_home_worker_setups } from './tickets/core/worker_setups.ts';
@@ -133,7 +132,6 @@ export function createAreasRuntime(
   }
   let managerPackages: ResourceProvider;
   let ticketStarts: ResourceProvider;
-  const choices = person_choices([]);
   const conversation = createConversationRuntime();
   const previews = createPreviewRoutes();
   let publication: SignalPublicationCoordinator | undefined;
@@ -241,7 +239,7 @@ export function createAreasRuntime(
         { prefix: '/api', routes: startingFiles },
         { prefix: '/api', routes: chief_changes },
         { prefix: '/api', routes: dangerous_mode },
-        { prefix: '/api', routes: date_settings_routes(choices) },
+        { prefix: '/api', routes: date_settings_routes([]) },
         ...boss_chat_settings.map((routes) => ({ prefix: '/api', routes })),
         { prefix: '/api', routes: home_setup },
         { prefix: '/api', routes: tickets },

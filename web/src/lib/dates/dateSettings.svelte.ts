@@ -3,23 +3,27 @@ import { FIRST_DATE_SETTINGS, momentIn, type DateSettings } from "../../../../se
 import { createQuery } from "../createQuery";
 import { mutateJson } from "../mutate";
 import { queries } from "../queryCatalogue";
+import { deviceZone } from "./deviceZone";
 
+/** Also when the window gets the focus, because a device sleeps and moves. */
 const eachMinute = createSubscriber((update) => {
   let timer: ReturnType<typeof setTimeout>;
   const wait = () => { timer = setTimeout(() => { update(); wait(); }, 60_000 - Date.now() % 60_000); };
   wait();
-  return () => clearTimeout(timer);
+  window.addEventListener("focus", update);
+  return () => { clearTimeout(timer); window.removeEventListener("focus", update); };
 });
 
 /** The date settings of this person and the time now in their zone. Call it while a component starts. */
 export function createDateSettings() {
   const query = createQuery(() => queries.dateSettings());
   const chosen = $derived(query.data ?? FIRST_DATE_SETTINGS);
-  const zone = $derived(chosen.time_zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const zone = () => { eachMinute(); return chosen.time_zone ?? deviceZone(); };
   return {
-    /** `time_zone` is null until this person chose one. Then `now` follows the device. */
-    get chosen() { return chosen; },
-    get now() { eachMinute(); return momentIn(zone); },
+    get chosen(): DateSettings { return chosen; },
+    /** The zone that counts here: the chosen one, or else the zone of this device. */
+    get zone() { return zone(); },
+    get now() { return momentIn(zone()); },
   };
 }
 

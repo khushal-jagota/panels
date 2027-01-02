@@ -12,8 +12,7 @@ import { application_schema_seed } from '../core/database/admission.ts';
 import { createDatabaseFromSeed } from '../core/database/index.ts';
 import { installCompatibility } from '../core/http/compatibility.ts';
 import { installMiddleware } from '../core/http/middleware.ts';
-import { date_settings_routes, TIME_ZONE } from './date_settings.ts';
-import { person_choices } from './index.ts';
+import { date_settings_routes, time_zone_of } from './date_settings.ts';
 
 const SCREEN = {
   'x-regular-staff-client': JSON.stringify({
@@ -23,7 +22,7 @@ const SCREEN = {
   }),
 };
 
-test('a listener hears each new time zone in the same write, and no other change', async () => {
+test('a listener hears each new zone that counts in the same write, and no other change', async () => {
   const root = mkdtempSync(join(tmpdir(), 'panels-date-settings-'));
   const path = join(root, 'test.sqlite');
   const database = createDatabaseFromSeed(path, application_schema_seed, () => {});
@@ -38,35 +37,62 @@ test('a listener hears each new time zone in the same write, and no other change
     rmSync(root, { recursive: true, force: true });
   });
   const heard: unknown[] = [];
-  const choices = person_choices([
-    {
-      name: TIME_ZONE,
-      changed(_tx, person, value) {
-        heard.push([person.id, value]);
-        if (value === 'Asia/Tokyo') throw new Error('the part refuses');
-      },
-    },
-  ]);
   installCompatibility(app);
   installMiddleware(app, config);
   registerArea(
     app,
-    { prefix: '/api', routes: date_settings_routes(choices) },
+    {
+      prefix: '/api',
+      routes: date_settings_routes([
+        (_tx, person, zone) => {
+          heard.push([person.id, zone]);
+          if (zone === 'Asia/Tokyo') throw new Error('the part refuses');
+        },
+      ]),
+    },
     { database, config, clock: buildClock(config) },
   );
   const read = async () =>
     (await app.inject({ url: '/api/date-settings', headers: SCREEN })).json();
-  const save = async (payload: object, headers: Record<string, string> = SCREEN) =>
-    (await app.inject({ method: 'PATCH', url: '/api/date-settings', headers, payload })).statusCode;
+  const send = async (
+    method: 'PATCH' | 'PUT',
+    path: string,
+    payload: object,
+    headers: Record<string, string> = SCREEN,
+  ) =>
+    (await app.inject({ method, url: `/api/date-settings${path}`, headers, payload })).statusCode;
+  const save = (payload: object, headers?: Record<string, string>) =>
+    send('PATCH', '', payload, headers);
+  const device = (time_zone: string, headers?: Record<string, string>) =>
+    send('PUT', '/device-time-zone', { time_zone }, headers);
 
-  expect(await read()).toEqual({ first_day: 'monday', hours: 24, time_zone: null });
+  const first = { first_day: 'monday', hours: 24, time_zone: null, device_time_zone: null };
+  expect(await read()).toEqual(first);
   expect(await save({ first_day: 'sunday', hours: 12 })).toBe(200);
   expect(heard).toEqual([]);
+
+  expect(await device('Europe/Lisbon')).toBe(200);
+  expect(await device('Europe/Lisbon')).toBe(200);
+  expect(heard.splice(0)).toEqual([['owner', 'Europe/Lisbon']]);
   expect(await save({ time_zone: 'Europe/Berlin' })).toBe(200);
-  expect(await save({ time_zone: 'Europe/Berlin' })).toBe(200);
-  expect(heard).toEqual([['owner', 'Europe/Berlin']]);
+  expect(heard.splice(0)).toEqual([['owner', 'Europe/Berlin']]);
+  // The chosen zone counts, so a device that moves changes nothing now.
+  expect(await device('America/Lima')).toBe(200);
+  expect(heard).toEqual([]);
+  expect(await save({ time_zone: null })).toBe(200);
+  expect(heard.splice(0)).toEqual([['owner', 'America/Lima']]);
+
   expect(await save({ hours: 24, time_zone: 'Asia/Tokyo' })).toBe(500);
   expect(await save({ time_zone: 'Europe/Nowhere' })).toBe(400);
   expect(await save({ hours: 24 }, {})).toBe(400);
-  expect(await read()).toEqual({ first_day: 'sunday', hours: 12, time_zone: 'Europe/Berlin' });
+  expect(await device('Europe/Oslo', {})).toBe(400);
+  expect(await read()).toEqual({
+    first_day: 'sunday',
+    hours: 12,
+    time_zone: null,
+    device_time_zone: 'America/Lima',
+  });
+  expect(database.read((sql) => time_zone_of(sql, { kind: 'person', id: 'owner' }))).toBe(
+    'America/Lima',
+  );
 });

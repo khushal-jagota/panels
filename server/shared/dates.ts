@@ -18,6 +18,10 @@ export interface DateSettings {
   /** An IANA name such as `Europe/Berlin`. Null until this person chose one. */
   readonly time_zone: string | null;
 }
+export interface SavedDateSettings extends DateSettings {
+  /** The zone of the device that this person used last. Null until one told it. */
+  readonly device_time_zone: string | null;
+}
 export const FIRST_DATE_SETTINGS: DateSettings = {
   first_day: 'monday',
   hours: 24,
