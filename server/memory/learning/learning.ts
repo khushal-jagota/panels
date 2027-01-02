@@ -1,6 +1,14 @@
+import {
+  document_heading,
+  document_parts,
+  result_hash,
+  replace_old_pages,
+  has_old_page,
+} from './pending_html.ts';
+import { html_path } from './html.ts';
 import { Media } from './media.ts';
 import { question_group } from '../agents/agents.ts';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 import { PlannerError } from '../../core/contracts.ts';
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
@@ -65,7 +73,7 @@ const quotations = (point: string) =>
 // Keep the full results with their provenance. The ingest gate decides what to file.
 function document_items(
   work: Work,
-  files: ReturnType<typeof read_proposal_files>[],
+  files: Awaited<ReturnType<typeof read_proposal_files>>[],
   points: readonly string[],
   queued: QueuedResults,
 ) {
@@ -78,11 +86,9 @@ function document_items(
       ...(files[index] ?? []),
     ].entries()) {
       const key = `${proposal.field}-${file + 1}`;
-      results[key] = createHash('sha256')
-        .update(JSON.stringify([proposal.label, path, text]))
-        .digest('hex');
+      results[key] = result_hash(proposal.label, path, text);
       if (queued[key] === results[key]) continue;
-      const parts = text.match(/[\s\S]{1,64000}/gu) ?? [];
+      const parts = document_parts(text);
       for (const [i, part] of parts.entries()) {
         const document = {
           worker: work.id,
@@ -92,16 +98,12 @@ function document_items(
           date: work.date,
           result: proposal.label,
           path,
+          ...(html_path(path) && { page_text: true }),
           part: i + 1,
           total: parts.length,
           text: part,
         };
-        items.push(
-          '### Thing ' +
-            ++n +
-            '\nFinished work. Attribute to the document.\n' +
-            JSON.stringify(document),
-        );
+        items.push('### Thing ' + ++n + `\n${document_heading}\n` + JSON.stringify(document));
       }
     }
   }
@@ -139,6 +141,7 @@ export class Learning {
   readonly #check_of_pages: PageCheck;
   readonly #writer: GuidanceWriter;
 
+  #checked_html = false;
   #wait_until = 0;
   #links_are_due = false;
   #agent_changes = 0;
@@ -239,6 +242,10 @@ export class Learning {
     if (went_back_to !== null) {
       this.#queue.do_again(went_back_to);
       this.#options.memory.later_work_is_queued();
+    }
+    if (!this.#checked_html) {
+      this.#queue.resume_old_pages();
+      this.#checked_html = true;
     }
     for (;;) {
       const { ready } = this.#options.memory;
@@ -427,7 +434,7 @@ export class Learning {
       this.#queue.add({ kind: 'remove', subject_id: IDEAS, moment: date }, now);
   }
 
-  #inputs({ kind, subject_id, moment }: QueuedWork, time_zone: string) {
+  async #inputs({ kind, subject_id, moment }: QueuedWork, time_zone: string, media_only = false) {
     const media = new Media();
     const source = this.#read((sql): Work | null => {
       const table = kind === 'ticket' ? 'tickets' : 'managers';
@@ -437,9 +444,9 @@ export class Learning {
         : read_day_work(sql, subject_id, moment, time_zone, media);
     });
     if (!source) return null;
-    const files = source.proposals.map((p) =>
-      read_proposal_files(this.#options, source.id, p, media),
-    );
+    const files = [];
+    for (const p of source.proposals)
+      files.push(await read_proposal_files(this.#options, source.id, p, media, media_only));
     return { source, files, media };
   }
   async #collect(work: QueuedWork, time_zone: string, source: Work, media: Media) {
@@ -460,7 +467,7 @@ export class Learning {
     const { read_until, note } =
       kind === 'ticket' ? this.#queue.ticket_before(work) : { read_until: null, note: null };
     const own_note = work.note ?? note;
-    const input = this.#inputs(work, time_zone);
+    const input = await this.#inputs(work, time_zone);
     if (input === null) return { work, points: [], note: null };
     const { source, media } = input;
     await this.#collect(work, time_zone, source, media);
@@ -564,7 +571,7 @@ export class Learning {
   async #keep_original(
     slug: string,
     work: Pick<Work, 'lines' | 'proposals'>,
-    files: ReturnType<typeof read_proposal_files>[],
+    files: Awaited<ReturnType<typeof read_proposal_files>>[],
   ): Promise<void> {
     const pages = this.#pages;
     for (const [index, lines] of original_parts(work.lines).entries())
@@ -680,8 +687,22 @@ export class Learning {
   }
   async #file(work: QueuedWork, ready: Ready) {
     const note = work.note!;
-    const { words, points } = this.#queue.pending(note);
-    if (points === null) return this.#queue.reread(work);
+    const saved_note = this.#queue.pending(note);
+    const { words, results = {} } = saved_note;
+    if (saved_note.points === null) return this.#queue.reread(work);
+    let points = saved_note.points;
+    if (has_old_page(points)) {
+      const replacement = await replace_old_pages(points, results, this.#pages, note, (path) =>
+        this.#read((sql) =>
+          sql.all<{ html: string }>(
+            "SELECT html FROM ticket_filed_html WHERE ticket_id=? AND (path=? OR path||'.html'=?)",
+            [work.subject_id, path, path],
+          ),
+        ).map((row) => row.html),
+      );
+      points = replacement.points;
+      this.#queue.file(work, this.#now, note, words, points, replacement.results);
+    }
     const remaining: string[] = [];
     let next = last_number(points);
     const projects = this.#projects(work);
@@ -700,7 +721,7 @@ export class Learning {
         start++;
       }
       const has_files = batch.some((p) => /^### Thing \d+\nContext files: /.test(p));
-      const input = has_files ? this.#inputs(work, ready.time_zone) : null;
+      const input = has_files ? await this.#inputs(work, ready.time_zone, true) : null;
       if (input) await this.#collect(work, ready.time_zone, input.source, input.media);
       const files = has_files
         ? await (input?.media ?? new Media()).prepare(

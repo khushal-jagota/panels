@@ -1,3 +1,4 @@
+import { has_old_page } from './pending_html.ts';
 import { randomUUID } from 'node:crypto';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { LessonNotUsed } from '../contracts.ts';
@@ -84,6 +85,16 @@ export class LearningQueue {
       ),
     );
     if (!queued) this.add({ kind: 'guidance', subject_id, moment: randomUUID() }, now);
+  }
+  resume_old_pages(): void {
+    const held = this.#database.read((sql) =>
+      sql.all<QueuedWork>(
+        "SELECT * FROM learning_work WHERE kind='ticket' AND note IS NOT NULL AND (state='set_aside' OR (state='file' AND attempts>0))",
+      ),
+    );
+    for (const work of held)
+      if (has_old_page(this.pending(work.note!).points ?? []))
+        this.#change(work, "state='file',attempts=0,next_try_at=0", []);
   }
   next(now: number): QueuedWork[] {
     const rows = this.#database.read((sql) =>
