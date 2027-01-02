@@ -86,11 +86,18 @@
   }
   const runRows = $derived.by(() => {
       const rows = new Map<string, ToolCallRowType[]>();
-      for (const item of [...everyItem.values()].sort(compareItems)) {
-          if (item.kind !== 'row' || item.row_kind !== 'tool_call' || item.work_group_key === null || item.body.kind !== 'inline') continue;
-          const row = rowForBody(item, item.body.value);
+      const toolItems: (ConversationViewItem & { kind: 'row' })[] = [];
+      for (const item of everyItem.values()) {
+          if (item.kind === 'row' && item.row_kind === 'tool_call' && item.work_group_key !== null && item.body.kind === 'inline')
+              toolItems.push(item);
+      }
+      toolItems.sort(compareItems);
+      for (const item of toolItems) {
+          const row = rowForBody(item, item.body.kind === 'inline' ? item.body.value : null as never);
           if (row.kind !== 'tool_call') continue;
-          rows.set(item.work_group_key, [...(rows.get(item.work_group_key) ?? []), row]);
+          let list = rows.get(item.work_group_key!);
+          if (list === undefined) rows.set(item.work_group_key!, (list = []));
+          list.push(row);
       }
       return rows;
   });
@@ -142,7 +149,7 @@
   }
   function workingNote(item: ConversationViewRow): boolean {
       const body = item.body.kind === 'inline' ? item.body.value : null;
-      return !(body?.kind === 'agent_message' && body.to_owner) && isWorkingNote(reader, item);
+      return !(body?.kind === 'agent_message' && body.to_owner) && isWorkingNote(reader, item, everyItem);
   }
   const presentation = $derived.by(() => {
       const result = new Set<string>();
@@ -306,7 +313,7 @@
       {/each}
     </div>
   {/snippet}
-  <ProjectedRow again={attempts.repeated.has(item.source_sequence)} {activityUncertain} {destinationName} {item} {reader} {models} {ownSenderLabel} {openRows} {wholeDetails}
+  <ProjectedRow again={attempts.repeated.has(item.source_sequence)} {activityUncertain} {destinationName} {item} {reader} {everyItem} {models} {ownSenderLabel} {openRows} {wholeDetails}
     {nested} taskDetails={tasks ? children : undefined} onEmptyEnding={(reference)=>emptyEndings.set(item.key,endingVersion(reference))}/>
 {/snippet}
 <!-- A mode switch removes the old page as one subtree, without row-by-row layout. -->
@@ -341,7 +348,7 @@
             <ToolRunSummary summary={summarizeToolRun(runRows.get(groupKey) ?? [], item.entry_count, countedRun(item))} open={openRuns.has(groupKey)} {activityUncertain} onToggle={() => toggleRun(groupKey)}>
               {#snippet steps()}
                 {#each runSteps.get(groupKey) ?? [] as step (step.key)}
-                  <ProjectedRow {activityUncertain} {destinationName} item={step} {reader} {models} {ownSenderLabel} {openRows} {wholeDetails} nested onEmptyEnding={() => {}}/>
+                  <ProjectedRow {activityUncertain} {destinationName} item={step} {reader} {everyItem} {models} {ownSenderLabel} {openRows} {wholeDetails} nested onEmptyEnding={() => {}}/>
                 {/each}
               {/snippet}
             </ToolRunSummary>

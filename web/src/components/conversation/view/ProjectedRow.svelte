@@ -5,7 +5,7 @@
   import SkeletonRegion from "../../SkeletonRegion.svelte";
   import { DiagnosticExpiredError, DIAGNOSTIC_EXPIRED_MESSAGE } from "../../../lib/conversation/diagnosticExpiry";
   import { parseDeferredViewBody } from '../../../lib/markdown/workerClient';
-  import type { ConversationViewRow, ViewRowBody, ViewBodyReference } from '../../../lib/conversation/view/contracts';
+  import type { ConversationViewItem, ConversationViewRow, ViewRowBody, ViewBodyReference } from '../../../lib/conversation/view/contracts';
   import type { ConversationViewReader } from '../../../lib/conversation/view/reader.svelte';
   import { isWorkingNote, rowForBody } from '../../../lib/conversation/view/presentation';
   import ConversationTranscript from '../ConversationTranscript.svelte';
@@ -19,13 +19,14 @@
   import type { BackendModel } from '../../../lib/conversation/wire';
   import type { SvelteMap, SvelteSet } from 'svelte/reactivity';
   let { again = false, activityUncertain = false,
-    destinationName, item, reader, models, ownSenderLabel, openRows, wholeDetails, onEmptyEnding, taskDetails, nested = false }: {
+    destinationName, item, reader, everyItem = undefined, models, ownSenderLabel, openRows, wholeDetails, onEmptyEnding, taskDetails, nested = false }: {
       taskDetails?: Snippet;
       again?: boolean;
       activityUncertain?: boolean;
     destinationName?: string;
       item: ConversationViewRow;
       reader: ConversationViewReader;
+      everyItem?: ReadonlyMap<string, ConversationViewItem>;
       models: readonly BackendModel[];
       ownSenderLabel: string | null;
       openRows: SvelteSet<string>;
@@ -45,7 +46,7 @@
   const presentationAttempt = $derived(reader.restorationAnchor?.key === item.key ? reader.restorationAttempt : 0);
   const body = $derived(item.body.kind === 'inline' ? item.body.value : deferred?.reference.body_id === item.body.reference.body_id && deferred.reference.version === item.body.reference.version ? deferred.body : null);
   const row = $derived(body === null ? null : rowForBody(item, body));
-  const workingNote = $derived(row?.kind === 'agent_message' && !row.toOwner && isWorkingNote(reader, item));
+  const workingNote = $derived(row?.kind === 'agent_message' && !row.toOwner && isWorkingNote(reader, item, everyItem));
   const commandName = $derived.by(() => {
       if (item.row_kind !== 'command_reply') return null;
       let found: { at: number; name: string } | null = null;
@@ -65,6 +66,10 @@
       && !reader.status.background_tasks.some(task => task.task_id === body.task_id));
   const turnDuration = $derived.by(() => {
       if (item.turn_key === null) return null;
+      if (everyItem !== undefined) {
+          const turn = everyItem.get(item.turn_key);
+          return turn?.kind === 'turn' ? turn.duration_seconds : null;
+      }
       for (const page of reader.pages)
           for (const each of page.items)
               if (each.kind === 'turn' && each.key === item.turn_key)
