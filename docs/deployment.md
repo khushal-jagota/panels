@@ -17,6 +17,8 @@ During a burst of staging merges, each workflow finishes its active run and keep
 
 A retry keeps the successful jobs in the same run. Each package check records the IDs and SHA-256 hashes of the ZIPs it read. The final receipt matches them to successful builds and records the attempt for each job. A replacement package needs fresh results from its consumers. The [retry procedure](../scripts/release-prep/README.md#retry-an-interrupted-release-check) keeps the two platforms independent.
 
+After publication, The Boss can [check the public joined Mac update](../ops/mac-executor/public-update-proof.md) on a disposable Mac before the User updates. This manual check uses the published signatures.
+
 The daily upgrade test reads [pinned release history](../server/environments/updates/installer/testing/release_history.txt). A new release cannot change that input for open pull requests. Staging pushes and scheduled server checks include the latest releases. Before publication, a separate job tests staging with the proposed release added. Its report does not affect qualification.
 
 Before merge, [release prep](../scripts/release-prep/README.md#check-the-selected-release) compares the selected tree with the pull request and test merge. The same receipt check runs before approval, immediately before merge and on main. The publisher verifies the uploaded package and evidence hashes while the release is still a draft.

@@ -66,15 +66,21 @@ export async function installed_mac_launcher(
   const runner_temp = process.env.RUNNER_TEMP!;
   assert.equal(base, join(runner_temp, basename(base)));
   assert.equal(dirname(await realpath(base)), await realpath(runner_temp));
-  const mode = process.env.MAC_LAUNCHER_QUALIFICATION;
+  const public_run = process.env.MAC_LAUNCHER_QUALIFICATION === 'public';
+  const mode = public_run ? 'developer-id' : process.env.MAC_LAUNCHER_QUALIFICATION;
   assert.ok(mode === 'developer-id' || mode === 'ad-hoc');
   assert.equal(
     mode === 'developer-id',
-    process.env.GITHUB_EVENT_NAME === 'push' && process.env.GITHUB_REF === 'refs/heads/main',
+    public_run ||
+      (process.env.GITHUB_EVENT_NAME === 'push' && process.env.GITHUB_REF === 'refs/heads/main'),
   );
   const inputs = JSON.parse(
     await readFile(join(base, 'evidence/qualification-inputs.json'), 'utf8'),
   );
+  if (public_run) {
+    assert.equal(process.env.GITHUB_EVENT_NAME, 'workflow_dispatch');
+    assert.equal(inputs.mode, 'public Mac');
+  }
   const original = await inspect(paths.app);
   assert.equal(
     original.bundle_sha256,
@@ -117,6 +123,9 @@ export async function installed_mac_launcher(
   evidence.joined = joined;
   await save();
   return {
+    async verify_unchanged() {
+      assert.deepEqual(await inspect(installed().app), original);
+    },
     async verify_rollback() {
       evidence.after_home_rollback = await inspect(installed().app);
       assert.deepEqual(evidence.after_home_rollback, joined);

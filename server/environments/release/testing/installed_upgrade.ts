@@ -57,7 +57,7 @@ interface Options {
   verify_rollback?(): Promise<void>;
 }
 
-async function wait_for(
+export async function wait_for(
   read: () => Promise<boolean>,
   description: string,
   poll_ms = 500,
@@ -143,7 +143,7 @@ function check_tool_result(path: string, stage: 'rollback' | 'retry') {
   }
 }
 
-async function machine_service_snapshot(label: string) {
+export async function machine_service_snapshot(label: string) {
   const execute = promisify(execFile);
   if (process.platform === 'linux') {
     const { stdout } = await execute('/usr/bin/systemctl', [
@@ -191,6 +191,35 @@ async function claude_version(folder: string): Promise<string | null> {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw error;
   }
+}
+
+export async function press_update(
+  page: import('playwright').Page,
+  install: string,
+  candidate: string,
+) {
+  const started = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      new URL(response.url()).pathname === '/api/updates/install',
+  );
+  await page
+    .locator('[data-shell-status]')
+    .getByRole('button', { name: install, exact: true })
+    .click();
+  const confirm = page.getByRole('dialog').getByRole('button', { name: 'Update', exact: true });
+  if (
+    (await Promise.race([
+      confirm.waitFor().then(() => 'dialog'),
+      started.then(() => 'started'),
+    ])) === 'dialog'
+  )
+    await confirm.click();
+  const accepted = await started;
+  assert.equal(accepted.ok(), true, await accepted.text());
+  const firstAttempt = (await accepted.json()).attempt;
+  assert.equal(firstAttempt.to_sha, candidate);
+  return firstAttempt;
 }
 
 export async function qualify_installed_upgrade(o: Options): Promise<void> {
@@ -305,27 +334,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
     let refusedHealth: { ready: false; error: string } | undefined;
     try {
       await missingMachine?.stop();
-      const started = page.waitForResponse(
-        (response) =>
-          response.request().method() === 'POST' &&
-          new URL(response.url()).pathname === '/api/updates/install',
-      );
-      await page
-        .locator('[data-shell-status]')
-        .getByRole('button', { name: labels.install, exact: true })
-        .click();
-      const confirm = page.getByRole('dialog').getByRole('button', { name: 'Update', exact: true });
-      if (
-        (await Promise.race([
-          confirm.waitFor().then(() => 'dialog'),
-          started.then(() => 'started'),
-        ])) === 'dialog'
-      )
-        await confirm.click();
-      const accepted = await started;
-      assert.equal(accepted.ok(), true, await accepted.text());
-      const firstAttempt = (await accepted.json()).attempt;
-      assert.equal(firstAttempt.to_sha, candidate);
+      const firstAttempt = await press_update(page, labels.install, candidate);
       failedAttemptId = firstAttempt.attempt_id;
       assert.ok(failedAttemptId);
       const activeFaultAttempt = async () => {
