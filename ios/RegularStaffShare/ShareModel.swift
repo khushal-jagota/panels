@@ -234,7 +234,10 @@ import Observation
                 finish()
             }
         } catch {
-            if mayHaveArrived { fail(.unconfirmed(sameID: true), "", .mayHaveArrived) }
+            if mayHaveArrived && keep(.retry, note: "") {
+                ShareFiles.clear()
+                finish()
+            } else if mayHaveArrived { fail(.unconfirmed(sameID: true), "", .mayHaveArrived) }
             else { fail(.refused, Undelivered.note("Not delivered", ServerConnectionFailure(error) == nil ? error.localizedDescription : "Your home could not be reached"), .neverLeft) }
         }
     }

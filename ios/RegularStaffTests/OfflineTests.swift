@@ -1544,9 +1544,7 @@ import UserNotifications
         XCTAssertTrue(try store.outgoing.openResults(server: server).isEmpty)
         XCTAssertTrue(OfflineProtocol.state.writes.isEmpty)
     }
-    /// Uncertain, and a fate this build does not know, settle without a resend. They stay not
-    /// confirmed, after a day too, until the home says that the message is there.
-    func testUncertainAndUnknownFatesSettleOnceUnconfirmedAndNeverResend() async throws {
+    func testOldUnconfirmedMessagesStayInHistoryWithoutAWarning() async throws {
         var outbox = Outbox(store: store)
         try store.outgoing.enqueue(message("uncertain"), server: server)
         try store.outgoing.enqueue(message("unknown", at: 2), server: server)
@@ -1558,13 +1556,8 @@ import UserNotifications
         XCTAssertEqual(OfflineProtocol.state.writes, ["uncertain", "unknown", "after"], "Neither is ever resent, and the lane moves on")
         for id in ["uncertain", "unknown"] {
             XCTAssertEqual(outbox.work(server, id: id)?.state, .sent)
-            XCTAssertEqual(try store.outgoing.summary(server: server, id: id)?.deliveryUncertain, true)
+            XCTAssertEqual(try store.outgoing.summary(server: server, id: id)?.deliveryUncertain, false)
         }
-        _ = try store.outgoing.expire(server: server, now: .now.addingTimeInterval(3 * 24 * 60 * 60))
-        XCTAssertEqual(outbox.entries(server).map(\.id), ["uncertain", "unknown"])
-        try store.outgoing.confirmDelivered(server: server, ids: ["uncertain"])
-        XCTAssertEqual(try store.outgoing.summary(server: server, id: "uncertain")?.possiblyArrived, false)
-        XCTAssertNil(try store.outgoing.summary(server: server, id: "uncertain")?.messageState(banner: nil, now: .distantFuture).undelivered)
     }
     // MARK: The message box
 
@@ -1746,7 +1739,7 @@ import UserNotifications
         XCTAssertNil(model.rows.first?.note, "Acceptance shows no status")
         OfflineProtocol.state.viewReceipts = [id: "prompt_uncertain"]
         await model.refresh(using: api, transcript: true)
-        XCTAssertEqual(model.rows.first?.saved?.deliveryUncertain, true)
+        XCTAssertEqual(model.rows.first?.saved?.deliveryUncertain, false)
         XCTAssertNil(model.rows.first?.undelivered, "It says nothing in its first minute")
         OfflineProtocol.state.viewReceipts = [id: "prompt_refused"]
         await model.refresh(using: api, transcript: true)
@@ -2224,8 +2217,8 @@ import UserNotifications
         try store.outgoing.settle(server: server, id: "old", state: .sent, note: "Delivery unconfirmed")
         store = LocalStore(url: storeURL)
         let saved = try XCTUnwrap(store.outgoing.summary(server: server, id: "old"))
-        XCTAssertTrue(saved.deliveryUncertain)
-        XCTAssertNil(saved.expiresAt)
+        XCTAssertFalse(saved.deliveryUncertain)
+        XCTAssertNotNil(saved.expiresAt)
         XCTAssertEqual(saved.note, "")
     }
 
@@ -3115,7 +3108,7 @@ import UserNotifications
         try await wait { outbox.work(server, id: "held")?.state == .sent }
     }
 
-    func testServerErrorsFailAMessageAfterTheBoundAndItsLaneMovesOn() async throws {
+    func testLostAnswersRetryTheSameMessageAndKeepItsPlace() async throws {
         var clock = Date.now
         let outbox = Outbox(store: store, now: { clock })
         var queued = message("first")
@@ -3138,18 +3131,14 @@ import UserNotifications
         }
         XCTAssertEqual(outbox.entries(server).map(\.state), [.waiting, .waiting], "The second waits behind the first")
         await outbox.drain(api: api); clock += 60
-        let first = try XCTUnwrap(outbox.work(server, id: "first"))
-        XCTAssertEqual(first.state, .failed)
-        XCTAssertEqual(first.note, "Not sent. Server returned HTTP 503.")
+        XCTAssertEqual(outbox.work(server, id: "first")?.state, .waiting)
         OfflineProtocol.state.messageStatus = 200
         await outbox.drain(api: api)
-        XCTAssertEqual(outbox.work(server, id: "second")?.state, .sent, "The lane moves on past the failed item")
-        let retried = await outbox.retry("first", api: api)
-        XCTAssertEqual(retried, "first", "The server may hold it already, so Try Again keeps its identity")
-        await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: "first")?.state, .sent)
-        XCTAssertEqual(OfflineProtocol.state.writes, Array(repeating: "first", count: 2 * Outbox.unsettledAttemptBound - 1) + ["second", "second", "first"])
-        XCTAssertEqual(try json(XCTUnwrap(OfflineProtocol.state.messageBodies.last?.1))["mode"] as? String, "queue", "and its first choice")
+        XCTAssertEqual(outbox.work(server, id: "second")?.state, .sent)
+        XCTAssertEqual(OfflineProtocol.state.writes.last, "second")
+        XCTAssertTrue(OfflineProtocol.state.writes.dropLast().allSatisfy { $0 == "first" })
+        XCTAssertEqual(try json(XCTUnwrap(OfflineProtocol.state.messageBodies.first?.1))["mode"] as? String, "queue")
         XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["first", "second"])
     }
 

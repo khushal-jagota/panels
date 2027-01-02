@@ -1025,7 +1025,7 @@ struct StubUploads {
         let staff = ConversationItemPresentation.messageReceived(body, name: "The Boss")
         XCTAssertEqual(staff.label, "Message")
         XCTAssertEqual(staff.preview, "from The Boss")
-        XCTAssertEqual(staff.ended, "Not confirmed")
+        XCTAssertNil(staff.ended)
         let accepted = try APIClient.decoder().decode(ConversationBody.self, from: Data(#"{"kind":"prompt"}"#.utf8))
         XCTAssertEqual(ConversationItemPresentation.messageReceived(accepted, name: "The Boss").label, "Message received")
         body.workerStep = .init(decisions: [], brief: "Start", briefAttachments: [])

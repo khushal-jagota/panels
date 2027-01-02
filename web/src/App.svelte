@@ -317,7 +317,7 @@
   $effect(() => { if (updateError && !updateErrorStays(updateError, updatePlace)) updateError = null; });
   const isConnected = $derived($connectionStatus === "connected");
   $effect(() => { if (isConnected) updateError = null; });
-  let foreground = $state(!document.hidden);
+  let foreground = $state(typeof document !== "undefined" && !document.hidden);
   const sidebar = sidebarQueue();
   const sidebarVisible = $derived(foreground && (wideLayout.current ? !stageSidebar.hidden : phonePlace.layer === "sidebar"));
   $effect(() => {

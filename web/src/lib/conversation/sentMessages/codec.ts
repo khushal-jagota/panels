@@ -90,6 +90,7 @@ export function sentMessageFrom(entry: unknown): SentMessage | null {
   const request = held.request && typeof held.request === "object" ? held.request as SentMessage["request"] : undefined;
   return {
     messageId: held.messageId,
+    ...(held.retryLostAnswer === true ? { retryLostAnswer: true } : {}),
     restored: true,
     conversationId: typeof held.conversationId === "string" ? held.conversationId : null,
     content, senderLabel: held.senderLabel, mode: mode as PromptDeliveryMode,

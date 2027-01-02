@@ -3,7 +3,7 @@ import type { SchemaStepBody } from './contracts.ts';
 
 /** Old scripts always ran the home Claude login, even when another account was the default. */
 export const watch_accounts_step: SchemaStepBody = {
-  revision: 'ts_20270315_watch_accounts',
+  revision: 'ts_20270316_watch_accounts',
   apply(tx) {
     tx.run('ALTER TABLE watch_scripts ADD COLUMN legacy_account_id TEXT');
     tx.run('ALTER TABLE watch_scripts ADD COLUMN tested_legacy_account_id TEXT');
