@@ -34,8 +34,8 @@ export function becomes_one(number: number, old: Thing, stays: Thing): Change<st
     number,
     writer: MERGE_WRITER,
     about: [
-      { kind: old.kind, id: old.id, field: 'leads_to' },
-      { kind: stays.kind, id: stays.id, field: null },
+      { kind: old.kind, id: old.id, part: null, field: 'leads_to' },
+      { kind: stays.kind, id: stays.id, part: null, field: null },
     ],
     saw: null,
     wants: stays.id,

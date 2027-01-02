@@ -59,7 +59,9 @@ export function add_line(
   line: Line,
   now: number,
 ): void {
-  const about = JSON.stringify(line.about.map(({ kind, id, field }) => ({ kind, id, field })));
+  const about = JSON.stringify(
+    line.about.map(({ kind, id, part, field }) => ({ kind, id, part, field })),
+  );
   const after = json(line.after);
   const together = line.together ?? null;
   const cannot_go_back = line.cannot_go_back ?? null;
@@ -91,7 +93,7 @@ export function add_line(
       now,
     ],
   );
-  // Two fields of one thing can stand in one line.
+  // Two parts or fields of one thing can stand in one line.
   for (const { kind, id } of line.about)
     tx.run('INSERT OR IGNORE INTO thing_line_things(kind,thing_id,line_id) VALUES (?,?,?)', [
       kind,

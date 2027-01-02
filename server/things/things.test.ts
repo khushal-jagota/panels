@@ -68,14 +68,14 @@ class Shelf {
           continue;
         }
         const { number, saw, wants } = change;
-        const { kind, field, id = null } = change.about[0]!;
+        const { kind, part, field, id } = change.about[0]!;
         const made = id ?? `${this.name}-${++this.#serial}`;
         if (wants === null) this.rows.delete(made);
         else this.rows.set(made, wants);
         lines.push({
           change: number,
           what: saw === null ? 'made' : wants === null ? 'deleted' : 'changed',
-          about: [{ kind, id: made, field }],
+          about: [{ kind, id: made, part, field }],
           before: saw,
           after: wants,
         });
@@ -107,7 +107,7 @@ const change = (
 ): Change => ({
   number,
   writer: `${kind}s`,
-  about: [{ kind, id, field: null }],
+  about: [{ kind, id, part: null, field: null }],
   saw,
   wants,
   ...more,
@@ -178,27 +178,32 @@ describe('the one way in', () => {
     );
   });
 
-  it('makes one line only of changes to the same field', async () => {
+  it('makes one line only of changes to the same part and field', async () => {
     const { database, things } = home();
-    await things.change(act('a'), [change(0, 'pear', 'p', null, 'Green')]);
-    const field = (number: number, name: string, saw: string, wants: string) =>
-      change(number, 'pear', null, saw, wants, { about: [{ kind: 'pear', id: 'p', field: name }] });
-    for (const [number, name, saw, wants] of [
-      [0, 'color', 'Green', 'Red'],
-      [1, 'color', 'Red', 'Blue'],
-      [2, 'a name that nobody knows', 'Blue', 'Gray'],
-    ] as const)
-      await things.change(act('b'), [field(number, name, saw, wants)]);
+    await things.change(act('a'), [change(0, 'event', 'series', null, 'A')]);
+    for (const [number, part, field, saw, wants] of [
+      [0, '2027-03-01', 'start', 'A', 'B'],
+      [1, '2027-03-01', 'start', 'B', 'C'],
+      [2, '2027-03-08', 'start', 'C', 'D'],
+      [3, '2027-03-08', 'a name that nobody knows', 'D', 'E'],
+      [4, null, 'start', 'E', 'F'],
+    ] as const) {
+      const about = [{ kind: 'event', id: 'series', part, field }];
+      await things.change(act('b'), [change(number, 'event', null, saw, wants, { about })]);
+    }
     expect(
-      lines(database, things, 'pear', 'p').map(({ about, before, after }) => [
+      lines(database, things, 'event', 'series').map(({ about, before, after }) => [
+        about[0]!.part,
         about[0]!.field,
         before,
         after,
       ]),
     ).toEqual([
-      ['a name that nobody knows', 'Blue', 'Gray'],
-      ['color', 'Green', 'Blue'],
-      [null, null, 'Green'],
+      [null, 'start', 'E', 'F'],
+      ['2027-03-08', 'a name that nobody knows', 'D', 'E'],
+      ['2027-03-08', 'start', 'C', 'D'],
+      ['2027-03-01', 'start', 'A', 'C'],
+      [null, null, null, 'A'],
     ]);
   });
 });

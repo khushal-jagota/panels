@@ -31,6 +31,8 @@ If a part cannot do something, it says no and why. A new line of a kind or a wri
 
 A change names its writer, what it is about, what the author **saw** there and what they **want** there. Nothing there is null. So "make" saw null, and "delete" wants null. The writer compares `saw` with what stands there, and never writes over a newer value.
 
+A change can also name a **part** of a thing, as an address can: one day of a repeating event by its original start. Null is the whole thing.
+
 A line of the record has the same two values as `before` and `after`. To undo is a change that saw `after` and wants `before`, so the same two functions of the writer do it.
 
 The id in `about` is null if the writer makes the id of a new thing. A screen can also make the random id itself, and then `saw` is null. Things does not judge an id. The writer takes a new one of the right form and refuses one that exists.
@@ -52,9 +54,9 @@ Changes that belong together are one **act**, with one random id. Each change ha
 
 ### The record
 
-One act has one line for each place that it changed. Two lines of one writer become one only if kind, id and field are the same for each thing. Only the writer reads the name of a field, so any name is right.
+One act has one line for each place that it changed. Two lines of one writer become one only if kind, id, part and field are the same for each thing. So two days of a repeating event stay two lines, and each goes back to its own value. Only the writer reads the name of a field, so any name is right.
 
-`cannot_go_back` on a line that goes out counts only after it went out. Until its sending starts, a person can stop it. The time before the sending is counted once: an entry that then waits for the internet or the Mac gets no new time.
+`cannot_go_back` on a line that goes out counts only after it went out. Until its sending starts, a person can stop it. Each part waits and fails for itself, and its entries go out in the order of the thing. A change of the whole thing also counts for each of its parts. The time before the sending is counted once: an entry that then waits for the internet or the Mac gets no new time.
 
 A change names a person by id, and never "the owner". [Who may act](authority.md#who-did-it) says where that comes from.
 

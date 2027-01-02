@@ -5,9 +5,9 @@
  */
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { Asker, Person } from '../shared/identity.ts';
-import type { Thing } from '../shared/thing_address.ts';
+import type { Thing, ThingAddress } from '../shared/thing_address.ts';
 
-export type { Asker, Person, Thing };
+export type { Asker, Person, Thing, ThingAddress };
 
 /** In place of a line that a kind or a writer cannot answer. It holds the reason. */
 export interface No {
@@ -51,8 +51,11 @@ export interface Act {
   /** An import has many short writes. The act stays open until a write without this. */
   readonly more_comes?: true;
 }
-/** What a change is about. `field` is null for the whole thing. Only the writer reads its name. */
-export interface About extends Thing {
+/**
+ * What a change is about. `part` is as in an address, such as one day of a repeating event, and null
+ * is the whole thing. Only the writer reads the name of a `field`, and null is all of them.
+ */
+export interface About extends ThingAddress {
   readonly field: string | null;
 }
 /**
@@ -123,8 +126,8 @@ export interface Line<Data = unknown> {
   readonly change: number;
   readonly what: 'made' | 'changed' | 'moved' | 'deleted' | 'brought_back';
   /**
-   * Lines of one act and one writer become one line if kind, id and field are the same for each
-   * thing here. It has the first `before` and the last `after`. Empty for an import that is one line.
+   * Lines of one act and one writer become one line if kind, id, part and field are the same
+   * for each thing here. It has the first `before` and the last `after`. Empty for an import that is one line.
    */
   readonly about: readonly About[];
   /**
@@ -191,11 +194,15 @@ export interface OutsideService<Data = unknown> {
   /** After a break, and only for a change whose sending started. */
   is_it_there(out: Outgoing<Data>): Promise<IsItThere>;
 }
-/** One entry of the row. Changes to one thing that wait together are one entry. */
+/**
+ * One entry of the row. Changes of the same thing and part that wait together are one entry. Two
+ * parts are two entries, which go out in the order of the thing. A change of the whole thing also
+ * counts for each of its parts.
+ */
 export interface Outgoing<Data = unknown> {
   /** The same each time that this entry is tried. */
   readonly id: string;
-  readonly things: readonly Thing[];
+  readonly things: readonly ThingAddress[];
   /** All lines that it brings out, oldest first. */
   readonly lines: readonly Line<Data>[];
 }
