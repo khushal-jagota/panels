@@ -342,7 +342,7 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ ser
   // A message that comes while another page is open joins it.
   await page.goto(`${server.base}/#/backlog`);
   await connectedMessage(server, conversation, ticketPrincipal(ticket), 'Unseen question four?');
-  await page.locator('a[href="#/review"]').first().click();
+  await page.goBack();
   await expect(messages.last()).toContainText('Unseen question four?');
   await expect(page.locator(FRONT).getByText('Unseen question three?')).toBeVisible();
   await expect(cards).toHaveCount(1);

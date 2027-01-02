@@ -131,6 +131,13 @@ for (const queue of ['empty', 'items'] as const) {
         await expect(page.locator('.review-ticket-title')).toHaveText(title);
         expect(await inSidebar()).toBe(false);
 
+        // The sidebar button opens the summary even when Back would restore a card.
+        await page.keyboard.press('ControlOrMeta+o');
+        await expect(scroll).toHaveCount(0);
+        await review.click();
+        await expect(finalCount.first()).toBeVisible();
+        await startReviewNew(page);
+        await expect(page.locator('.review-ticket-title')).toHaveText(title);
         await review.click();
         await expect(finalCount.first()).toBeVisible();
       }

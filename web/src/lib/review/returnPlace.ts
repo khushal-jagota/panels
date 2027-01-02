@@ -33,6 +33,10 @@ const read = new Set<string>();
 const replied = new Set<string>();
 const answered = new Set<string>();
 
+export function forgetReviewPlace(): void {
+  place.set(null);
+}
+
 export function leaveReview(left: ReviewPlace, kept: KeptMessages | null): void {
   place.set(left);
   read.clear();
