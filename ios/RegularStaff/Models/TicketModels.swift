@@ -453,6 +453,7 @@ struct DriverPresentation: Decodable, Sendable, Equatable {
     var icon: Icon? = nil
     var accentColor: String? = nil
     var checksForUpdates: Bool? = nil
+    var switchesChatAccount: Bool? = nil
     var signsOut: Bool? = nil
     /// Nothing proves that its sign-out ends the login at the provider. Older homes omit it.
     var providerCanListLogin: Bool? = nil
@@ -460,11 +461,11 @@ struct DriverPresentation: Decodable, Sendable, Equatable {
     var signOutWarning: String? = nil
     /// Whether Regular Staff can keep several logins of this program apart. Older homes omit it.
     var severalAccounts: Bool? = nil
-    /// Whether the home offers "Add account" for this program. Older homes omit it.
+    /// Older apps also use this chat switching flag to show "Add account".
     var offersAddAccount: Bool? = nil
 
-    func showsAddAccount(testSwitch: Bool = AddAccountSwitch.isOn) -> Bool {
-        severalAccounts == true && (offersAddAccount == true || testSwitch)
+    func showsAddAccount() -> Bool {
+        severalAccounts == true
     }
 }
 enum DriverResources {

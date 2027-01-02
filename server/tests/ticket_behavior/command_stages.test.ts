@@ -681,7 +681,7 @@ test('an approval note before a command reaches the command and then the next ag
       '^Not filed\\. This proposal does not name the last of these notes\\. Read them:\n' +
         'Manager .* approved the .* proposal #1 with a note:\n  Skip the flaky suite\\.\n' +
         `Manager .* approved the .* proposal #${proposal_id} with a note:\n  Keep it short\\.\n` +
-        `Change your work .* file again with --read-note ${proposal_id}\\.$`,
+        `Read any note .* When filing, use --read-note ${proposal_id}\\.$`,
     ),
   );
   await world.settle();

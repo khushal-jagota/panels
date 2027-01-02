@@ -13,7 +13,7 @@ export type CloudState =
   /** A person must act, and `problem` says why. */
   | 'stopped';
 export type CloudProblem =
-  /** `account` is the seller of the computers, and any other value is the key of an agent. */
+  /** `account` is the seller of the computers, and any other value is an agent account ID. */
   | { readonly kind: 'sign_in'; readonly account: string }
   | { readonly kind: 'payment' }
   | { readonly kind: 'plan_full' }
@@ -48,6 +48,7 @@ export interface OfferedModel {
 }
 /** An agent that can work on a cloud computer with its sign-in at the home. The best model is first. */
 export interface OfferedAgent {
+  readonly account_id?: string;
   readonly backend_key: string;
   readonly models: readonly OfferedModel[];
 }

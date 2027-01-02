@@ -19,5 +19,9 @@
   .reviewer-key:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:calc(-1 * var(--focus-width)); }
   .stage-reviewer .reviewer-key:is(:hover, :active) { background:var(--control-approver-fill-hover); color:var(--control-lit-ink); }
   .stage-reviewer .reviewer-key:is(:hover, :active) .label { color:color-mix(in srgb, var(--control-lit-ink) 78%, transparent); }
-  @media (max-width:720px) { .reviewer-key { padding-inline:var(--space-2); } }
+  /* The words end where the text of the page ends. A row inside an open card has a smaller edge. */
+  @media (max-width:720px) {
+    .reviewer-key { padding-inline:var(--space-2) var(--space-4); }
+    :global(.expanding.inside) .reviewer-key { padding-right:10px; }
+  }
 </style>

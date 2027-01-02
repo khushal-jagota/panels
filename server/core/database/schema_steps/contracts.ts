@@ -1,3 +1,12 @@
+import { hot_partial_indexes_step } from './ts_20270318_hot_partial_indexes.ts';
+import { wrapped_writer_step } from './ts_20270317_wrapped_writer.ts';
+import { watch_accounts_step } from './ts_20270316_watch_accounts.ts';
+import { reviewer_accounts_step } from './ts_20270314_reviewer_accounts.ts';
+import { message_history_step } from './ts_20270315_message_history.ts';
+import { schedule_accounts_step } from './ts_20270312_schedule_accounts.ts';
+import { worker_type_accounts_step } from './ts_20270313_worker_type_accounts.ts';
+import { saved_accounts_step } from './ts_20270310_saved_accounts.ts';
+import { learning_tries_step } from './ts_20270311_learning_tries.ts';
 import { skill_index_step } from './ts_20270304_skill_index.ts';
 import { chief_changes_step } from './ts_20270306_chief_changes.ts';
 import { old_copies_step } from './ts_20270305_old_copies.ts';
@@ -121,6 +130,8 @@ import { message_pages_step } from './ts_20270220_message_pages.ts';
 import { lessons_not_used_step } from './ts_20270220_lessons_not_used.ts';
 import { manager_frames_step } from './ts_20270221_manager_frames.ts';
 import { boss_chat_places_step } from './ts_20270307_boss_chat_places.ts';
+import { starting_files_step } from './ts_20270308_starting_files.ts';
+import { ticket_stage_files_step } from './ts_20270309_ticket_stage_files.ts';
 import { device_notifications_step } from './ts_20270104_device_notifications.ts';
 import { manager_archive_step } from './ts_20270105_manager_archive.ts';
 import { one_attention_step } from './ts_20270106_one_attention.ts';
@@ -313,6 +324,17 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   old_copies_step,
   chief_changes_step,
   boss_chat_places_step,
+  starting_files_step,
+  ticket_stage_files_step,
+  saved_accounts_step,
+  learning_tries_step,
+  schedule_accounts_step,
+  worker_type_accounts_step,
+  reviewer_accounts_step,
+  message_history_step,
+  watch_accounts_step,
+  wrapped_writer_step,
+  hot_partial_indexes_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

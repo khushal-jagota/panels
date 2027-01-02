@@ -4,6 +4,7 @@ import { built_in_driver_of } from '../drivers/built_in_manifests.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { workspace_from_wire, workspace_to_wire } from './workspace_wire.ts';
 import {
+  ATTACHMENT_RUN_HEADER,
   ATTACHMENT_CHILD_HEADER,
   EXECUTOR_MESSAGE_ATTACHMENT_PATH,
 } from '../message_delivery/attachment_transport.ts';
@@ -699,15 +700,33 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
         EXECUTOR_MESSAGE_ATTACHMENT_PATH,
         work(async (request, reply) => {
           const { endpoint, identity } = await current_for(request);
-          const child = decode(
-            description(String(request.headers[ATTACHMENT_CHILD_HEADER] ?? '')),
-            'ChildReference',
-            MAX_ENVELOPE_BYTES,
-          );
+          const run = request.headers[ATTACHMENT_RUN_HEADER];
+          const sender = () => {
+            if (run === undefined)
+              return endpoint.attachment_sender(
+                identity,
+                decode(
+                  description(String(request.headers[ATTACHMENT_CHILD_HEADER] ?? '')),
+                  'ChildReference',
+                  MAX_ENVELOPE_BYTES,
+                ),
+              );
+            const { ticket_id, attempt_id } = decode(
+              description(String(run)),
+              'JsonObject',
+              MAX_ENVELOPE_BYTES,
+            );
+            if (typeof ticket_id !== 'string' || typeof attempt_id !== 'string')
+              throw new ExecutorValidationError('Invalid command run.');
+            return endpoint.caller(identity, {
+              child: null,
+              command_run: { ticket_id, attempt_id },
+            })!;
+          };
           try {
             return await receive_message_attachment(
               uploads,
-              endpoint.attachment_sender(identity, child),
+              sender(),
               request.query,
               request.headers['content-length'],
               source(request),

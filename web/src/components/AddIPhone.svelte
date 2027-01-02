@@ -16,6 +16,8 @@
   import OfficeLine from "./office/OfficeLine.svelte";
   import OfficeStep from "./office/OfficeStep.svelte";
 
+  let { pictureRoot }: { pictureRoot?: string } = $props();
+
   type View =
     | { kind: "loading" }
     | { kind: "code"; link: string; svg: string }
@@ -92,7 +94,7 @@
 </script>
 
 <dialog use:modal aria-label="Add iPhone" oncancel={event => { event.preventDefault(); close(); }} data-add-iphone>
-  <Office fadesIn={!continues} page={() => document.querySelector(".page-frame")}>
+  <Office {pictureRoot} fadesIn={!continues} page={() => document.querySelector(".page-frame")}>
     {#if view.kind === "loading"}
       <OfficeStep name="iphone-opens" title={TITLE} />
     {:else if view.kind === "code"}

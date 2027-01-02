@@ -13,7 +13,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createInterface } from 'node:readline';
+import { read_records } from '../core/record_stream.ts';
 import { setTimeout as pause } from 'node:timers/promises';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import {
@@ -65,12 +65,12 @@ let machine_root = '';
 let agent_environment: NodeJS.ProcessEnv = {};
 let peer_error = '';
 let serial = 0;
-const pending = new Map<number, { resolve(value: JsonObject): void; reject(error: Error): void }>();
+const pending = new Map<string, { resolve(value: JsonObject): void; reject(error: Error): void }>();
 let chief_conversation = '';
 let worker = { ticket_id: '', conversation_id: '' };
 
 function command(operation: string, values: JsonObject = {}): Promise<JsonObject> {
-  const id = ++serial;
+  const id = String(++serial) + '\u2028\u2029';
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject });
     peer!.stdin!.write(JSON.stringify({ id, operation, ...values }) + '\n');
@@ -205,7 +205,7 @@ async function start_agent_conversation(
 ): Promise<void> {
   await server!.core.start_conversation(
     new ConversationStartRequest({
-      account_id: null,
+      account_id: parse_backend_instance_id('codex'),
       conversation_id,
       backend_key: parse_backend_instance_id('codex'),
       model: NATIVE_CODEX_MODEL,
@@ -251,10 +251,10 @@ async function join_machine(): Promise<void> {
   });
   let ready!: () => void;
   const readiness = new Promise<void>((resolve) => (ready = resolve));
-  createInterface({ input: peer.stdout! }).on('line', (line) => {
+  read_records(peer.stdout!).on('data', (line) => {
     const response = JSON.parse(line) as {
       ready?: boolean;
-      id: number;
+      id: string;
       result: JsonObject;
       error?: string;
     };
@@ -422,7 +422,7 @@ test('a message to the absent home machine waits and dispatches when that machin
   const conversation_id = 'home_' + randomUUID().replaceAll('-', '');
   await server!.core.start_conversation(
     new ConversationStartRequest({
-      account_id: null,
+      account_id: parse_backend_instance_id('codex'),
       conversation_id,
       backend_key: parse_backend_instance_id('codex'),
       model: NATIVE_CODEX_MODEL,
@@ -483,7 +483,7 @@ test('an owner message to a machine that can never join is refused and names why
   const conversation_id = 'manager_' + randomUUID().replaceAll('-', '');
   await server!.core.start_conversation(
     new ConversationStartRequest({
-      account_id: null,
+      account_id: parse_backend_instance_id('codex'),
       conversation_id,
       backend_key: parse_backend_instance_id('codex'),
       model: NATIVE_CODEX_MODEL,
@@ -850,13 +850,23 @@ test('active steers prepare verified files before native delivery and preserve o
       (events) => events.some((event) => event.kind === 'prompt_delivery_uncertain'),
     );
     await send_uncertain();
-    await ending();
+    await command('configure', { uncertain_steer: false });
+    await command('emit', { kind: 'end', conversation_id: worker.conversation_id });
+    await until(
+      () => events_for(worker.conversation_id, message_id),
+      (events) => events.some((event) => event.kind === 'prompt'),
+    );
     expect(await input_for('Uncertain file steer')).toEqual([
       expect.objectContaining({ mode: 'steer' }),
+      expect.objectContaining({
+        mode: 'prompt',
+        attachments: [expect.objectContaining({ name: picture })],
+      }),
     ]);
     expect(await pending_ids(worker.conversation_id)).not.toContain(message_id);
     expect(events_for(worker.conversation_id, message_id)).toEqual([
       { kind: 'prompt_delivery_uncertain', mode: 'steer' },
+      { kind: 'prompt', mode: 'queue' },
     ]);
   } finally {
     await command('configure', {

@@ -1,0 +1,137 @@
+.wrapped .picks {
+  position: absolute;
+  z-index: 2;
+  left: 14px;
+  right: 14px;
+  bottom: 78px;
+  top: var(--picks, 202px);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-auto-rows: 1fr;
+  gap: 8px;
+}
+.wrapped .picks a {
+  text-decoration: none;
+  position: relative;
+  border: 0;
+  border-radius: 12px;
+  padding: 11px 14px;
+  text-align: left;
+  cursor: pointer;
+  background-color: var(--b);
+  color: var(--f);
+  background-image: var(--wall);
+  background-size: 305px 215px;
+  background-blend-mode: overlay;
+  box-shadow: 0 2px 6px #0005;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  font: inherit;
+  transition: filter var(--timing-state-duration, 150ms);
+}
+.wrapped .picks a::after {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border: 1.4px dashed currentColor;
+  opacity: 0.4;
+  border-radius: 8px;
+  pointer-events: none;
+}
+.wrapped .picks a:active {
+  filter: brightness(0.92);
+}
+.wrapped .picks a:focus-visible {
+  outline-color: #17120d;
+}
+.wrapped .picks b {
+  font: 400 clamp(17px, min(5cqw, 3.2cqh), 30px)/1.06 WrappedSerif;
+  max-width: 63%;
+  text-wrap: balance;
+}
+.wrapped .picks small {
+  font-size: 13.5px;
+  line-height: 1.25;
+  font-weight: 600;
+  margin-top: 3px;
+}
+.wrapped .picks .else {
+  grid-column: 1/-1;
+}
+.wrapped .choose canvas {
+  z-index: 3;
+}
+@media (hover: hover) {
+  .wrapped .picks a:hover {
+    filter: brightness(1.07) saturate(1.05);
+  }
+  .wrapped .picks a:hover::after {
+    opacity: 0.85;
+  }
+}
+@container (min-aspect-ratio:95/100) {
+  .wrapped .choose .x {
+    width: 38cqw;
+  }
+  .wrapped .picks {
+    left: 47cqw;
+    right: clamp(64px, 6cqw, 90px);
+    top: clamp(28px, 7cqh, 64px);
+    bottom: 92px;
+    gap: 10px;
+  }
+  .wrapped .picks b {
+    font-size: clamp(15px, min(2.1cqw, 3.2cqh), 32px);
+    max-width: 64%;
+  }
+  .wrapped .picks small {
+    font-size: clamp(12.5px, 1.3cqw, 16px);
+  }
+}
+.poster-host {
+  position: fixed;
+  inset: 0;
+  background: #000;
+}
+.poster-host .wrapped {
+  animation: none !important;
+}
+.poster-host nav {
+  display: none !important;
+}
+.wrapped .x.poster {
+  left: 30px;
+  right: 24px;
+  top: 30px;
+  bottom: auto;
+  width: auto;
+  max-width: none;
+}
+.wrapped .x.poster h1 {
+  font-size: 72px;
+  line-height: 0.98;
+  max-width: none;
+}
+.wrapped .x.poster h1.long {
+  font-size: 54px;
+}
+.wrapped .x.poster h2 {
+  font-size: 35px;
+  line-height: 1.08;
+  margin-top: 16px;
+  max-width: none;
+}
+.wrapped .brand {
+  position: absolute;
+  z-index: 3;
+  left: 24px;
+  bottom: 0;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  font:
+    19px/1 WrappedSerif,
+    serif;
+  color: #fff6e2;
+}

@@ -80,7 +80,7 @@ test('delivered prompt existence searches only the requested conversation across
   for (const { detail } of plans) {
     expect(detail).toContain('SEARCH conversation_events');
     expect(detail).toContain(
-      'USING INDEX sqlite_autoindex_conversation_events_1 (conversation_id=?)',
+      'USING COVERING INDEX conversation_event_kind (conversation_id=? AND kind=?)',
     );
   }
 

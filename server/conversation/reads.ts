@@ -11,7 +11,7 @@ import type { ConversationEventKind, MessageToOwnerEventPayload } from './events
 import { public_event } from './http/record.ts';
 import { is_task_notice } from './logic/held_line.ts';
 import type { ClientIdentity } from '../client_versions/contracts.ts';
-import { gets_page_links, pages_as_file_links } from '../ios_compatibility/message_pages.ts';
+import { gets_page_links, pages_as_file_links } from './page_links.ts';
 import { message_content_json_entries, MessageText } from './message_content.ts';
 import { message_page_places, read_page_answers } from './message_pages/data.ts';
 import { current_attention } from './publication/attention.ts';

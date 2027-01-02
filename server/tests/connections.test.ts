@@ -99,7 +99,7 @@ async function home(programs: Record<string, ServiceProgram> = {}, open?: OpenDe
   await f.core.start_conversation(
     new ConversationStartRequest({
       conversation_id,
-      account_id: null,
+      account_id: 'codex',
       model: 'model',
       workspace_folder: '/workspace',
       role_materials: new ConversationRoleMaterials({
@@ -351,7 +351,7 @@ test('an action reaches the service only as the permissions of its account say',
   await f.core.start_conversation(
     new ConversationStartRequest({
       conversation_id: sub_conversation,
-      account_id: null,
+      account_id: 'codex',
       model: 'model',
       workspace_folder: '/workspace',
     }),
@@ -372,7 +372,7 @@ test('an action reaches the service only as the permissions of its account say',
   );
   const sub_card = (of_subagent as { card_id: string }).card_id;
   expect(sub_card).not.toBe(own.card_id);
-  expect((await card(sub_card)).words.line).toMatch(/^The sub-agent “.*” asks\./);
+  expect((await card(sub_card)).words.line).toMatch(/^Sub-agent “.*”/);
   expect(
     f.database.read((sql) =>
       sql.get('SELECT conversation_id FROM connection_cards WHERE card_id=?', [sub_card]),
@@ -467,9 +467,12 @@ test('an action reaches the service only as the permissions of its account say',
   // One approval holds for one script, until the script changes.
   const script = { script_id: '/invented/check.py', name: 'check.py', sha256: 'a'.repeat(64) };
   const asked = await run(null, { script });
+  expect((await card(asked.card_id)).words.parts).toEqual([]);
   // The card of a script shows its name like the other names.
   const odd = await run(null, { script: { ...script, script_id: '/x', name: 'yp.\u202Exe' } });
-  expect((await card(odd.card_id)).words.title).toBe('Let the script yp. xe use invented.example');
+  expect((await card(odd.card_id)).words.title).toBe(
+    'Let the script “yp.[U+202E]xe” use invented.example',
+  );
   expect((await answer(asked.card_id, 'always')).statusCode).toBe(400);
   await answer(asked.card_id, 'once');
   expect((await run(null, { script })).state).toBe('done');
@@ -1474,14 +1477,14 @@ test('a watch script asks once, with the account that it uses', async () => {
   // This read needs no approval, so the card is about the script only.
   const { id } = save(text);
   const first = await only_card();
-  expect(first.words.detail).toBe('It runs with full access.');
+  expect(first.words.line).toBe('With full access.');
   const asks = { permission: 'custom', choices: { list_notes: 'ask' } };
   expect((await call('PATCH', `/accounts/${account}/permissions`, asks)).statusCode).toBe(200);
   const second = await only_card();
   expect(second.card.accounts).toMatchObject([{ account_id: account }]);
   expect(second.words).toMatchObject({
-    line: 'If the script or an account changes, it asks again.',
-    detail: `It runs with full access. It uses ${second.card.accounts[0].service_name}${name ? ` with ${name}` : ''}.`,
+    line: 'With full access.',
+    parts: [{ row: second.card.accounts[0].service_name, v: name ?? account }, { code: text }],
   });
   // A press on the screen that did not show the account.
   await answer(first.card_id, 'allow_command');

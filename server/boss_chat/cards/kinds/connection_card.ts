@@ -2,7 +2,7 @@
 import { connection_card } from '../../../connections/waiting.ts';
 import {
   cardAnswers,
-  requestLines,
+  cardParts,
   visible,
   type CardAnswer,
 } from '../../../shared/connection_answers.ts';
@@ -38,7 +38,7 @@ export function connection_card_kind({
           link:
             needs_the_app && origin
               ? {
-                  label: body.card.type === 'sign_in' ? 'Sign in in the app' : 'Set up in the app',
+                  label: body.card.type === 'sign_in' ? 'Connect in the app' : 'Set up in the app',
                   url: asker_url(sql, conversation_id, origin),
                 }
               : null,
@@ -57,13 +57,17 @@ export function connection_card_kind({
         (card.done_by === 'agent'
           ? !card.used
           : card.outcome === null || card.outcome === 'running');
+      const result = paragraphs(
+        words.settled,
+        words.detail && !words.settled.includes(words.detail) && words.detail,
+      );
       if (delivery?.status === 'refused')
         return {
-          text: paragraphs(words.settled, NOT_DELIVERED),
+          text: paragraphs(result, NOT_DELIVERED),
           final: false,
           buttons: [RETRY],
         };
-      return { text: words.settled, final: !goes_on && delivery?.status !== 'pending' };
+      return { text: result, final: !goes_on && delivery?.status !== 'pending' };
     },
     async press({ id }, button_id) {
       if (button_id === RETRY.id) await connections.cards.retry_delivery(id);
@@ -76,7 +80,7 @@ export function connection_card_kind({
 function buttons_of(body: ConnectionCardRowBody): CardButton[] {
   const { type } = body.card;
   if (type === 'permission_change') return [UNDO];
-  if (type === 'sign_in' || type === 'cloud_setup') return [DECLINE];
+  if (type === 'sign_in' || type === 'cloud_setup') return [{ ...DECLINE, label: 'No' }];
   return cardAnswers(body).map(({ value, label }, index) => ({
     id: value,
     label,
@@ -85,45 +89,29 @@ function buttons_of(body: ConnectionCardRowBody): CardButton[] {
 }
 function card_text(who: string, body: ConnectionCardRowBody, origin: string | null): string {
   const { card, words } = body;
-  const kind =
-    card.type === 'permission_change'
-      ? '**Permissions changed**'
-      : card.type === 'sign_in' || card.type === 'cloud_setup'
-        ? `**${words.title}**`
-        : '**Allow this?**';
-  return paragraphs(
-    `${kind} ${who}`,
-    kind.includes(words.title) || card.type === 'permission_change' ? null : visible(words.title),
-    words.line && visible(words.line),
-    card.type === 'sign_in' && visible(card.reason),
-    card.type === 'subagent_ask'
-      ? card.detail && code(visible(card.detail))
-      : words.detail && visible(words.detail),
-    card.type === 'command' && code(visible(card.text)),
-    card.type === 'action' && action_text(card, origin),
-  );
-}
-function action_text(
-  card: Extract<ConnectionCardRowBody['card'], { type: 'action' }>,
-  origin: string | null,
-): string {
-  if (!personal_reply(card)) {
-    const lines = requestLines(card.input);
-    return lines.length
-      ? code(lines.map(({ name, value }) => `${name}: ${value}`).join('\n'))
-      : 'This tool gets no data.';
+  const heading = [`**${words.title}**`, words.line, who].filter(Boolean).join('\n');
+  if (card.type === 'action' && personal_reply(card)) {
+    const reply = JSON.parse(card.input) as Record<string, string>;
+    const file =
+      reply.fileId && `${reply.format === 'photo' ? 'Photo' : 'File'}: ${reply.filename}`;
+    return paragraphs(
+      heading,
+      reply.message &&
+        code(visible(`${reply.author || reply.name || reply.to}: ${reply.original}`)),
+      file &&
+        (origin
+          ? `[${visible(file)}](${origin}/files/connections/${reply.fileId})`
+          : visible(file)),
+      reply.reply && code(visible('You: ' + reply.reply)),
+    );
   }
-  const reply = JSON.parse(card.input) as Record<string, string>;
-  const file = reply.fileId && `${reply.format === 'photo' ? 'Photo' : 'File'}: ${reply.filename}`;
-  return paragraphs(
-    `From: ${visible(reply.from ?? '')}\nTo: ${[reply.name !== reply.to && reply.name, reply.to]
-      .filter(Boolean)
-      .map((part) => visible(String(part)))
-      .join(' ')}`,
-    reply.message &&
-      `In reply to ${visible(reply.author ?? '')}:\n${code(visible(reply.original ?? ''))}`,
-    file &&
-      (origin ? `[${visible(file)}](${origin}/files/connections/${reply.fileId})` : visible(file)),
-    reply.reply && code(visible(reply.reply)),
+  const lines = (words.parts ?? cardParts(card)).map(
+    (part) =>
+      part.code ??
+      part.strong ??
+      (part.row !== undefined
+        ? `${part.row}: ${part.v}`
+        : `\n${part.label ? part.label + ':\n' : ''}${part.text}`),
   );
+  return paragraphs(heading, lines.length > 0 && code(lines.join('\n')));
 }

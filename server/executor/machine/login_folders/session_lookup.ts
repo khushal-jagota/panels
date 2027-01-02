@@ -1,3 +1,4 @@
+import { read_records } from '../../../core/record_stream.ts';
 /** Some programs check the native path before they accept a session outside the login folder. */
 import { constants } from 'node:fs';
 import { link, lstat, open, readlink, symlink, unlink } from 'node:fs/promises';
@@ -97,7 +98,7 @@ export function session_lookup(
         const saved = await open_private_file(path);
         try {
           let identity: unknown;
-          for await (const line of saved.readLines({ autoClose: false })) {
+          for await (const line of read_records(saved.createReadStream({ autoClose: false }))) {
             identity = format.session_id(JSON.parse(line));
             break;
           }

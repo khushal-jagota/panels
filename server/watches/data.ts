@@ -44,6 +44,8 @@ export interface WatchRow {
   name: string;
   text: string;
   tested_text: string | null;
+  legacy_account_id: string | null;
+  tested_legacy_account_id: string | null;
   every_seconds: number;
   timing: string | null;
   completed_at: number | null;
@@ -280,8 +282,8 @@ export function save(
     if ('timing' in body || 'every_minutes' in body) change_timer(tx, before, body, now);
     // Keep using the last tested script until the new text passes.
     tx.run(
-      'UPDATE watch_scripts SET text=?,test=CASE WHEN text=? THEN test ELSE NULL END WHERE id=?',
-      [text, text, before.id],
+      'UPDATE watch_scripts SET legacy_account_id=CASE WHEN text=? THEN legacy_account_id WHEN tested_text=? THEN tested_legacy_account_id END,text=?,test=CASE WHEN text=? THEN test ELSE NULL END WHERE id=?',
+      [text, text, text, text, before.id],
     );
   } else {
     if ('timing' in body && 'every_minutes' in body) fail('Choose a clock time or an interval.');
@@ -397,7 +399,7 @@ export function restart_tests(tx: TransactionSql): void {
 }
 export function waiting_tests(sql: ReadSql): WatchRow[] {
   return sql.all<WatchRow>(
-    "SELECT * FROM watch_scripts WHERE json_extract(test,'$.state')='waiting' ORDER BY json_extract(test,'$.asked_at'),id",
+    "SELECT * FROM watch_scripts WHERE test IS NOT NULL AND json_extract(test,'$.state')='waiting' ORDER BY json_extract(test,'$.asked_at'),id",
   );
 }
 export function due_scripts(sql: ReadSql, now: number): WatchRow[] {
@@ -488,7 +490,7 @@ export function finish_test(
   tx.run('UPDATE watch_scripts SET test=? WHERE id=?', [JSON.stringify(test), id]);
   if (test.state !== 'passed') return;
   tx.run(
-    'UPDATE watch_scripts SET tested_text=?,reads=?,failures=0,failed_since=NULL,fault=NULL,told_at=NULL WHERE id=?',
+    'UPDATE watch_scripts SET tested_legacy_account_id=legacy_account_id,tested_text=?,reads=?,failures=0,failed_since=NULL,fault=NULL,told_at=NULL WHERE id=?',
     [text, JSON.stringify(test.reads), id],
   );
 }

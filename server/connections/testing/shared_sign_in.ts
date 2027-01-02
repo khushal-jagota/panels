@@ -71,7 +71,7 @@ async function home(chats: number, managers = 0) {
     const conversation_id = `chat-${n}`;
     await core.start_conversation(
       new ConversationStartRequest({
-        account_id: null,
+        account_id: 'codex',
         conversation_id,
         model: 'model',
         workspace_folder: '/w',
@@ -375,7 +375,8 @@ async function home(chats: number, managers = 0) {
               service_name: 'Meadow',
               account_id: 'other',
               account_name: null,
-              script_id: 's',
+              // Review must still show the request if it cannot fit in the navigation record.
+              script_id: 'work/'.repeat(900) + 'report.sh',
               script_name: 'report.sh',
               script_sha256: 'a',
             } as unknown as ConnectionCard,
@@ -540,7 +541,7 @@ async function no_agent_stays_idle(): Promise<void> {
   await stopped.next_start();
   await stopped.next_start();
   expect(stopped.told()).toEqual(['chat-1', 'chat-2']);
-  expect(stopped.deliveries()).toEqual(['started', 'started', 'uncertain']);
+  expect(stopped.deliveries()).toEqual(['started', 'started', 'queued']);
 
   const restored = await waiting();
   await restored.connect_and_stop();

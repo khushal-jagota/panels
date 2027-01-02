@@ -2,7 +2,8 @@
 import { flushSync, mount, unmount } from "svelte";
 import { describe, expect, it } from "vitest";
 import StageTopCard from "../src/components/stage/StageTopCard.svelte";
-import { stageSidebar } from "../src/lib/stage/frame.svelte";
+import StageTopLine from "../src/components/stage/StageTopLine.svelte";
+import { stageSidebar, stageTopLineName } from "../src/lib/stage/frame.svelte";
 import { foldedActionCount } from "../src/lib/stage/topLineFold";
 
 describe("the Stage's top card", () => {
@@ -54,5 +55,21 @@ describe("a narrow top line", () => {
     expect(line(140 + 12 + 200 + 30)).toBe(1);
     expect(line(140 + 12 + 200 + 30 - 1)).toBe(2);
     expect(line(100)).toBe(3);
+  });
+});
+
+describe("the top line title reader", () => {
+  it("skips hidden children and matches visible InlineEdit text without layout", () => {
+    const panel = document.createElement("div");
+    const heading = document.createElement("div");
+    heading.setAttribute("data-page-title", "");
+    heading.innerHTML = `<div class="ed" contenteditable="true">Ticket<br>title</div><span hidden>Secret</span><span style="display:none">Also hidden</span>`;
+    panel.append(heading);
+    document.body.append(panel);
+    const mounted = mount(StageTopLine, { target: panel });
+    flushSync();
+    expect(stageTopLineName.text).toBe("Ticket title");
+    void unmount(mounted);
+    panel.remove();
   });
 });

@@ -29,6 +29,7 @@ import {
   with_versions,
   type GuidanceChange,
 } from './versions.ts';
+import { remove_starting_files_of_type } from '../starting_files/data.ts';
 import { validate_workflow } from '../tickets/logic/rules/workflow.ts';
 
 const fail = (message: string, detail: Record<string, unknown> = {}): never => {
@@ -189,7 +190,10 @@ export function stage_from_author(raw: unknown): StageDefinition {
   const repairs = parsed.after_fail && parsed.after_fail !== 'repair' ? parsed.after_fail : [];
   for (const { reviewer } of [parsed, ...repairs]) {
     const agent = reviewer && agentReviewerChoice(reviewer);
-    if (agent) require_non_worker_backend(agent.backend_key);
+    if (agent) {
+      require_non_worker_backend(agent.backend_key);
+      if (!agent.account_id) fail('Choose an account for the agent Reviewer.');
+    }
   }
   if (structure === undefined && design === undefined) return parsed;
   if (parsed.gating_field === null)
@@ -239,6 +243,7 @@ function profile(raw: unknown): WorkerProfile {
       'default_reasoning_effort',
       'toolset_profile',
       'default_backend',
+      ...(record(raw) && 'default_account_id' in raw ? ['default_account_id'] : []),
     ],
     'worker profile',
   );
@@ -251,6 +256,9 @@ function profile(raw: unknown): WorkerProfile {
     default_model: p.default_model === '' ? '' : text(p.default_model, 'default model'),
     default_reasoning_effort: reasoning,
     toolset_profile: text(p.toolset_profile, 'toolset profile'),
+    ...(p.default_account_id === undefined
+      ? {}
+      : { default_account_id: text(p.default_account_id, 'account') }),
     default_backend: text(p.default_backend, 'default backend'),
   };
 }
@@ -282,6 +290,7 @@ export function definition_to_json(definition: WorkerTypeDefinition): string {
       default_reasoning_effort: definition.worker_profile.default_reasoning_effort,
       toolset_profile: definition.worker_profile.toolset_profile,
       default_backend: definition.worker_profile.default_backend,
+      default_account_id: definition.worker_profile.default_account_id,
     },
   });
 }
@@ -373,6 +382,7 @@ export function write_definition(
 export function delete_definition(tx: TransactionSql, worker_type: string): void {
   read_definition(tx, worker_type);
   tx.run('DELETE FROM worker_types WHERE worker_type = ?', [worker_type]);
+  remove_starting_files_of_type(tx, worker_type);
 }
 export function workflow_from_preset(definition: WorkerTypeDefinition): TicketWorkflowDefinition {
   return {

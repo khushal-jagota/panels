@@ -6,7 +6,7 @@
 </script>
 
 {#if section === "usage"}<DestinationIcon name="usage" />
-{:else if section === "archived"}<DestinationIcon name="settled" />
+{:else if section === "settled" || section === "archived"}<DestinationIcon name="settled" />
 {:else if section === "machines"}<DestinationIcon name="vps" />
 {:else}
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -16,6 +16,7 @@
     {:else if section === "projects"}<path d="M4 17.5v-10a1.75 1.75 0 0 1 1.75-1.75h4l2.25 2.5h6.25A1.75 1.75 0 0 1 20 10v7.5a1.75 1.75 0 0 1-1.75 1.75H5.75A1.75 1.75 0 0 1 4 17.5z" />
     {:else if section === "workers"}<path d="M12 4.5l8 4-8 4-8-4z" /><path d="M4 12.75l8 4 8-4" />
     {:else if section === "packages"}<path d="M12 4l7 3.75v8.5L12 20l-7-3.75v-8.5z" /><path d="M5 7.75l7 3.75 7-3.75M12 11.5V20" />
+    {:else if section === "stories"}<path d="M12 6Q7 3 3 5v14q4-2 9 1 5-3 9-1V5q-4-2-9 1v14"/>
     {:else if section === "wrapped"}<rect x="4.5" y="9" width="15" height="10.5" rx="1.75" /><path d="M12 9v10.5M4.5 13.5h15M12 9C10.5 4.5 6 4 6.25 6.75 6.4 8.5 9 9 12 9c3 0 5.6-.5 5.75-2.25C18 4 13.5 4.5 12 9z" />
     {:else if section === "schedules"}<circle cx="12" cy="12" r="7.75" /><path d="M12 7.75V12l2.75 1.75" />
     {:else if section === "self-improving"}<path d="M4.5 17l5-5 3.5 3.5 6.5-7" /><path d="M14.5 8.5h5v5" />

@@ -85,7 +85,7 @@ const switched = () => argument('state', '<ON_OR_OFF>', choice(['on', 'off']));
 const PROGRAM = () =>
   id('program', 'PROGRAM', 'The agent program, as agent-program list shows it.');
 const NAMED = () => id('account', 'ACCOUNT', 'The name of the account in staff account list.');
-async function account(inv: Invocation, program: string, name: string): Promise<string> {
+async function account(inv: Invocation, program: string, name: string | null): Promise<string> {
   const { account_id_for } = await import('../agent_accounts/cli/names.ts');
   return account_id_for(inv, program, name, null);
 }
@@ -94,13 +94,14 @@ const account_path = async (inv: Invocation, v: Values) =>
 
 // Programs on a machine
 const MACHINE = () => may('machine_id', '--machine <MACHINE_ID>', 'Default: the home machine.');
-const ACCOUNT = () => may('account', '--account <NAME>', 'Default: the first account.');
+const ACCOUNT = () =>
+  may('account', '--account <NAME>', 'Name the account when the program has several.');
 const backend = (v: Values) => `/api/conversation/backends/${q(v.program)}`;
 const on_machine = (v: Values) => given({ machine_id: v.machine_id });
 const sign_in_place = async (inv: Invocation, v: Values) =>
   given({
     machine_id: v.machine_id,
-    account_id: v.account == null ? null : await account(inv, v.program, v.account),
+    account_id: await account(inv, v.program, v.account),
   });
 const SESSION = () => id('session_id', 'SIGN_IN_ID', 'The ID that agent-program sign-in printed.');
 
@@ -169,7 +170,7 @@ const model_choice = (v: Values) => ({
 });
 const chosen_with_account = async (inv: Invocation, v: Values) => ({
   ...model_choice(v),
-  ...(v.account == null ? {} : { employee_account_id: await account(inv, v.backend, v.account) }),
+  employee_account_id: await account(inv, v.backend, v.account),
 });
 /** A chat takes another account with the next message, as in the app. */
 const use_account = (kind: 'tickets' | 'managers') => async (inv: Invocation, v: Values) =>
@@ -207,8 +208,20 @@ export const USER_COMMANDS: readonly UserCommand[] = [
   {
     path: 'account add',
     description: 'Add an account to an agent program. Then sign it in with agent-program sign-in.',
-    inputs: [PROGRAM(), id('name', 'NAME')],
-    request: (_inv, v) => post('/api/agent-accounts', { program: v.program, name: v.name }),
+    inputs: [
+      PROGRAM(),
+      id('name', 'NAME'),
+      may(
+        'present_name',
+        '--present-name <NAME>',
+        'Name the existing account when adding the second one.',
+      ),
+    ],
+    request: (_inv, v) =>
+      post(
+        '/api/agent-accounts',
+        given({ program: v.program, name: v.name, present_name: v.present_name }),
+      ),
   },
   {
     path: 'account rename',
@@ -221,27 +234,10 @@ export const USER_COMMANDS: readonly UserCommand[] = [
     }),
   },
   {
-    path: 'account default',
-    description: 'Make an account the default of its agent program.',
-    inputs: [PROGRAM(), NAMED()],
-    request: async (inv, v) => ({
-      method: 'PATCH',
-      path: await account_path(inv, v),
-      body: { is_default: true },
-    }),
-  },
-  {
     path: 'account remove',
     description: 'Remove an account of an agent program and sign it out on each machine.',
-    inputs: [
-      PROGRAM(),
-      NAMED(),
-      may('new_default', '--new-default <NAME>', 'The next default, if this one is the default.'),
-    ],
-    request: async (inv, v) =>
-      post((await account_path(inv, v)) + '/remove', {
-        new_default: v.new_default == null ? null : await account(inv, v.program, v.new_default),
-      }),
+    inputs: [PROGRAM(), NAMED()],
+    request: async (inv, v) => post((await account_path(inv, v)) + '/remove', {}),
   },
   {
     path: 'account close-notice',
@@ -927,14 +923,14 @@ export const USER_COMMANDS: readonly UserCommand[] = [
   {
     path: 'worker-type configure',
     description: 'Change the agent program, model and reasoning effort of a Worker type.',
-    inputs: [TYPE(), ...CHOICE()],
+    inputs: [TYPE(), ...CHOICE(), ACCOUNT()],
     request: async (inv, v) => {
       const { send } = await http();
       return {
         method: 'PUT',
         path: `/api/workers/${q(v.worker_type)}/launch-defaults`,
         body: {
-          ...model_choice(v),
+          ...(await chosen_with_account(inv, v)),
           edited_from: (await send(inv, 'GET', `/api/workers/${q(v.worker_type)}`)).settings
             .launch_defaults,
         },

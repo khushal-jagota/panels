@@ -581,6 +581,20 @@ export function recovery_blocker(
   );
   if (!row || row.source_conversation_id !== conversation_id || !row.exact_match)
     return 'the interruption identity does not match';
+  // The retry carries this notice itself. A separate recovery prompt would start the agent during backoff.
+  if (
+    options.automatic &&
+    options.delivery_turn_number === undefined &&
+    sql.get(
+      `SELECT 1 FROM executor_commands c JOIN message_commands l USING(command_id)
+       JOIN messages m USING(message_order)
+       WHERE c.conversation_id=? AND c.turn_number=? AND c.operation='write_prompt'
+         AND m.state IN ('waiting','sending','refused','discarded')
+         AND json_extract(m.payload,'$.retry_lost_answer')=1 LIMIT 1`,
+      [conversation_id, row.turn_number],
+    )
+  )
+    return 'the interrupted message owns its retry';
   // A notice that possibly did not arrive is not sent again, but its messages go with the next prompt.
   const notice_failed =
     row.recovery_state === 'unable_to_resume' &&

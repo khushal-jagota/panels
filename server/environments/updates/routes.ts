@@ -15,6 +15,7 @@ import type {
   UpdateInterruption,
 } from './contracts.ts';
 import type { UpdateService } from './service.ts';
+import type { UpdateStatusView } from './view_contracts.d.ts';
 import { update_card } from './logic/card.ts';
 import { release_page_view, type ReleasePage } from './release_page.ts';
 
@@ -84,6 +85,7 @@ function install_body(value: unknown): { app_sha: string } {
 export function create_update_routes(
   service: UpdateService,
   release_page: ReleasePage | null,
+  kept_folder: UpdateStatusView['kept_folder'] = null,
 ): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
     app.get('/updates', async (request) => {
@@ -104,6 +106,8 @@ export function create_update_routes(
         card: update_card(facts),
         agent_programs: service.programs?.report(result.attempt, result.machines),
         release_page: release_page_view(release_page, result.attempt, result.app_sha),
+        lost_sign_ins: service.sign_ins.report(result.attempt),
+        kept_folder: kept_folder && { id: kept_folder.id, again: kept_folder.again },
       };
     });
     const act = (action: () => UpdateAttempt | void) => {

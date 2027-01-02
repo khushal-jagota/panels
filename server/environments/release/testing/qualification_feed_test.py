@@ -55,6 +55,8 @@ class LocalFeedTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "releases.json").write_text("[]")
+            (root / "publication.json").write_text("[]")
+            (root / "public-assets.json").write_text('{"1987":"publication.json"}')
             proc = subprocess.Popen(["python3", Path(__file__).with_name("qualification_feed.py"), root],
                                     stdout=subprocess.PIPE, text=True)
             try:
@@ -67,6 +69,8 @@ class LocalFeedTest(unittest.TestCase):
                     ['repositories/1308911820/releases','local-qualification',200],
                     ['repositories/1308911820/releases','another-token',403],
                     ['repos/another/repo/releases','local-qualification',403],
+                    ['repositories/1308911820/releases/assets/1987','local-qualification',200],
+                    ['repositories/1308911820/releases/assets/1','local-qualification',404],
                     ['repositories/1308911820/releases/assets/99','local-qualification',404],
                   ]) {
                     const response = await fetch('https://api.github.com/' + path, {

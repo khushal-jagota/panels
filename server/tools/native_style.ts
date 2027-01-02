@@ -135,6 +135,11 @@ export function native_style_findings(diff: string): Finding[] {
       add(
         'Read a page with read_answer from database_readers/. If the read stays short on the largest home, write why above it: // Short read: <reason>',
       );
+    if (
+      !/\.test\.ts$|\/(?:tests|testing)\//.test(path) &&
+      /\b(?:employee_|manager_|default_)?account_id['"]?\s*[:=]\s*['"`][^'"`]+['"`]/.test(text)
+    )
+      add('Use the account from the model choice instead of a fixed account ID.');
     const imported = /^\s*(?:import\b|export\s*(?:\{|\*)|\}\s*from\b)/.test(text);
     if (imported && removed_python_helpers.test(text))
       add('Use native JavaScript values instead of removed Python helpers.');

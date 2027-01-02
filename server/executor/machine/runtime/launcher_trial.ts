@@ -9,6 +9,7 @@ import { copy_environment } from '../../../core/environment.ts';
 import { WORKER_LAUNCHER_MODE } from '../../../platform_runtime/darwin/launchd/configuration.ts';
 import { MACHINE_RUNTIME_READY_TIMEOUT_SECONDS } from '../configuration.ts';
 import { mac_installation_paths } from '../platform.ts';
+import { every_form, INSTALLED_NAMES } from '../../../installation/names.ts';
 import { mac_launcher_program } from '../../../installation/service_definition.ts';
 
 async function read(path: string): Promise<{ error?: string } | null> {
@@ -32,15 +33,15 @@ async function command(argv: string[], allow_nonzero = false) {
     await owner.settled();
   }
 }
+const [APP_ID, ...EARLIER_APP_IDS] = every_form(INSTALLED_NAMES.mac_joined_machine_app_identifier);
+const is_called = (id: string) => `identifier "${id}"`;
+/** A program of the earlier releases, and the one that starts a home, have the earlier identifier. */
+export const OUR_APP_IDS = `(${[APP_ID!, ...EARLIER_APP_IDS].map(is_called).join(' or ')})`;
+/** The signing rule of an installed app, which also accepts the app under its newest identifier. */
+export const with_newest_app_id = (requirement: string) =>
+  EARLIER_APP_IDS.reduce((rule, id) => rule.replace(is_called(id), OUR_APP_IDS), requirement);
 function verify_bundle(app: string) {
-  return command([
-    '/usr/bin/codesign',
-    '--verify',
-    '--strict',
-    '-R',
-    '=identifier "com.panels.executor.typescript.app"',
-    app,
-  ]);
+  return command(['/usr/bin/codesign', '--verify', '--strict', '-R', '=' + OUR_APP_IDS, app]);
 }
 export async function probe_signed_launcher(app: string) {
   await verify_bundle(app);
@@ -118,8 +119,8 @@ export function mac_designated_requirement(display: string): string {
 }
 
 /**
- * The signing identity may change once; later identities must satisfy the installed designated
- * requirement.
+ * The signing identity may change once, and the app gets its newest identifier once. Every other app
+ * must satisfy the installed designated requirement.
  */
 export async function check_launcher_identity(source: string, installed: string): Promise<boolean> {
   await verify_bundle(installed);
@@ -131,28 +132,19 @@ export async function check_launcher_identity(source: string, installed: string)
   const candidate = await signature(source);
   const team = (details: string) => /^TeamIdentifier=(.+)$/m.exec(details)?.[1]?.trim();
   if (team(current) !== team(candidate)) throw new Error('The Mac launcher signing team changed.');
-  const equivalent = await command(
-    ['/usr/bin/codesign', '--verify', '-R', '=' + mac_designated_requirement(current), source],
-    true,
-  );
-  const changed = equivalent.code !== 0;
+  const requirement = mac_designated_requirement(current);
+  const satisfies = async (rule: string) =>
+    (await command(['/usr/bin/codesign', '--verify', '-R', '=' + rule, source], true)).code === 0;
+  const changed = !(await satisfies(requirement));
   const test_signatures =
     /^Signature=adhoc$/m.test(current) && /^Signature=adhoc$/m.test(candidate);
   if (changed && !test_signatures) {
     const transition =
-      /^Authority=Apple Development:/m.test(current) &&
-      (
-        await command(
-          [
-            '/usr/bin/codesign',
-            '--verify',
-            '-R',
-            '=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists',
-            source,
-          ],
-          true,
-        )
-      ).code === 0;
+      (await satisfies(with_newest_app_id(requirement))) ||
+      (/^Authority=Apple Development:/m.test(current) &&
+        (await satisfies(
+          'anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists',
+        )));
     if (!transition) throw new Error('The Mac launcher designated requirement changed.');
   }
   return changed && !test_signatures;

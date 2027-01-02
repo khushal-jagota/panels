@@ -1,5 +1,6 @@
 export const MESSAGE_ATTACHMENT_PATH = '/api/message-attachments';
 export const EXECUTOR_MESSAGE_ATTACHMENT_PATH = '/api/executor/message-attachments';
+export const ATTACHMENT_RUN_HEADER = 'x-regular-staff-attachment-run';
 export const ATTACHMENT_CHILD_HEADER = 'x-regular-staff-attachment-child';
 
 export function message_attachment_path(

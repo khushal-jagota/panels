@@ -43,6 +43,8 @@ extension APIClient {
     var answerWords: String? {
         guard let savedAnswer else { return nil }
         if savedAnswer.isDecline { return "Declined" }
+        if case .permission = savedAnswer.request, let label = savedAnswer.questions.first?.labels.first,
+           let session = ConversationItemPresentation.sessionPermissionResult(label) { return session }
         return savedAnswer.questions.map { question in
             question.labels.isEmpty ? (question.attachments ?? []).compactMap(\.fileName).joined(separator: ", ")
                 : question.labels.map(InlineMarkdown.label).joined(separator: ", ")

@@ -2,7 +2,7 @@
  * Risk: server publication steals desktop latest, or exposes a manifest before all checked assets
  * exist. The files for first installs go back to an older release, or are public in part.
  */
-import { expect, test, vi } from 'vitest';
+import { expect, test } from 'vitest';
 import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -13,7 +13,7 @@ import { INSTALLATION_FILES_TAG, publish_installation_files } from './installati
 import { RELEASE_REPOSITORY } from './source.ts';
 import { fictional_release } from './testing/published_releases.ts';
 
-async function fixture(historical = false, internal = false) {
+async function fixture(historical = false) {
   const root = await mkdtemp(join(tmpdir(), 'github-publication-'));
   await mkdir(join(root, 'inputs'));
   await mkdir(join(root, 'receipt'));
@@ -79,23 +79,6 @@ async function fixture(historical = false, internal = false) {
       source_run,
       release_checks: historical ? ['machine-compatibility'] : [],
       publishing_run: { ...source_run, source_sha: main_sha },
-      ios_review: internal
-        ? {
-            internal_testflight: {
-              group: 'Team',
-              build: 42,
-              expires_at: '2027-01-03T00:00:00Z',
-              read_at: '2027-01-01T12:00:00Z',
-              external_groups: [{ name: 'Public', testers: 0 }],
-            },
-          }
-        : {
-            external_testflight: {
-              group: 'Panels beta',
-              build: 42,
-              expires_at: '2099-01-01T00:00:00Z',
-            },
-          },
       artifacts,
     }),
   );
@@ -313,10 +296,8 @@ test('historical checks add only their evidence, desktop stays latest and first 
   expect(steps.at(-2).with.name).toBe('panels-publication-proof');
 });
 
-test('a changed ZIP or stale TestFlight reading keeps the release in draft', async () => {
-  const { root, main_sha, sha } = await fixture(false, true);
-  const now = Date.parse('2027-01-02T00:00:00Z');
-  const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+test('a changed ZIP keeps the release in draft', async () => {
+  const { root, main_sha, sha } = await fixture();
   const methods: string[] = [];
   try {
     await writeFile(join(root, 'inputs/mac.zip'), 'different bytes');
@@ -333,7 +314,6 @@ test('a changed ZIP or stale TestFlight reading keeps the release in draft', asy
             return Response.json({ draft: false, tag_name: `server-${sha}-10-2` });
           if (!String(input).includes('/assets?')) return Response.json({ id: 55 });
           const name = new URL(String(input)).searchParams.get('name')!;
-          if (name === 'publication.json') clock.mockReturnValue(Date.now() + 1000);
           const blob = init!.body as Blob;
           const bytes = await blob.text();
           return Response.json({
@@ -347,24 +327,19 @@ test('a changed ZIP or stale TestFlight reading keeps the release in draft', asy
     await expect(publish()).rejects.toThrow('differs from checked Actions artifact');
     expect(methods).toEqual(['POST', 'POST']);
     await writeFile(join(root, 'inputs/mac.zip'), 'mac.zip');
-    await expect(publish()).rejects.toThrow(/Refresh the TestFlight reading/);
-    expect(methods).not.toContain('PATCH');
-    clock.mockReturnValue(now - 1000);
     // Both files passed, but the wrong report cannot stand in for the Linux build.
     await writeFile(join(root, 'inputs/build.zip'), 'mac-home-build.zip');
     await expect(publish()).rejects.toThrow('differs from checked Actions artifact');
     expect(methods).not.toContain('PATCH');
     await writeFile(join(root, 'inputs/build.zip'), 'build.zip');
-    clock.mockReturnValue(now - 1000);
     await publish();
     expect(methods.at(-1)).toBe('PATCH');
   } finally {
-    clock.mockRestore();
     await rm(root, { recursive: true, force: true });
   }
 });
 
-test('staging runs fast suites, and only the main release path takes a Mac for each merge', async () => {
+test('staging checks installation before merge and runs suites after merge', async () => {
   async function workflow(name: string) {
     return parse(
       await readFile(new URL(`../../../.github/workflows/${name}.yml`, import.meta.url), 'utf8'),
@@ -377,12 +352,15 @@ test('staging runs fast suites, and only the main release path takes a Mac for e
   const staging = await workflow('typescript-backend');
   for (const event of ['pull_request', 'push']) {
     expect(release.on[event].branches).toEqual(['main']);
-    expect(staging.on[event].branches).toContain('staging');
   }
+  const install = await workflow('first-install-check');
+  expect(install.on.pull_request.branches).toEqual(['staging']);
+  expect(install.jobs.result.needs).toEqual(expect.arrayContaining(['select', 'linux', 'mac']));
+  expect(staging.on.pull_request.branches).not.toContain('staging');
+  expect(staging.on.push.branches).toContain('staging');
   expect(staging.jobs['server-suite'].uses).toEqual(release.jobs['server-suite'].uses);
   expect(staging.jobs['web-tests'].uses).toEqual(release.jobs['web-suite'].uses);
-  expect(staging.jobs['web-suite'].name).toBe('web-suite / development tools (ubuntu-24.04)');
-  expect(staging.jobs['web-suite'].needs).toEqual(expect.arrayContaining(['web-tests', 'browser']));
+  expect(staging.jobs.browser.if).toBe("github.event_name != 'pull_request'");
   expect(release.on.pull_request.types).toContain('edited');
   const choices = [
     'linux-upgrade',
@@ -418,7 +396,7 @@ test('staging runs fast suites, and only the main release path takes a Mac for e
   // GitHub has few free Macs, and a release waits for the same ones.
   const desktop = await workflow('desktop');
   const nightly = await workflow('desktop-staging');
-  expect(staging.jobs.desktop.uses).toEqual(desktop.jobs['app-checks'].uses);
+  expect(staging.jobs.desktop).toBeUndefined();
   expect(desktop.on.pull_request.branches).not.toContain('staging');
   // A close run would replace the latest qualification that publication must verify.
   expect(release.on.pull_request.types).not.toContain('closed');

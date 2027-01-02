@@ -98,8 +98,8 @@ enum CredentialRequestEntry {
     static func deliveryNote(_ body: ConversationBody) -> (text: String, caution: Bool)? {
         switch body.delivery?.status {
         case "queued": ("Result queued.", false)
+        case "uncertain": ("Result delivery uncertain.", true)
         case "refused": ("Result delivery failed.", false)
-        case "uncertain": ("Delivery is uncertain. Check the conversation before another attempt.", true)
         case "canceled": ("Result delivery canceled.", false)
         default: nil
         }

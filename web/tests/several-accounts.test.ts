@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { render } from "svelte/server";
 import UsageRings from "../src/components/conversation/UsageRings.svelte";
 import { removalLines, type AccountUse } from "../src/lib/agentAccounts";
@@ -50,7 +50,7 @@ describe("one row for each account", () => {
     const { picker } = resolveComposerRunControls(input({ backends: [{ ...several, accounts }] }));
     expect(picker.backends.map(row => row.email)).toEqual(["og@example.org", undefined, undefined]);
     expect(picker.backends.map(row => [row.name, row.detail, row.program])).toEqual([
-      ["Personal", "81% left", "claude"], ["new@example.org", "12% left", "claude"], ["Studio", "Not signed in", "claude"]]);
+      ["Claude Personal", "81% left", "claude"], ["Claude new@example.org", "12% left", "claude"], ["Claude Studio", "Not signed in", "claude"]]);
     const [personal, work, studio] = picker.backends;
     expect(pickerRowText(personal!, "81% left")).toEqual({ detail: undefined, description: "81% left" });
     expect(pickerRowText(work!, null).detail).toBe("12% left");
@@ -78,12 +78,12 @@ describe("one row for each account", () => {
     const selection = applyComposerRunSelectionIntent(input({ backends: [card] }), { intent: "choose_model", model: "large", reasoningEffort: "high" });
     expect(resolveComposerRunControls(input({ backends: [card], selection })).carriedRunSelection).toEqual({ backendKey: "claude", model: "large", reasoningEffort: "high" });
 
-    // The server names the agents that offer a second account. An older server names none.
+    // Adding an account must work even when switching accounts in a chat is unavailable.
     const shown = (more: object) => addAccountIsShown({ ...DRIVERS[1]!, ...more });
-    const each = () => [shown({ several_accounts: true, offers_add_account: true }), shown({ several_accounts: true }), shown({})];
-    expect(each()).toEqual([true, false, false]);
-    vi.stubGlobal("localStorage", { getItem: (key: string) => key === "show-add-account" ? "yes" : null });
-    try { expect(each()).toEqual([true, true, false]); } finally { vi.unstubAllGlobals(); }
+    expect(shown({ several_accounts: true })).toBe(true);
+    expect(shown({ several_accounts: true, offers_add_account: true })).toBe(true);
+    expect(shown({ offers_add_account: true })).toBe(false);
+    expect(addAccountIsShown(null)).toBe(false);
   });
 
   it("sends the chosen account with the same model and reasoning in new and running chats", () => {
@@ -103,6 +103,8 @@ describe("one row for each account", () => {
     expect(choose("acc_studio")).toBeNull();
     expect(choose("acc_other")).toBeNull();
     expect(choose("claude", { ...chat, drivers: [] })).toBeNull();
+    expect(choose("claude", { ...chat, drivers: [{ ...DRIVERS[1]!, offers_add_account: true, switches_chat_account: false }] })).toBeNull();
+    expect(choose("claude", { ...chat, drivers: [{ ...DRIVERS[1]!, switches_chat_account: true }] })).toMatchObject({ accountId: "claude" });
 
     const fresh = { ...current, accountId: null, reasoningEffort: "high" };
     for (const [from, runsNow, conversationId] of [[input(), fresh, null], [chat, current, "existing"]] as const) {
@@ -149,15 +151,14 @@ describe("one row for each account", () => {
 });
 
 it("says only what a removal really does", () => {
-  const nothing: AccountUse = { running_agents: [], managers: [], open_ticket_count: 0, reviewing_agent_count: 0, new_default_choices: [], can_sign_out: true };
+  const nothing: AccountUse = { running_agents: [], managers: [], open_ticket_count: 0, reviewing_agent_count: 0, can_sign_out: true };
   const said = (use: Partial<AccountUse>) => removalLines({ ...nothing, ...use }).map(line => [line.strong, line.text].filter(Boolean).join(" "));
   expect(said({ running_agents: [{ title: "Fix the invoice export" }, { title: "Research" }], managers: [{ title: "Research" }], open_ticket_count: 3,
-    reviewing_agent_count: 1, new_default_choices: [{ account_id: "claude", name: "Personal" }] })).toEqual([
+    reviewing_agent_count: 1 })).toEqual([
     "Its 2 running agents stop at once: Fix the invoice export and Research.",
     "Research, 3 tasks and 1 reviewing agent use this account and cannot start until you choose another.",
     "Old conversations stay readable. Their text stays on the machine.",
-    "Its login and settings are deleted.",
-    "Personal becomes the default."]);
+    "Its login and settings are deleted."]);
   expect(said({ managers: [{ title: "Research" }], open_ticket_count: 3, schedule_count: 1, reviewing_agent_count: 1 })[0]).toBe(
     "Research, 3 tasks, 1 schedule and 1 reviewing agent use this account and cannot start until you choose another.");
   expect(said({ can_sign_out: false })).toEqual(["Old conversations stay readable. Their text stays on the machine.",

@@ -58,7 +58,11 @@ import {
 import { create, fixture, fixture_path } from '../tests/ticket_fixture.ts';
 import { PROTOCOL_VERSION } from '../execution_configuration.ts';
 import { HomeExecutorRegistry } from './registry.ts';
-import { executor_link_socket_path, open_executor_link } from '../core/http/executor_link.ts';
+import {
+  earlier_executor_link_socket_path,
+  executor_link_socket_path,
+  open_executor_links,
+} from '../core/http/executor_link.ts';
 import { MachineHttpClient } from './machine/transport/http.ts';
 import { read_bounded } from './machine/transport/sessions.ts';
 import { prove_prompt_input_delivery } from './testing/prompt_input_delivery.ts';
@@ -163,6 +167,7 @@ test('the first requests of the version before change no credential, and its sav
     current_app_sha: null,
     messages_helper: async () => unexpected(),
     machine_states: () => [],
+    home_may_stop: unexpected,
     retry_machine: unexpected,
     for_machine: () => service,
     prepare: async () => unexpected(),
@@ -585,7 +590,7 @@ test('a machine reports work and saves files for its own Tickets only', async ()
     const files_unsent = ['artifacts/closed', 'artifacts/link', 'artifacts/private.txt'];
     // The real client of a machine, which refuses an answer without the server's identity.
     const socket_path = executor_link_socket_path(path);
-    const link = await open_executor_link(app.server, socket_path);
+    const link = await open_executor_links(app.server, path);
     const machine_root = join(dirname(path), 'reading-machine');
     mkdirSync(machine_root);
     const client = new MachineHttpClient(socket_path, ORIGINAL_MAC_MACHINE_ID, identity, {
@@ -802,9 +807,9 @@ test('machine code on the home account reaches executor routes, and only those, 
   });
   registry.configure(attachment_core, app, undefined);
   await app.ready();
-  const socket_path = executor_link_socket_path(path);
-  const link = await open_executor_link(app.server, socket_path);
-  expect(link).not.toBeNull();
+  // Machine code of an earlier version still finds the server.
+  const socket_path = earlier_executor_link_socket_path(path);
+  const link = await open_executor_links(app.server, path);
   const identity = {
     protocol_version: PROTOCOL_VERSION,
     application_revision: 'a'.repeat(40),
@@ -1150,7 +1155,7 @@ test('machine code on the home account reaches executor routes, and only those, 
     await application_children.settled();
     await previews.stop({ deadline: performance.now() / 1000 + 5 }, Promise.resolve());
     await previews.settled();
-    link?.close();
+    link.close();
     await attachment_core.shutdown({ deadline: performance.now() / 1000 + 5 });
     await client.stop({ deadline: performance.now() / 1000 + 5 });
     await registry.stop({ deadline: performance.now() / 1000 + 5 });

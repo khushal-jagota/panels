@@ -64,7 +64,7 @@ function machine() {
     const ran = spawnSync(program!, rest, { encoding: 'utf8' });
     return { exit_code: ran.status ?? -1, standard_output: ran.stdout, standard_error: '' };
   };
-  const root = join(home, '.local/share/panels/backends/codex');
+  const root = join(home, '.local/share/regular-staff-agents/backends/codex');
   return {
     home,
     modules,

@@ -4,7 +4,7 @@ import {
   frameLinkAction,
   nextFrameState,
   framePageLabel,
-  viewerKeyAction
+  isPageKey
 } from "../src/lib/pageMove/artifactViewer.svelte";
 
 const web = { protocol: "https:", host: "panels.test" };
@@ -72,32 +72,33 @@ describe("a key pressed while the viewer is open", () => {
     ({ key: value, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, defaultPrevented: false, ...extra });
 
   it("hands Escape to the page under the viewer, unless the artifact or a text field takes it", () => {
-    expect(viewerKeyAction(key("Escape"), false, false)).toBe("page");
-    expect(viewerKeyAction(key("Escape"), true, true)).toBeNull();
-    expect(viewerKeyAction(key("Escape", { defaultPrevented: true }), false, true)).toBeNull();
+    expect(isPageKey(key("Escape"), false, false)).toBe(true);
+    expect(isPageKey(key("Escape"), true, true)).toBe(false);
+    expect(isPageKey(key("Escape", { defaultPrevented: true }), false, true)).toBe(false);
   });
 
-  it("handles Command history keys only on desktop outside text fields", () => {
+  it("hands over the keys for Back and Forward only on desktop, and keeps the arrows in a text field", () => {
     const back = key("[", { metaKey: true });
-    expect(viewerKeyAction(back, false, true)).toBe("back");
-    expect(viewerKeyAction(back, false, false)).toBeNull();
-    expect(viewerKeyAction(key("ArrowLeft", { metaKey: true }), false, true)).toBe("back");
-    expect(viewerKeyAction(key("]", { metaKey: true }), false, true)).toBe("forward");
-    expect(viewerKeyAction(key("ArrowLeft", { metaKey: true }), true, true)).toBeNull();
-    expect(viewerKeyAction(key("ArrowLeft", { metaKey: true, shiftKey: true }), false, true)).toBeNull();
+    expect(isPageKey(back, false, true)).toBe(true);
+    expect(isPageKey(back, false, false)).toBe(false);
+    expect(isPageKey(key("ArrowLeft", { metaKey: true }), false, true)).toBe(true);
+    expect(isPageKey(key("]", { metaKey: true }), false, true)).toBe(true);
+    expect(isPageKey(key("ArrowLeft", { metaKey: true }), true, true)).toBe(false);
+    expect(isPageKey(back, true, true)).toBe(true);
+    expect(isPageKey(key("ArrowLeft", { metaKey: true, shiftKey: true }), false, true)).toBe(false);
   });
 
   // A key pressed inside the frame never reaches the page.
   it("forwards app shortcuts from a frame, including Option Shift S on a Mac keyboard", () => {
-    expect(viewerKeyAction(key("b", { metaKey: true }), false, true, true)).toBe("page");
-    expect(viewerKeyAction(key("b", { metaKey: true }), false, false, true)).toBe("page");
-    expect(viewerKeyAction(key("Enter", { metaKey: true }), true, false, true)).toBe("page");
-    expect(viewerKeyAction(key("k", { ctrlKey: true }), false, false, false)).toBe("page");
-    expect(viewerKeyAction(key("k", { metaKey: true, defaultPrevented: true }), false, false, true)).toBeNull();
-    expect(viewerKeyAction(key("s"), false, false, true)).toBeNull();
+    expect(isPageKey(key("b", { metaKey: true }), false, true, true)).toBe(true);
+    expect(isPageKey(key("b", { metaKey: true }), false, false, true)).toBe(true);
+    expect(isPageKey(key("Enter", { metaKey: true }), true, false, true)).toBe(true);
+    expect(isPageKey(key("k", { ctrlKey: true }), false, false, false)).toBe(true);
+    expect(isPageKey(key("k", { metaKey: true, defaultPrevented: true }), false, false, true)).toBe(false);
+    expect(isPageKey(key("s"), false, false, true)).toBe(false);
     const capture = key("Í", { code: "KeyS", altKey: true, shiftKey: true });
-    expect(viewerKeyAction(capture, false, false)).toBe("page");
-    expect(viewerKeyAction({ ...capture, shiftKey: false }, false, false)).toBeNull();
+    expect(isPageKey(capture, false, false)).toBe(true);
+    expect(isPageKey({ ...capture, shiftKey: false }, false, false)).toBe(false);
   });
 });
 

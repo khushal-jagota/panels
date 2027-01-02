@@ -10,7 +10,7 @@ import type { SavedTicket } from '../schedules/contracts.ts';
 import { agentReviewerChoice, reviewedStage } from '../shared/agentReviewer.ts';
 import { CHIEF_LABEL } from '../shared/identity.ts';
 import type { StageDefinition, WorkflowDefinition } from '../worker_types/contracts.ts';
-import { change_account, find_account, list_accounts, type AgentAccount } from './index.ts';
+import { account_choices, change_account, find_account, type AgentAccount } from './index.ts';
 
 export interface AccountUse {
   readonly running_agents: readonly { title: string }[];
@@ -36,18 +36,12 @@ function removable(sql: ReadSql, account_id: string): AgentAccount {
   const account = find_account(sql, account_id);
   if (account === undefined)
     throw new PlannerError('not_found', 'This account does not exist.', { account_id });
+  if (built_in_driver_of(account.program)?.manifest.accounts_from)
+    throw new PlannerError('validation', 'Remove this account on its local program.');
   if (account.account_id === account.program)
     throw new PlannerError('validation', 'The first account cannot be removed.', { account_id });
   return account;
 }
-/** Empty when the account is not the default. */
-function new_default_choices(sql: ReadSql, account: AgentAccount): AgentAccount[] {
-  if (!account.is_default) return [];
-  return list_accounts(sql, account.program).filter(
-    (other) => other.account_id !== account.account_id,
-  );
-}
-
 function running_titles(sql: ReadSql, account_id: string): { title: string }[] {
   return sql
     .all<{ kind: string; id: string }>(
@@ -71,9 +65,10 @@ function running_titles(sql: ReadSql, account_id: string): { title: string }[] {
 }
 export function account_use(sql: ReadSql, account_id: string): AccountUse {
   const account = removable(sql, account_id);
+  const ids = account_choices(account);
   const sign_out_warning = built_in_driver_of(account.program)?.manifest.removal_sign_out?.warning;
   const reviews_with = (reviewer: unknown) =>
-    typeof reviewer === 'string' && agentReviewerChoice(reviewer)?.account_id === account_id;
+    typeof reviewer === 'string' && ids.includes(agentReviewerChoice(reviewer)?.account_id ?? '');
   const reviews_repair = ({ after_fail }: StageDefinition) =>
     after_fail !== 'repair' && after_fail?.some(({ reviewer }) => reviews_with(reviewer));
   const plan_reviews_with = (
@@ -116,68 +111,48 @@ export function account_use(sql: ReadSql, account_id: string): AccountUse {
     .map((row) => JSON.parse(row.ticket) as SavedTicket)
     .filter(
       ({ input, reviewers, workflow }) =>
-        input.employee_account_id === account_id || plan_reviews_with(reviewers, workflow.stages),
+        (typeof input.employee_account_id === 'string' &&
+          ids.includes(input.employee_account_id)) ||
+        plan_reviews_with(reviewers, workflow.stages),
     );
   return {
-    running_agents: running_titles(sql, account_id),
+    running_agents: ids.flatMap((id) => running_titles(sql, id)),
     managers: sql.all<{ title: string }>(
-      'SELECT title FROM managers WHERE manager_account_id=? AND archived_at IS NULL ORDER BY title',
-      [account_id],
+      `SELECT title FROM managers WHERE manager_account_id IN (${ids.map(() => '?').join(',')}) AND archived_at IS NULL ORDER BY title`,
+      ids,
     ),
     open_ticket_count: sql.get<{ count: number }>(
-      "SELECT count(*) AS count FROM tickets WHERE employee_account_id=? AND stage<>'done'",
-      [account_id],
+      `SELECT count(*) AS count FROM tickets WHERE employee_account_id IN (${ids.map(() => '?').join(',')}) AND stage<>'done'`,
+      ids,
     )!.count,
     schedule_count: schedules.length,
     reviewing_agent_count: reviewed_tickets.length + worker_types.length,
-    new_default_choices: new_default_choices(sql, account).map(({ account_id, name }) => ({
-      account_id,
-      name,
-    })),
+    // Older iPhone apps require this array.
+    new_default_choices: [],
     can_sign_out: can_sign_out(account.program),
     ...(sign_out_warning ? { sign_out_warning } : {}),
   };
 }
 
 /** Returns the conversations whose agents must stop. */
-function write_removal(
-  tx: TransactionSql,
-  account_id: string,
-  new_default: string | null,
-  now: number,
-): string[] {
+function write_removal(tx: TransactionSql, account_id: string, now: number): string[] {
   const account = removable(tx, account_id);
   if (account.removed_at !== null) return [];
-  const choices = new_default_choices(tx, account);
-  if (new_default !== null || account.is_default) {
-    const next =
-      new_default === null && choices.length === 1
-        ? choices[0]
-        : choices.find((choice) => choice.account_id === new_default);
-    if (next === undefined)
-      throw new PlannerError(
-        'validation',
-        account.is_default
-          ? 'Choose another account of this agent as the default.'
-          : 'This account is not the default, so it needs no new default.',
-        { new_default },
-      );
-    change_account(tx, next.account_id, { is_default: true });
-  }
+  // Keep the marker for old iPhone apps. Saved choices still name the removed account.
+  if (account.is_default) change_account(tx, account.program, { is_default: true });
   tx.run('UPDATE agent_accounts SET removed_at=? WHERE account_id=?', [now, account_id]);
-  // Without a default, a start with no named account uses the person's own login.
-  if (!list_accounts(tx, account.program).some((other) => other.is_default))
-    throw new PlannerError('validation', 'This agent has no default account.', { account_id });
-  forget(tx, { account_id });
-  return revoke_agents_of_account(tx, account_id, now);
+  return account_choices(account).flatMap((id) => {
+    forget(tx, { account_id: id });
+    return revoke_agents_of_account(tx, id, now);
+  });
 }
 /** It does not wait for the proof of a stop, because a machine can be away for days. */
 export function remove_account(
   services: { database: Database; conversations: ConversationSystem | undefined },
-  options: { account_id: string; new_default: string | null; principal: Principal; now: number },
+  options: { account_id: string; principal: Principal; now: number },
 ): void {
-  const { account_id, new_default, principal, now } = options;
-  const running = services.database.write((tx) => write_removal(tx, account_id, new_default, now));
+  const { account_id, principal, now } = options;
+  const running = services.database.write((tx) => write_removal(tx, account_id, now));
   for (const conversation_id of running)
     void services.conversations
       ?.force_stop(conversation_id, { reason: 'account_removed', principal })

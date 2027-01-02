@@ -1,3 +1,4 @@
+import { accounts_on_machine } from '../agent_accounts/index.ts';
 import { connected_accounts } from '../connections/connected.ts';
 import type { AreaServices } from '../core/authority/register.ts';
 import { CHIEF, OWNER } from '../core/contracts.ts';
@@ -44,7 +45,11 @@ export class FirstTaskSender {
       text: note.first_task?.text ?? null,
       waits_for: waits_for(sql, note.first_task !== undefined),
       agent: boss_agent(sql),
-      any_agent_is_ready: BUILT_IN_DRIVERS.some(({ driver_kind }) => is_ready(sql, driver_kind)),
+      any_agent_is_ready: BUILT_IN_DRIVERS.some(({ driver_kind }) =>
+        accounts_on_machine(sql, home_machine_id(sql), driver_kind).some((id) =>
+          is_ready(sql, driver_kind, id),
+        ),
+      ),
     }));
   }
   begin(): void {
@@ -126,7 +131,8 @@ export class FirstTaskSender {
 /** A task that the page of The Boss no longer shows must not wait, so a conversation ends the wait. */
 function waits_for(sql: ReadSql, has_task: boolean): FirstTask['waits_for'] {
   if (boss_has_conversation(sql)) return null;
-  if (!is_ready(sql, boss_agent(sql))) return 'agent';
+  const choice = read_chief_settings(sql).launch_defaults;
+  if (!is_ready(sql, choice.employee_backend, choice.employee_account_id)) return 'agent';
   if (has_task) return null;
   const has_coding = packages_here(sql)('coding').added_manager_id !== null;
   // The Boss makes the project himself, from any repository that this account opens.
@@ -137,12 +143,12 @@ function waits_for(sql: ReadSql, has_task: boolean): FirstTask['waits_for'] {
 }
 const boss_agent = (sql: ReadSql): string =>
   read_chief_settings(sql).launch_defaults.employee_backend;
-function is_ready(sql: ReadSql, key: string): boolean {
+function is_ready(sql: ReadSql, key: string, account_id: string | null): boolean {
   const card = stored_catalog(
     sql,
     home_machine_id(sql),
     require_conversation_backend_key(key),
-    null,
+    account_id,
   );
   return card !== null && agent_is_ready(card);
 }

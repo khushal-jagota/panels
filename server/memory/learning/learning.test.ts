@@ -56,6 +56,7 @@ import { json_answer } from './json_question.ts';
 import { filesRoot } from '../../files/logic/paths.ts';
 import { proposal_text } from './files.ts';
 import { Learning } from './learning.ts';
+import { home_with_two_accounts } from './testing/two_accounts.ts';
 import {
   add_invented_day,
   add_invented_talk,
@@ -664,6 +665,11 @@ test('the reader gets whole messages, and work that failed is done later', async
   expect(alerts!.text).toMatch(/BEGIN (\w{16})\n[^]+\nEND \1\n[^]+starts with \{"things":$/);
   await close();
   await a_message_that_is_not_saved();
+  await another_account_wakes_the_work();
+  // Each later question of the same work can be the first one without an answer.
+  for (const answers of [0, 1, 2, 3, 4, 5, 6])
+    await a_used_up_account_costs_no_try('claude', answers);
+  await a_used_up_account_costs_no_try('codex', 0);
 
   // A very long message comes whole, in more than one question.
   const long = `Plant the beds.\n${'<'.repeat(150_000)}\nI like it.`;
@@ -680,7 +686,164 @@ test('the reader gets whole messages, and work that failed is done later', async
   const [last] = reader.pages.values();
   // A failed match would print the whole page.
   expect(/^> Plant the beds\.$[^]*^> I like it\.$/m.test(last!)).toBe(true);
-});
+}, 60_000);
+
+/**
+ * Risk: the memory asks another account than the chosen one, or work that waited for a used-up
+ * account waits on after the person chose another one.
+ */
+async function another_account_wakes_the_work() {
+  let home: Awaited<ReturnType<typeof home_with_two_accounts>>;
+  const { database, learning, work_after, state } = learning_with(async (work) => {
+    const { text } = await home.service.run_agent(work);
+    return work.size === 'small' ? READING : text;
+  });
+  home = await home_with_two_accounts(database, learning);
+  const { service, accounts, asked, ask_all, choose, change_accounts } = home;
+  const all = (account: string) =>
+    ['helper', 'large', 'middle', 'small'].map((m) => `${account} ${m}`);
+  try {
+    // Saved before the choice had an account.
+    expect(await ask_all()).toEqual(all('first'));
+    await choose('work');
+    expect(await ask_all()).toEqual(all('work'));
+    // The iPhone app sends no account. Another model keeps the one that was chosen.
+    await service.change({ notes_model: { backend_key: 'claude', model_id: 'middle' } });
+    expect((await service.view()).choices?.notes_model?.account_id).toBe(accounts.work);
+    await expect(
+      service.change({
+        notes_model: { backend_key: 'claude', account_id: 'acc_other', model_id: null },
+      }),
+    ).rejects.toThrow('does not have this account');
+    await choose('work');
+
+    const id = add_invented_ticket(
+      database,
+      ticket({ talk: [{ by: 'user', text: 'Pick orchard 0.' }] }),
+    );
+    const work = async (seconds: number) => {
+      await work_after(seconds);
+      await learning.drain();
+      return asked();
+    };
+    home.use_up('work', 'You have reached your usage limit.');
+    expect(new Set(await work(0))).toEqual(new Set(['work small']));
+    expect(await work(60)).toEqual([]);
+    expect(state(id)).not.toMatchObject({ state: 'done' });
+    await choose('first');
+    await learning.drain();
+    expect(state(id)).toMatchObject({ state: 'done' });
+    expect(asked().filter((line) => !line.startsWith('first '))).toEqual([]);
+
+    change_accounts('work is the default');
+    expect(await ask_all()).toEqual(all('first'));
+    await choose('work');
+    change_accounts('work is removed');
+    const page = await service.view();
+    expect(page.choices?.memory_model?.account_id).toBe(accounts.work);
+    expect(page.problem?.kind).toBe('no_account');
+    asked();
+    await expect(
+      service.run_agent({ size: 'small', text: 'Hello', uses_memory: false }),
+    ).rejects.toThrow(/account/i);
+    expect(asked()).toEqual([]);
+    await choose('first');
+    expect(await ask_all()).toEqual(all('first'));
+  } finally {
+    await home.close();
+    await close();
+  }
+}
+
+const USED_UP = {
+  claude: {
+    words:
+      "You've hit your monthly spend limit · raise it at clau.de/usage-credits · your weekly limit resets 4pm (Europe/Berlin)",
+    shown: /^Claude account "[^"]+" is at its usage limit\. It resets on \d+ \w+ at 1[45]:00 UTC\./,
+  },
+  codex: {
+    words:
+      'You’ve hit your usage limit. Upgrade to Plus to continue using Codex (https://chatgpt.com/explore/plus), or try again at Feb 3rd, 2040 3:45 PM.',
+    shown:
+      /^Codex account "[^"]+" is at its usage limit\. It resets on \d+ February at \d\d:\d\d UTC\./,
+  },
+};
+/** Risk: work is set aside because its account is used up for longer than all tries last. */
+async function a_used_up_account_costs_no_try(tool: 'claude' | 'codex', answers: number) {
+  let home: Awaited<ReturnType<typeof home_with_two_accounts>>;
+  let questions = 0;
+  const slug = 'projects/orchard';
+  const made = learning_with(async (work) => {
+    if (questions++ === answers) home.use_up('first', USED_UP[tool].words);
+    const { text } = await home.service.run_agent({
+      size: work.size,
+      text: work.text,
+      uses_memory: work.uses_memory,
+    });
+    if (work.text.includes('starts with {"slowed":')) return { slowed: [] };
+    if (work.text.startsWith('You copy out')) {
+      const files = [...work.text.matchAll(/^\{"id":"(\w+)"/gm)].map(([, id]) => id);
+      return { things: [{ words: ['Plant the orchard.'], files, reason: 'Sent' }] };
+    }
+    if (!work.media) return work.size === 'small' ? READING : text;
+    const [marker] = /Original pending \w+\.png/.exec(work.text)!;
+    const note = /sources\/notes\/[\w-]+/.exec(work.text)![0];
+    await work.use!('put_page', { slug, content: `Plant the orchard.\n[[${note}]]\n${marker}` });
+    const file = { file: 1, slug, description: 'A plan', words: '', entities: [], secret: false };
+    const things = [...work.text.matchAll(/^### Thing (\d+)/gm)].map(([, n]) => ({
+      ...{ thing: Number(n), did: 'write', pages: [slug] },
+    }));
+    return { things, files: [file] };
+  });
+  const { database, learning, work_after, missing_links, stored_files } = made;
+  home = await home_with_two_accounts(database, learning, tool);
+  missing_links.push(slug);
+  const rows = () =>
+    database.read((sql) =>
+      sql.all<{ kind: string; state: string; attempts: number }>(
+        'SELECT kind,state,attempts FROM learning_work',
+      ),
+    );
+  try {
+    const id = add_invented_ticket(
+      database,
+      ticket({
+        talk: [
+          { by: 'user', text: 'Plant the orchard.', image: 'f_plan' },
+          { by: 'agent', text: 'Tool list' },
+        ],
+      }),
+    );
+    add_picture(database, id, 'f_plan');
+    add_invented_day(database, [{ by: 'user', text: 'Water the beds.' }], START - DAY / 2 - 45);
+    // All tries of one work last five hours and eleven minutes.
+    for (let quarter = 0; quarter < 22; quarter++) {
+      await work_after(900);
+      await learning.drain();
+      expect(rows().filter(({ state, attempts }) => state === 'set_aside' || attempts)).toEqual([]);
+    }
+    expect(questions).toBeGreaterThan(answers);
+    expect((await home.service.view()).problem).toMatchObject({
+      kind: 'usage_limit',
+      title: 'Learning waits for an account with room.',
+      text: expect.stringMatching(USED_UP[tool].shown),
+    });
+    home.give_room('first');
+    questions = -Infinity;
+    for (let quarter = 0; quarter < 8; quarter++) {
+      await work_after(900);
+      await learning.drain();
+      await home.service.settled();
+    }
+    expect(rows().map(({ kind }) => kind)).toEqual(expect.arrayContaining(['ticket', 'day']));
+    expect(rows().filter(({ state }) => state !== 'done')).toEqual([]);
+    expect(stored_files).toHaveLength(1);
+    expect((await home.service.view()).problem).toBeNull();
+  } finally {
+    await home.close();
+    await close();
+  }
+}
 
 /** Risk: a message that the User does not want saved comes into the memory by another way. */
 async function a_message_that_is_not_saved() {
@@ -892,7 +1055,7 @@ async function no_other_sender_is_the_user() {
   const { database, work_after, state } = learning_with(({ size }) =>
     size === 'small' ? { things: said.map(point) } : 'DONE',
   );
-  const agent = { kind: 'agent', id: 'claude/claude-opus-5-6/medium' } as const;
+  const agent = { kind: 'agent', id: 'claude@claude/claude-opus-5-6/medium' } as const;
   const by = stageReviewer('t_demo', 'needs_what_changes', agent);
   const reviews = [
     { field: 'brief', decision: 'send_back', message: 'Name the port.', by },
@@ -2012,6 +2175,19 @@ test('learned guidance goes live by itself, keeps what the User locked, and read
   expect(stage()).not.toHaveProperty('learned');
 });
 
+function add_picture(database: Database, ticket_id: string, file_id: string) {
+  const db = fixture_path(database);
+  new MemoryFolder(db).make();
+  const { conversation_id } = database.read((sql) =>
+    sql.get<{ conversation_id: string }>('SELECT conversation_id FROM tickets WHERE id=?', [
+      ticket_id,
+    ]),
+  )!;
+  const photos = join(dirname(db), 'files', 'conversations', conversation_id);
+  mkdirSync(photos, { recursive: true });
+  writeFileSync(join(photos, file_id), 'gate');
+}
+
 /** Risk: a try that is cut off between the page and its original blocks the picture for good. */
 async function a_picture_after_a_cut_off() {
   const slug = 'projects/gate';
@@ -2035,18 +2211,11 @@ async function a_picture_after_a_cut_off() {
       return { things, files: [file] };
     },
   );
-  const db = fixture_path(database);
-  new MemoryFolder(db).make();
   const id = add_invented_ticket(
     database,
     ticket({ talk: [{ by: 'user', text: 'Paint the gate.', image: 'f_gate' }] }),
   );
-  const { conversation_id } = database.read((sql) =>
-    sql.get<{ conversation_id: string }>('SELECT conversation_id FROM tickets WHERE id=?', [id]),
-  )!;
-  const photos = join(dirname(db), 'files', 'conversations', conversation_id);
-  mkdirSync(photos, { recursive: true });
-  writeFileSync(join(photos, 'f_gate'), 'gate');
+  add_picture(database, id, 'f_gate');
   const cut_off = vi.spyOn(memory, 'store_file').mockRejectedValueOnce(new Error('Cut off'));
   await work_after();
   await learning.drain();

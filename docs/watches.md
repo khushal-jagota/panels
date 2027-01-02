@@ -26,7 +26,7 @@ A pause of the User stays until the User ends it. The User can delete a script t
 
 ## A script is not in a sandbox
 
-A script is a program of an agent. It runs in its own process with limits of time, memory and output, but it has files and network like the agent itself. It gets no login and no key. A `staff` command in it calls the home that runs the script, also when another home on the computer has the standard address. A chart script gets the same address.
+A script is a program of an agent. It runs in its own process with limits of time, memory and output, but it has files and network like the agent itself. A watch script can use the same `staff` commands as its agent. A chart script acts as the agent responsible for the chart. A `staff` command in it calls the home that runs the script, also when another home on the computer has the standard address. A chart script gets the same address.
 
 `read` is the part that cannot change a service. It goes through the [permissions](connections.md) of the account in the name of the owner of the script, and it refuses each tool that does not say that it reads, also under "No permissions" and in Dangerous mode. This is a promise of `read`, not of the script.
 
@@ -55,7 +55,7 @@ A note, the Brief of a Ticket that a script starts, and the notice of a broken s
 
 ## The small agent
 
-`ask_agent` asks one question about a text. The small agent has no tools, no settings, no files and no saved chat. The script always names the model and the reasoning. Only Claude can do this now, because the other agent programs have no mode without tools. It runs on the computer of the home, with the login that Claude has there.
+`ask_agent` asks one question about a text. The small agent has no tools, no settings, no files and no saved chat. The script gives each question a model, reasoning and the stable `account_id` from `staff account list --json`. A missing or removed account stops the question before it starts. Only Claude can do this now, because the other agent programs have no mode without tools. It runs with the selected login on the home computer. The installer records the original home login for existing scripts and their last tested text. An edit must name the account. The timer keeps the previous choice until the new text passes its test.
 
 Settings shows the last check’s model, home account, call count and estimated list price. If a price is missing, the total is unknown. A check without a model call costs zero model tokens. Tests and quiet checks can use tokens. Work started by a check has its own cost.
 

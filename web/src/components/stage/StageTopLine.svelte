@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, untrack } from "svelte";
+  import { tick, untrack, type Snippet } from "svelte";
   import { contextMenu, pointerAnchor, type MenuPoint } from "../../lib/contextMenu";
   import { floatingPanel } from "../../lib/floatingPanel";
   import { popoverIn, popoverOut } from "../../lib/motion/popover";
@@ -17,12 +17,28 @@
   let folded = $state.raw<HTMLElement[]>([]);
   let point = $state<MenuPoint | null>(null);
   let menuOpen = $state(false);
-  const shown = $derived(shownTopLine());
+  let { children }: { children?: Snippet } = $props();
+  const shown = $derived(children ?? shownTopLine());
 
   function actions(root: HTMLElement): HTMLElement[] {
     const found = Array.from(root.querySelectorAll<HTMLElement>(`[data-top-line-actions] ${ACTION}`))
       .filter(element => !element.closest("dialog, [data-top-line-place]") && element.getClientRects().length > 0);
     return found.filter(element => !found.some(other => other !== element && other.contains(element)));
+  }
+
+  function visibleTitleText(node: Node): string {
+    if (node.nodeType === Node.TEXT_NODE) return node.nodeValue ?? "";
+    if (!(node instanceof Element)) return "";
+    const tag = node.tagName;
+    if (tag === "BR") return " ";
+    if (tag === "SCRIPT" || tag === "STYLE" || tag === "TEMPLATE" || tag === "INPUT" || tag === "TEXTAREA") return "";
+    if (node instanceof HTMLElement && (node.hidden || node.style.display === "none" || node.style.visibility === "hidden")) return "";
+    let out = "";
+    for (const child of node.childNodes) {
+      const part = visibleTitleText(child);
+      if (part) out += out && (child instanceof Element && (child.tagName === "DIV" || child.tagName === "P" || child.tagName === "LI")) ? ` ${part}` : part;
+    }
+    return out;
   }
 
   function label(control: HTMLElement): string {
@@ -31,7 +47,9 @@
 
   function fold(): void {
     if (!content || !line || !moreButton) return;
-    for (const element of content.querySelectorAll(`[${FOLDED}]`)) element.removeAttribute(FOLDED);
+    if (folded.length > 0) {
+      for (const element of content.querySelectorAll(`[${FOLDED}]`)) element.removeAttribute(FOLDED);
+    }
     const units = actions(content);
     if (units.length === 0) { if (folded.length) folded = []; menuOpen = false; return; }
     const place = content.querySelector<HTMLElement>("[data-top-line-place]");
@@ -68,6 +86,11 @@
   });
 
   $effect(() => {
+    // The workspace line tracks the title even when Review draws its own controls.
+    if (children) {
+      stageTopLineName.titleGone = false;
+      return;
+    }
     if (!line) return;
     const panel = line.parentElement;
     if (!panel) return;
@@ -77,7 +100,7 @@
     let sight: IntersectionObserver | null = null;
     let frame = 0;
     const readText = () => {
-      const text = title?.innerText.replace(/\s+/g, " ").trim() ?? "";
+      const text = title ? visibleTitleText(title).replace(/\s+/g, " ").trim() : "";
       if (stageTopLineName.text !== text) stageTopLineName.text = text;
     };
     const follow = () => {

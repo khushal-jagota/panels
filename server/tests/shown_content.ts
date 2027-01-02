@@ -8,7 +8,6 @@ import { AttachmentUploadService } from '../conversation/attachment_uploads/serv
 import { OWNER } from '../core/contracts.ts';
 import { replace_references } from '../files/cli/links.ts';
 import { routes as file_routes } from '../files/routes.ts';
-import { links_as_pages, pages_as_links } from '../ios_compatibility/shown_pages.ts';
 import { routes as ticket_routes } from '../tickets/routes.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { map_content, page_name } from '../tickets/logic/proposal_parts/content.ts';
@@ -218,9 +217,7 @@ export async function one_text_keeps_its_own_sealed_copies_and_the_iphone_gets_a
     url: `/api/tickets?id=${id}&detail=full`,
     headers: { 'x-panels-client': '{"kind":"ios","device_id":"p","version":"1","build":99999}' },
   });
-  expect(phone.json().pending_proposal.body).toContain(
-    `[HTML](${written}?shown=unnamed)\n\n[Large](${from_file}?shown=named)`,
-  );
+  expect(phone.json().pending_proposal.body).toBe(first);
   await app.close();
 
   // A page that the next text names again stays. One that it leaves out goes.
@@ -236,18 +233,6 @@ export async function one_text_keeps_its_own_sealed_copies_and_the_iphone_gets_a
   file('Only words.');
   expect(kept()).toHaveLength(0);
   expect(database.read((sql) => sql.all('SELECT 1 FROM ticket_filed_texts'))).toHaveLength(0);
-
-  const ios = { kind: 'ios', build: 1 } as never;
-  const seen = (text: string) =>
-    JSON.parse(pages_as_links(ios, JSON.stringify({ body: text }))).body as string;
-  expect(seen(`"![A \\[1\\]](${from_file})`)).toBe(`"[A \\[1\\]](${from_file}?shown=named)`);
-  for (const text of [
-    first,
-    `![HTML](${written})\n[HTML](${written})\n![](${written})`,
-    `See ![A \\[1\\]](${written}) and [this](${written}), "![B](${from_file})".`,
-  ])
-    expect(links_as_pages(ios, seen(text))).toBe(text);
-  expect(pages_as_links(null, first)).toBe(first);
 }
 
 // Risk: a packed page loses text or its files. Gap: `staff file get` only lists the links.

@@ -480,6 +480,39 @@
     "ts_20270307_boss_chat_places": [
       "ts_20270306_chief_changes"
     ],
+    "ts_20270308_starting_files": [
+      "ts_20270307_boss_chat_places"
+    ],
+    "ts_20270309_ticket_stage_files": [
+      "ts_20270308_starting_files"
+    ],
+    "ts_20270310_saved_accounts": [
+      "ts_20270309_ticket_stage_files"
+    ],
+    "ts_20270311_learning_tries": [
+      "ts_20270310_saved_accounts"
+    ],
+    "ts_20270312_schedule_accounts": [
+      "ts_20270311_learning_tries"
+    ],
+    "ts_20270313_worker_type_accounts": [
+      "ts_20270312_schedule_accounts"
+    ],
+    "ts_20270314_reviewer_accounts": [
+      "ts_20270313_worker_type_accounts"
+    ],
+    "ts_20270315_message_history": [
+      "ts_20270314_reviewer_accounts"
+    ],
+    "ts_20270316_watch_accounts": [
+      "ts_20270315_message_history"
+    ],
+    "ts_20270317_wrapped_writer": [
+      "ts_20270316_watch_accounts"
+    ],
+    "ts_20270318_hot_partial_indexes": [
+      "ts_20270317_wrapped_writer"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

@@ -1,7 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { expect, test, vi } from 'vitest';
-import { readable_decision } from '../../ios_compatibility/agent_reviewers.ts';
 import type { ConnectionCardRowBody } from '../../shared/conversationView.ts';
 import { check_subagents } from './subagents.ts';
 import { open_world, type World } from './driver.ts';
@@ -145,9 +144,8 @@ test('a notice whose start is refused waits, then reaches its holder once', asyn
     ceiling: 'needs_what_changes',
     holder: 'owner',
   });
-  const refused_before = world.refused_notice_starts();
+  world.refuse_next_notice_start();
   await world.settle();
-  expect(world.refused_notice_starts()).toBeGreaterThan(refused_before);
   expect(world.take()).toMatchObject([
     { to: `ticket:${starting}`, kind: 'step_opener' },
     { to: `manager:${manager}`, kind: 'notice', ticket: parked },
@@ -360,8 +358,45 @@ test(
   async () => {
     const world = await open_world();
     const manager = await world.create_manager();
+    const agent = { kind: 'agent', id: 'codex@codex/gpt-5.5/high' };
+    // A Worker can explicitly send another Worker's Brief to an agent.
+    const parent = await world.create({ supervisor: { manager }, ceiling: 'needs_what_changes' });
+    await world.settle();
+    world.take();
+    const child = await world.worker(parent).request('POST', '/tickets', {
+      title: 'Independent check',
+      worker_type: 'coding',
+      brief: 'Check the figures.',
+      ceiling_holder: agent,
+    });
+    expect(child.body).toMatchObject({ id: expect.any(String) });
+    await world.end_turn(parent);
+    await world.settle({ busy_supervisors: true });
+    const check = await world.ticket(child.body.id);
+
+    const brief = child.body.id + '/needs_brief/' + agent.id;
+    expect(world.take()).toContainEqual(
+      expect.objectContaining({
+        to: 'reviewer:' + brief,
+        text: expect.stringContaining('Check the figures.'),
+      }),
+    );
+    const decision = await world
+      .reviewer(brief)
+      .request('POST', '/tickets/' + child.body.id + '/decision-operations/check-brief', {
+        decision: 'approve',
+        field: 'brief',
+        proposal_id: check.pending_proposal.proposal_id,
+      });
+    expect(decision.body.receipt.error).toBeFalsy();
+    expect((await world.ticket(child.body.id)).stage).toBe('needs_what_changes');
+    await world.settle();
+    world.take();
     const ticket = await world.create({ supervisor: { manager }, ceiling: 'needs_what_changes' });
-    const agent = { kind: 'agent', id: 'codex/gpt-5.5/high' };
+    const missingAccount = await world.owner.edit(ticket, {
+      stage_reviewers: { needs_what_changes: { kind: 'agent', id: 'codex/gpt-5.5/high' } },
+    });
+    expect(missingAccount.body.error.message).toContain('Choose an account');
     for (const program of ['codex_cloud', 'claude_cloud']) {
       const reviewer = { kind: 'agent', id: program + '/model/' };
       const refused = { error: { message: expect.stringContaining('only run Workers') } };
@@ -407,12 +442,7 @@ test(
     expect((await world.reviewer(first).edit(ticket, { title: 'Mine' })).status).toBe(400);
     const sent_back = await world.reviewer(first).send_back(ticket, 'Too big.');
     expect(sent_back.status).toBe(200);
-    const next_reviewer = (kind: 'ios' | 'browser') =>
-      readable_decision({ kind, device_id: 'phone', version: '1' }, sent_back.body).receipt
-        .transition.ceiling_holder;
-    expect(next_reviewer('browser')).toEqual(agent);
-    // The released iPhone app refuses the whole receipt if it names an agent.
-    expect(next_reviewer('ios')).toEqual({ kind: 'owner', id: 'owner' });
+    expect(sent_back.body.receipt.transition.ceiling_holder).toEqual(agent);
     await world.settle();
     expect(world.take()).toMatchObject([
       { to: `ticket:${ticket}`, text: expect.stringContaining('GPT 5.5 sent back') },
@@ -445,7 +475,7 @@ test(
 async function waits_for_agent(world: World, supervisor: 'chief' | { manager: string }) {
   const ticket = await world.create({ supervisor, ceiling: 'needs_what_changes' });
   const note = { review_note: 'Check it on a phone.\nThen on a Mac.' };
-  const id = 'codex/gpt-5.5/high';
+  const id = 'codex@codex/gpt-5.5/high';
   const chosen = await world.owner.edit(ticket, {
     stage_reviewers: { needs_what_changes: { kind: 'agent', id } },
     ...note,
@@ -472,7 +502,7 @@ async function a_review_that_an_agent_cannot_finish(world: World, manager: strin
 
   const pass_on = (next: object) =>
     world.reviewer(reviewer).edit(ticket, { stage_reviewers: { needs_what_changes: next } });
-  const other_agent = await pass_on({ kind: 'agent', id: 'codex/gpt-5.5/low' });
+  const other_agent = await pass_on({ kind: 'agent', id: 'codex@codex/gpt-5.5/low' });
   expect(other_agent.body.error.message).toContain('only to the User or to the Manager');
   // The Manager gets the reason and what the User asked.
   await world.end_reviewer_turn(reviewer, 'failed');

@@ -2,6 +2,7 @@ import Fastify, { type InjectOptions } from 'fastify';
 import { expect, test } from 'vitest';
 import { routes as action_buttons } from '../action_buttons/routes.ts';
 import { routes as agent_access } from '../agent_access/routes.ts';
+import { add_first_accounts } from '../agent_accounts/index.ts';
 import { routes as agent_accounts } from '../agent_accounts/routes.ts';
 import { routes as cloud } from '../cloud/routes.ts';
 import { found_connection_routes } from '../connections/found_routes.ts';
@@ -22,7 +23,7 @@ import { routes as chief_changes } from './routes.ts';
 
 type Call = [method: InjectOptions['method'], path: string, body?: object];
 const FOR_THE_BOSS_TOO: Call[] = [
-  ['POST', '/agent-accounts', { program: 'claude', name: 'Second' }],
+  ['POST', '/agent-accounts', { program: 'claude', name: 'Second', present_name: 'First' }],
   ['PATCH', '/agent-accounts/claude', { name: 'First' }],
   ['POST', '/agent-accounts/claude/remove', { new_default: null }],
   ['POST', '/agent-accounts/removal-notices/none/close', {}],
@@ -85,6 +86,7 @@ test('The Boss has the rights of the User, a Manager and a Worker do not, and ap
     registerArea(app, { prefix: '/api', routes: area }, { database, config, clock });
   try {
     const ticket = create(database);
+    database.write((tx) => add_first_accounts(tx, 1));
     database.write((tx) => {
       tx.run(
         "INSERT INTO managers(id,title,manager_backend,manager_model,settled,sidebar_position,created_at,updated_at) VALUES('m','Garden','codex','sample-primary',0,0,1,1)",

@@ -2,7 +2,7 @@
 
 `index.html` is the Regular Staff landing page. The font and the brand marks are inside it, and it makes no outside requests. The rooms, the app faces and the package examples use files in `characters/` and `pictures/` on this website. The browser loads the first picture early and each other room when the visitor comes near it. The package pictures load when the section comes within one screen of the visitor. Use a static server to see them.
 
-Each illustrated room places a transparent picture over HTML and CSS. The picture and the app share a coordinate system. The stage uses a focus box on narrow or upright screens. The first screen, the agents, the staff screen, the steps, the question and the Manager also have an `-upright` picture for phones. The computer on the first screen shows Review in light mode, with the sizes of the app in a window 960 px wide. The phone in the park shows Review of the iPhone app, at a width of 390 points. After a change to Review or the sidebar in either app, compare them again. A phone shows the same screens as a computer, only smaller. A stage with `data-look` gets a button there that opens its screen at the size of the app. Each section with a picture, except the last, is at least as tall as the window. On a phone the words stand on felt: `pictures/felt-wall.webp` is a grey tile that the page blends with `--wall`. A phone picture can be much taller than the window. `data-edge` is the edge of the main object in a picture, and the script moves the picture so that the words do not stand on that object. A section has a `wide` and an `upright` stage, and CSS shows one of them. Each section sets `--wall` to the colour of the wall in its picture. The walls go from morning light to late sun, then to night. Keep the canvas inert and give the stage a text description. The first style block is shared with the packages page. Keep landing page scenes in the second block.
+Each illustrated room places a transparent picture over HTML and CSS. The picture and the app share a coordinate system. The stage uses a focus box on narrow or upright screens. The first screen, the agents, the staff screen, the steps, the question and the Manager also have an `-upright` picture for phones. After the first picture paints, the top computer loads an isolated light workspace from `web/site/workspace/`. The original drawing stays visible until the styled workspace has layout and has had a frame to paint. A failed load keeps the drawing. The app supplies the sidebar, navigation, groups, stages, review motion and approval picker. Local records and messages reset on reload. The frame fits a 920 px desktop with a 268 px sidebar into either picture. At widths through 700 px, the corner button enlarges the same frame and switches to compact navigation. Compare both layouts after changing the app. Check the two hover previews, both approval steps, Send back, Skip and reopening the phone view. The other screens remain illustrations. The phone in the park shows Review of the iPhone app, at a width of 390 points. Each section with a picture, except the last, is at least as tall as the window. On a phone the words stand on felt: `pictures/felt-wall.webp` is a grey tile that the page blends with `--wall`. A phone picture can be much taller than the window. `data-edge` is the edge of the main object in a picture, and the script moves the picture so that the words do not stand on that object. A section has a `wide` and an `upright` stage, and CSS shows one of them. Each section sets `--wall` to the colour of the wall in its picture. The walls go from morning light to late sun, then to night. Keep the canvas inert and give the stage a text description. The first style block is shared with the packages page. Keep landing page scenes in the second block.
 
 The section "Also in the office." is a bento: four tiles of felt, with one feature in each. It has no picture room and is as tall as its content. Its style, words and script stand together between the `bento` comments in `index.html`. From 701 to 1100 px the grid has two columns. At 700 px and less, the tiles are one row that scrolls sideways. A press on a service sets or removes its tick, only in the page. `pictures/services.webp` holds the ten service icons in one row, in the order of the buttons. The four felt puppets are `pictures/bento-*.webp`. An image model made them from the avatars of the app, for the Tickets "3D felt characters for bento" (`t_jag470mc`) and "Put felt puppets in the bento" (`t_wz7k0zwq`). No script in the repository makes them again. The eyes of three puppets are holes in the wool: the whites lie behind it, the pupils are HTML between the two, and a small script moves them with the mouse. The title and the four tiles must fit in one window of 1440 × 900. The tiles hold invented content only.
 
@@ -22,14 +22,14 @@ The **Ask AI** button floats on the docs and on the landing page. It opens Claud
 
 ## The parts that come from the app
 
-`web/site/` builds the packages section of `index.html`, all of `packages.html`, all of `docs/`, `characters/`, `sitemap.xml` and `pictures/grain.png`. The characters, scenes and colours are the code of the app. It also writes the light colours of the app into `index.html`. Where the page draws the app, write `var(--app-<name>)` for the token `--<name>` in `assets/tokens.css`, never a colour value, and put no filter or gradient over the screen, because that changes its whites. The chart keeps its own blue and the ink of its dates. After a change there, or in `web/site/`, run this and commit the result:
+`web/site/` builds the sample workspace, the packages section of `index.html`, all of `packages.html`, all of `docs/`, `characters/`, `sitemap.xml` and `pictures/grain.png`. The characters, scenes and colours are the code of the app. It also writes the light colours of the app into `index.html`. Where the page draws the app, write `var(--app-<name>)` for the token `--<name>` in `assets/tokens.css`, never a colour value, and put no filter or gradient over the screen, because that changes its whites. The chart keeps its own blue and the ink of its dates. After a change there, or in `web/site/`, run this and commit the result:
 
 ```sh
 npm --prefix web ci
 node web/site/build.mjs
 ```
 
-The required web check runs it with `--check` and fails if `site/` is old. The build also writes the content security policy in `_headers`. It permits only our own scripts, by a hash for each inline one and as files of this website, and requests only to this website and the list. Edit the rest of `index.html` by hand, then run the build too, because the packages page takes its style, header mark and footer from there.
+The workspace files are build output. Leave them out of commits. Build before serving a local copy. The web check runs `--check` to compile the sample and compare the tracked pages and assets. The browser check opens a fresh upload in Chromium and waits for the embedded Review page to appear. The build also writes the content security policy in `_headers`. It permits only our own scripts, by a hash for each inline one and as files of this website, and requests only to this website and the list. Edit the rest of `index.html` by hand, then run the build too, because the packages page takes its style, header mark and footer from there.
 
 - `examples.ts` holds the names, lines and workers of our eight packages, for both pages. `example_guides.ts` holds what stands inside them. An official package in the live list replaces the example with the same `id` on the packages page. The landing page always shows the examples.
 - `section.html` turns the lockers on: change `data-show="screen"` to `data-show="lockers"`. A visitor downloads the pictures of only the one that is on.
@@ -62,13 +62,13 @@ The site lives at https://regularstaff.com. It is the Cloudflare Pages project
 `regularstaff.com` domain. Nothing deploys by itself: each publish is a direct
 upload from an approved revision of `staging`.
 
-To publish, copy this folder without `README.md`, then upload it:
+From a clean checkout of the approved revision, build a fresh upload. Use a new folder so no old files remain. The build includes the current workspace and leaves out held docs.
 
 ```sh
-mkdir -p "$TMPDIR/deploy"
-git archive origin/staging site | tar -x -C "$TMPDIR/deploy"
-rm "$TMPDIR/deploy/site/README.md"
-npx wrangler pages deploy "$TMPDIR/deploy/site" --project-name regularstaff --branch main
+npm --prefix web ci
+upload=$(mktemp -d "$TMPDIR/site.XXXXXXXX")
+node web/site/build.mjs --publish "$upload"
+npx wrangler pages deploy "$upload" --project-name regularstaff --branch main
 ```
 
 Upload `_headers` only together with the pages of the same build. It allows the inline scripts of exactly those pages.

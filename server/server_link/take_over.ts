@@ -3,7 +3,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { checkpointDatabase, createDatabase } from '../core/database/index.ts';
-import { executor_link_socket_path } from '../core/http/executor_link.ts';
+import { executor_link_socket_path, is_executor_link_of } from '../core/http/executor_link.ts';
 import { refuse_unfinished_restore } from '../environments/backup/unfinished_restore.ts';
 import { linux_machine_root, unit_directory } from '../installation/service_definition.ts';
 import { every_form, INSTALLED_NAMES } from '../installation/names.ts';
@@ -69,7 +69,10 @@ async function find_local_machine(
     found.push({ root, machine_id, credential, link, saved: link.current() });
   }
   const machine =
-    found.find(({ saved }) => saved.server_id !== null && saved.server_url === socket) ??
+    found.find(
+      ({ saved }) =>
+        saved.server_id !== null && is_executor_link_of(saved.server_url, database_path),
+    ) ??
     found.find(({ root }) => root === installed_with_home) ??
     found.find(({ saved }) => saved.server_id === server_id);
   if (machine === undefined)

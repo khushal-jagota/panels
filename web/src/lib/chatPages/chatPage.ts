@@ -7,6 +7,7 @@ import { fetchJson } from "../api";
 import type { AnswerFields } from "../htmlAnswers";
 import { filedHtml } from "../proposalCard/filedHtml";
 
+export type PageRead = { pending: Promise<string>; measured?: string };
 /** Straight from the text, or from an HTML file. The home keeps a copy of both. */
 export type ChatPage = { name: string; place: number; html?: string };
 
@@ -55,13 +56,13 @@ export function pageName(html: string): string {
 export const copyAddress = (conversationId: string, page: MessagePageKey): string => conversationFileHref(conversationId, page_file_id(page));
 /** A file from another machine follows its message by some seconds. */
 const COPY_WAITS_MS = [1000, 2000, 3000, 5000, 10_000, 15_000];
-export async function readCopy(address: string, signal: AbortSignal): Promise<string> {
+export async function readCopy(address: string, signal: AbortSignal, onSize?: (bytes: number) => void): Promise<string> {
   for (const wait of COPY_WAITS_MS) {
-    try { return await filedHtml(address); } catch { /* It is not there yet. */ }
+    try { return await filedHtml(address, onSize); } catch { /* It is not there yet. */ }
     await new Promise((resolve) => setTimeout(resolve, wait));
     signal.throwIfAborted();
   }
-  return filedHtml(address);
+  return filedHtml(address, onSize);
 }
 
 const isSame = (one: MessagePageKey | undefined, page: MessagePageKey) => one?.sequence === page.sequence && one.place === page.place;

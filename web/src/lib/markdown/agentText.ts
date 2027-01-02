@@ -18,7 +18,7 @@ type Node = {
 
 type Edit = { start: number; end: number; value: string };
 
-const parser = unified().use(remarkParse).use(remarkGfm);
+const parser = unified().use(remarkParse).use(remarkGfm).freeze();
 
 function parse(source: string): Node {
   return parser.parse(source) as unknown as Node;
@@ -32,9 +32,17 @@ function walk(node: Node, visit: (node: Node, ancestors: readonly Node[]) => boo
 }
 
 function applyEdits(source: string, edits: Edit[]): string {
-  let out = source;
-  for (const edit of [...edits].sort((a, b) => b.start - a.start)) out = out.slice(0, edit.start) + edit.value + out.slice(edit.end);
-  return out;
+  if (edits.length === 0) return source;
+  const ordered = [...edits].sort((a, b) => a.start - b.start);
+  const parts: string[] = [];
+  let cursor = 0;
+  for (const edit of ordered) {
+    if (edit.start > cursor) parts.push(source.slice(cursor, edit.start));
+    parts.push(edit.value);
+    cursor = edit.end;
+  }
+  if (cursor < source.length) parts.push(source.slice(cursor));
+  return parts.join("");
 }
 
 const FENCE = /^ {0,3}(```|~~~)/;
@@ -142,7 +150,27 @@ export function linksThroughRegularStaff(source: string): string {
   return applyEdits(source, edits);
 }
 
-const SENTENCE_END = /[.!?]["'”’)\]*_`]*[ \t]*$/;
+function isClosingPunctuation(code: number): boolean {
+  return (
+    code === 0x22 || // "
+    code === 0x27 || // '
+    code === 0x201d || // ”
+    code === 0x2019 || // ’
+    code === 0x29 || // )
+    code === 0x5d || // ]
+    code === 0x2a || // *
+    code === 0x5f || // _
+    code === 0x60 // `
+  );
+}
+
+function endsSentenceBefore(source: string, cut: number): boolean {
+  let index = cut - 1;
+  while (index >= 0 && isClosingPunctuation(source.charCodeAt(index))) index--;
+  if (index < 0) return false;
+  const code = source.charCodeAt(index);
+  return code === 0x2e || code === 0x21 || code === 0x3f;
+}
 
 export function lineBreaksKept(source: string): string {
   const edits: Edit[] = [];
@@ -152,19 +180,38 @@ export function lineBreaksKept(source: string): string {
     if (start === undefined || end === undefined) return;
     const parent = ancestors[ancestors.length - 1];
     const canSplit = parent?.type === "paragraph";
-    const item = [...ancestors].reverse().find((a) => a.type === "listItem");
+    let item: Node | undefined;
+    for (let i = ancestors.length - 1; i >= 0; i--) {
+      if (ancestors[i].type === "listItem") { item = ancestors[i]; break; }
+    }
     const quoted = ancestors.some((a) => a.type === "blockquote");
     for (let at = start; at < end; at++) {
-      if (source[at] !== "\n") continue;
-      const before = source.slice(0, at);
-      if (/(\\| {2,})$/.test(before)) continue;
-      const trimmed = before.replace(/[ \t]+$/, "");
-      const cut = trimmed.length;
-      if (canSplit && SENTENCE_END.test(before)) {
-        const next = source.slice(at + 1).split("\n", 1)[0];
-        const prefix = quoted
-          ? (/^[ \t>]*/.exec(next)?.[0] ?? "").replace(/[ \t]+$/, "")
-          : item ? " ".repeat(Math.max(0, (item.children?.[0]?.position?.start.column ?? 1) - 1)) : "";
+      if (source.charCodeAt(at) !== 0x0a) continue;
+      if (at > 0 && (source.charCodeAt(at - 1) === 0x5c || (at > 1 && source.charCodeAt(at - 1) === 0x20 && source.charCodeAt(at - 2) === 0x20))) continue;
+      let cut = at;
+      while (cut > 0) {
+        const ch = source.charCodeAt(cut - 1);
+        if (ch !== 0x20 && ch !== 0x09) break;
+        cut--;
+      }
+      if (canSplit && endsSentenceBefore(source, cut)) {
+        let prefix = "";
+        if (quoted) {
+          let endPrefix = at + 1;
+          while (endPrefix < source.length) {
+            const ch = source.charCodeAt(endPrefix);
+            if (ch !== 0x20 && ch !== 0x09 && ch !== 0x3e) break;
+            endPrefix++;
+          }
+          while (endPrefix > at + 1) {
+            const ch = source.charCodeAt(endPrefix - 1);
+            if (ch !== 0x20 && ch !== 0x09) break;
+            endPrefix--;
+          }
+          prefix = source.slice(at + 1, endPrefix);
+        } else if (item) {
+          prefix = " ".repeat(Math.max(0, (item.children?.[0]?.position?.start.column ?? 1) - 1));
+        }
         edits.push({ start: cut, end: at, value: "\n" + prefix });
       } else {
         edits.push({ start: cut, end: at, value: "\\" });

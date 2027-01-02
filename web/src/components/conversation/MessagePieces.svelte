@@ -10,8 +10,8 @@
   import AnswersTile from "../AnswersTile.svelte";
   import { sentAnswers } from "../../lib/htmlAnswers";
   import MarkdownBlock from "../MarkdownBlock.svelte";
-  import { smallPageWidth } from "../../lib/chatPages/smallPage";
-  import { messagePages, type MessagePages, type MessagePagesOf } from "../../lib/chatPages/chatPage";
+  import { rememberLarge, smallPageWidth } from "../../lib/chatPages/smallPage";
+  import { copyAddress, messagePages, readCopy, type MessagePages, type MessagePagesOf, type PageRead } from "../../lib/chatPages/chatPage";
   import ChatPage from "./ChatPage.svelte";
   import ChatPageComing from "./ChatPageComing.svelte";
   import MessageCard from "./MessageCard.svelte";
@@ -72,11 +72,33 @@
     const { paddingLeft, paddingRight } = getComputedStyle(probe);
     room = Math.floor(probe.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)) || 280;
   }
-  const holdsHtml = $derived(parts.some(part => part.part === "page" && part.page.html !== undefined));
+  const files = new SvelteMap<number, PageRead>();
+  const needsRoom = $derived(parts.some(part => part.part === "page"
+    && (part.page.html !== undefined || files.get(part.page.place)?.measured !== undefined)));
+  const reads = new AbortController();
+  $effect(() => () => reads.abort());
   $effect.pre(() => {
-    if (!room) return;
-    for (const part of parts) if (part.part === "page" && part.page.html !== undefined && !untrack(() => widths.has(part.page.place)))
-      widths.set(part.page.place, smallPageWidth(part.page.html, room));
+    for (const part of parts) {
+      if (part.part !== "page") continue;
+      const { place } = part.page;
+      if (untrack(() => widths.has(place))) continue;
+      const file = files.get(place);
+      const html = part.page.html ?? file?.measured;
+      if (html !== undefined) {
+        if (room) widths.set(place, smallPageWidth(html, room));
+      } else if (pages && !file) {
+        const address = copyAddress(conversationId, { sequence: pages.sequence, place });
+        // A large file gets its own space as soon as the first part gives its size.
+        const pending = readCopy(address, reads.signal, bytes => {
+          if (bytes > 64 * 1024) widths.set(place, null);
+        });
+        files.set(place, { pending });
+        void pending.then(text => {
+          if (reads.signal.aborted || widths.has(place)) return;
+          files.set(place, { pending, measured: text });
+        }, () => widths.set(place, null));
+      }
+    }
   });
   /** One message is one bubble: small HTML stands in it with the words around it. */
   const standing = $derived.by(() => {
@@ -141,19 +163,23 @@
             {#if one.part === "words"}{@render words(one)}{#if footer && one === lastWords}{@render footer()}{/if}
             {:else if one.part === "small"}
               <div class="small-html" style:contain-intrinsic-inline-size={`${one.width}px`}>
-                <ChatPage page={one.page} {conversationId} message={pages} small onlarge={() => widths.set(one.page.place, null)} />
+                <ChatPage page={one.page} {conversationId} message={pages} file={files.get(one.page.place)} small onlarge={(html, height) => {
+                  rememberLarge(html, room, height);
+                  widths.set(one.page.place, null);
+                }} />
               </div>
             {:else}<ChatPageComing />{/if}
           {/each}
         {:else if part.part === "page" && growing && part.page.html === undefined}<ChatPageComing name={part.page.name} isTall />
-        {:else if part.part === "page" && part.page.html !== undefined && !widths.has(part.page.place)}<!-- Its place is not known yet. -->
-        {:else if part.part === "page"}<ChatPage page={part.page} {conversationId} message={pages} />
+        {:else if part.part === "page" && !widths.has(part.page.place) && !files.has(part.page.place)}<ChatPageComing name={part.page.name} />
+        {:else if part.part === "page"}
+          {#key part.page.place}<ChatPage page={part.page} measuring={!widths.has(part.page.place)} file={files.get(part.page.place)} {conversationId} message={pages} />{/key}
         {:else if part.part === "card"}<MessageCard card={part.card} />
         {:else}<span data-message-upload-reference>Attached file</span>{/if}
       </div>
     {/if}
   {/each}
-  {#if holdsHtml && !room}<div class="message-part message-words" {@attach measureRoom}><div class="widest"></div></div>{/if}
+  {#if needsRoom && !room}<div class="message-part message-words" {@attach measureRoom}><div class="small-html widest"></div></div>{/if}
   {#if !bubble}{@render media()}{/if}
   {#if footer && !lastWords}
     <div class="message-part message-words c2-bubble" data-conversation-bubble>{@render footer()}</div>

@@ -359,18 +359,24 @@ interface SummaryRecord {
   field_values: string;
   pending_proposal: string | null;
 }
-/** The filters that the `idx_tickets_list` index answers. Null keeps both kinds of Ticket. */
+/** The filters that the `tickets` table indexes answer. Null keeps both kinds of Ticket. */
 interface ListedTickets {
   manager: LegacyTicketListFilters['manager'];
   manager_id: string | null;
+  project_id: string | null;
+  machine_id: string | null;
+  worker_types: readonly string[];
   with_archived: boolean;
   done: boolean | null;
   is_backlogged: boolean | null;
 }
 /** Open work of an archived Manager. Only a list of that Manager, or of everything, has it. */
 const PUT_AWAY = `t.stage<>'done' AND ${ticket_is_archived('t')}`;
-/** A broken Ticket passes `done` and `is_backlogged`: each list decides itself if it shows one. */
-function listed_where(listed: ListedTickets): { where: string; params: string[] } {
+/** A broken Ticket passes `done`, `is_backlogged`, and `worker_types`: each list decides itself if it shows one. */
+function listed_where(
+  listed: ListedTickets,
+  include_broken = true,
+): { where: string; params: string[] } {
   const clauses = ['TRUE'],
     params: string[] = [],
     settled: string[] = [];
@@ -381,6 +387,26 @@ function listed_where(listed: ListedTickets): { where: string; params: string[] 
   if (listed.manager_id !== null) {
     clauses.push('t.manager_id=?');
     params.push(listed.manager_id);
+  }
+  if (listed.project_id !== null) {
+    clauses.push('t.project_id=?');
+    params.push(listed.project_id);
+  }
+  if (listed.machine_id !== null) {
+    clauses.push('t.machine_id=?');
+    params.push(listed.machine_id);
+  }
+  if (listed.worker_types.length === 1) {
+    clauses.push(
+      include_broken
+        ? '(t.integrity_error_reason IS NOT NULL OR t.worker_type=?)'
+        : 't.worker_type=?',
+    );
+    params.push(listed.worker_types[0]!);
+  } else if (listed.worker_types.length > 1) {
+    const match = 't.worker_type IN (SELECT value FROM json_each(?))';
+    clauses.push(include_broken ? `(t.integrity_error_reason IS NOT NULL OR ${match})` : match);
+    params.push(JSON.stringify(listed.worker_types));
   }
   if (!listed.with_archived) clauses.push(`NOT (${PUT_AWAY})`);
   if (listed.done !== null) settled.push(listed.done ? "t.stage='done'" : "t.stage<>'done'");
@@ -422,19 +448,23 @@ function summary_records(
     match === null ? params : [...params, match],
   );
 }
-/** How many done and backlogged Tickets a live list hides, when no other filter applies. */
+/** How many done and backlogged Tickets a live list hides, when index filters suffice. */
 function hidden_counts(
   sql: ReadSql,
-  manager: ListedTickets['manager'],
-  manager_id: string | null,
+  filters: Pick<
+    ListedTickets,
+    'manager' | 'manager_id' | 'project_id' | 'machine_id' | 'worker_types'
+  >,
 ): { backlog: number; done: number } {
-  const { where, params } = listed_where({
-    manager,
-    manager_id,
-    with_archived: manager !== null || manager_id !== null,
-    done: null,
-    is_backlogged: null,
-  });
+  const { where, params } = listed_where(
+    {
+      ...filters,
+      with_archived: filters.manager !== null || filters.manager_id !== null,
+      done: null,
+      is_backlogged: null,
+    },
+    false,
+  );
   return sql.get<{ backlog: number; done: number }>(
     `SELECT COUNT(*) FILTER (WHERE t.stage<>'done' AND t.is_backlogged) AS backlog,COUNT(*) FILTER (WHERE t.stage='done') AS done FROM tickets t WHERE ${where} AND t.integrity_error_reason IS NULL`,
     params,
@@ -496,6 +526,9 @@ export function list_ticket_summaries_by_flags(
   const records = summary_records(sql, filters.search, {
     manager: filters.manager,
     manager_id,
+    project_id,
+    machine_id: null,
+    worker_types: filters.worker_types,
     with_archived: filters.manager !== null || manager_id !== null,
     done: live_only
       ? false
@@ -581,25 +614,37 @@ export function list_ticket_summaries(
   const matches: TicketSummaryMatch[] = [];
   const not_shown = filters.scope === 'live' ? { backlog: 0, done: 0 } : null;
   const wanted = (need: TicketNeed) => !filters.needs.length || filters.needs.includes(need);
-  // A live list only counts the Tickets it hides. Without another filter, the index counts them,
-  // so their summaries stay unread. Any other filter needs each summary, and the loop counts.
+  // A live list only counts the Tickets it hides. When only indexed column filters apply, SQL
+  // counts them without reading summaries. Any other filter needs each summary, and the loop counts.
+  const indexed_machine_id =
+    filters.machine_id !== null &&
+    !!sql.get('SELECT 1 FROM machines WHERE machine_id=?', [filters.machine_id])
+      ? filters.machine_id
+      : null;
   const count_by_index =
     not_shown !== null &&
-    project_id === null &&
-    filters.machine_id === null &&
+    (filters.machine_id === null || indexed_machine_id !== null) &&
     !filters.unblocked &&
-    !filters.worker_types.length &&
     !filters.stages.length &&
     !filters.excluded_stages.length &&
     !filters.search;
   if (count_by_index) {
-    const hidden = hidden_counts(sql, filters.manager, manager_id);
+    const hidden = hidden_counts(sql, {
+      manager: filters.manager,
+      manager_id,
+      project_id,
+      machine_id: indexed_machine_id,
+      worker_types: filters.worker_types,
+    });
     if (wanted('backlog')) not_shown.backlog = hidden.backlog;
     if (wanted('done')) not_shown.done = hidden.done;
   }
   const records = summary_records(sql, filters.search, {
     manager: filters.manager,
     manager_id,
+    project_id,
+    machine_id: indexed_machine_id,
+    worker_types: filters.worker_types,
     with_archived: filters.scope === 'all' || filters.manager !== null || manager_id !== null,
     done:
       filters.scope === 'done'

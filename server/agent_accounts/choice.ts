@@ -3,28 +3,29 @@ import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import { is_record } from '../core/records.ts';
 import type { AccountLaunchConfiguration } from '../drivers/core/launch_configuration.ts';
-import { account_for_start, runs_on_first_account } from './index.ts';
+import { account_for_start, list_accounts } from './index.ts';
 
 type Saved = Pick<AccountLaunchConfiguration, 'employee_backend' | 'employee_account_id'>;
 
-/**
- * A body without the account comes from a client that does not know accounts. It keeps the saved
- * account while the program stays the same. The menu of a cloud computer shows no account, so a
- * choice there means the first one.
- */
+/** An older client can omit the account. A model change keeps the saved account. */
 export function account_choice(
   sql: ReadSql,
   named: unknown,
   program: string,
   saved: Saved | null,
   runs_on?: string,
-): string | null {
+): string {
   const kept = saved?.employee_backend === program ? saved.employee_account_id : null;
-  if (named === undefined)
-    return kept !== null && runs_on !== undefined && runs_on_first_account(sql, runs_on)
-      ? program
-      : kept;
-  if (named === null) return null;
+  if (named == null && kept != null) return kept;
+  if (named == null) {
+    const accounts = list_accounts(sql, program);
+    if (accounts.length > 1)
+      throw new PlannerError(
+        'validation',
+        `Choose an account for ${program}: ${accounts.map((one) => one.name).join(', ')}.`,
+      );
+    named = accounts[0]?.account_id ?? program;
+  }
   if (typeof named !== 'string')
     throw new PlannerError('validation', 'employee_account_id must be an account ID or null');
   // A person can still change the model of a choice whose account was removed.
@@ -37,7 +38,12 @@ export function require_account(
   account_id: string | null,
   runs_on?: string,
 ): void {
-  const answer = account_for_start(sql, { program, account_id, runs_on });
+  if (!account_id) throw new PlannerError('validation', `Choose an account for ${program}.`);
+  const answer = account_for_start(sql, {
+    program,
+    account_id,
+    runs_on,
+  });
   if ('refusal' in answer)
     throw new PlannerError('validation', answer.refusal, { employee_account_id: account_id });
 }

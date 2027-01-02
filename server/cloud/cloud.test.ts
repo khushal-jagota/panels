@@ -413,9 +413,13 @@ test('three failed tries stop with the reason, a refusal of the seller is no fai
   await at.until(() =>
     expect(at.view()?.problem).toEqual({ kind: 'sign_in', account: at.ticket.employee_backend }),
   );
-  at.edit("employee_backend='claude'");
-  await at.until(() => expect(at.view()?.problem).toEqual({ kind: 'sign_in', account: 'claude' }));
-  at.edit(`employee_backend='${at.ticket.employee_backend}'`);
+  at.edit("employee_backend='claude',employee_account_id='acc_studio'");
+  await at.until(() =>
+    expect(at.view()?.problem).toEqual({ kind: 'sign_in', account: 'acc_studio' }),
+  );
+  at.edit(
+    `employee_backend='${at.ticket.employee_backend}',employee_account_id='${at.ticket.employee_account_id}'`,
+  );
   const move = () =>
     create_operation({ database: at.database, principal: OWNER } as never, 'cloud', {
       kind: 'ticket',

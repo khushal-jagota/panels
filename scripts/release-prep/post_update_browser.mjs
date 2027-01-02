@@ -79,10 +79,12 @@ try {
   await page.addInitScript(({ source, target }) => {
     if (sessionStorage.getItem('rehearsal-replaced') === target) return;
     const observer = new MutationObserver(() => {
-      const boot = document.querySelector('meta[name="panels-app-sha"]');
+      const boot = document.querySelector('meta[name="regular-staff-app-sha"]');
       if (!boot) return;
       observer.disconnect();
       if (boot.content === target) boot.content = source;
+      const previous = document.querySelector('meta[name="panels-app-sha"]');
+      if (previous?.content === target) previous.content = source;
     });
     observer.observe(document, { childList: true, subtree: true });
   }, { source, target });
@@ -95,6 +97,8 @@ try {
     const offering = phase === 'available';
     const facts = {
       ...current, app_sha: runningSha(),
+      // The next offer has no pending program warning or unread page from the previous update.
+      agent_programs: [], release_page: null,
       state: offering ? 'available' : running ? 'updating' : 'up_to_date',
       allowed_actions: offering ? ['update'] : [],
       available: offering ? { app_sha: target } : null,
@@ -135,7 +139,8 @@ try {
   await page.route(base + '/api/updates/**', (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (request.method() !== 'POST' || request.headers()['x-panels-app-sha'] !== runningSha())
+    if (request.method() !== 'POST' || request.headers()['x-panels-app-sha'] !== runningSha() ||
+        request.headers()['x-regular-staff-app-sha'] !== runningSha())
       return route.fulfill({ status: 400, json: { detail: 'Unexpected fixture request' } });
     if (path === '/api/updates/install' && request.postDataJSON()?.app_sha === target) {
       installRequests += 1;
@@ -153,6 +158,14 @@ try {
   const shell = page.locator('[data-shell-status]').filter({ visible: true });
   const update = shell.getByRole('button', { name: 'Update Regular Staff', exact: true });
   const confirm = page.locator('[data-update-confirm]');
+  // A sanitized home can report stopped services as soon as Connections loads.
+  const stopped = shell.getByRole('button', { name: /^Dismiss .* stopped$/ });
+  try {
+    await stopped.waitFor({ timeout: 3000 });
+    await stopped.click();
+  } catch (error) {
+    if (error.name !== 'TimeoutError' || !await update.isVisible()) throw error;
+  }
   await update.click({ timeout: 30_000 });
   await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
   assert.equal(installRequests, 0);
@@ -162,6 +175,7 @@ try {
   await cover.waitFor({ timeout: 20_000 });
   await page.reload();
   await cover.waitFor({ timeout: 20_000 });
+  assert.equal(await page.locator('meta[name="regular-staff-app-sha"]').getAttribute('content'), source);
   assert.equal(await page.locator('meta[name="panels-app-sha"]').getAttribute('content'), source);
   await page.evaluate((target) => sessionStorage.setItem('rehearsal-replaced', target), target);
   phase = 'done';
@@ -169,6 +183,7 @@ try {
   await shell.getByText("Copy machine didn't update").waitFor({ timeout: 20_000 });
   await shell.getByRole('button', { name: "Copy machine didn't update", exact: true }).click();
   await shell.getByText("Copy machine didn't update").waitFor({ state: 'hidden', timeout: 20_000 });
+  assert.equal(await page.locator('meta[name="regular-staff-app-sha"]').getAttribute('content'), target);
   assert.equal(await page.locator('meta[name="panels-app-sha"]').getAttribute('content'), target);
   assert.equal(installRequests, 1);
   assert.equal(retryRequests, 1);

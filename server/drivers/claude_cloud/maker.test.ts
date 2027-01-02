@@ -1,3 +1,5 @@
+import { create_login_folders } from '../../executor/machine/login_folders/index.ts';
+import { BUILT_IN_MANIFESTS } from '../built_in_manifests.ts';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   chmodSync,
@@ -237,11 +239,29 @@ test('the program of a cloud gets the folder of the account', async () => {
     .spyOn(AcpLauncher.prototype, 'start')
     .mockRejectedValue(new Error('No real start.'));
   const child_processes = new ChildProcesses();
+  const logins = create_login_folders({
+    drivers: BUILT_IN_MANIFESTS.map(({ driver_kind, manifest, client }) => ({
+      driver_kind,
+      manifest,
+      label: client.label,
+    })),
+    executor_root: folder,
+    platform: 'linux',
+    environment: { HOME: folder, PATH: process.env.PATH },
+  });
   for (const [driver, name] of [
     [claude_cloud_driver, 'CLAUDE_CONFIG_DIR'],
     [codex_cloud_driver, 'CODEX_HOME'],
   ] as const) {
+    const parent = driver.manifest.accounts_from!;
+    const second = logins.create(parent, 'acc_second');
+    const account_id = `${driver.driver_kind}-acc_second`;
+    const chosen = logins.open(driver.driver_kind, account_id);
+    expect(chosen.home).toBe(second.home);
+    expect(chosen.home).not.toBe(logins.open(driver.driver_kind).home);
+    expect(() => logins.open(driver.driver_kind, `${driver.driver_kind}-acc_missing`)).toThrow();
     const start = new ResolvedConversationStart({
+      account_id,
       ...{ conversation_id: 'c', backend_key: parse_backend_instance_id(driver.driver_kind) },
       ...{ model: 'small', reasoning_effort: null, role_materials: null },
       ...{ workspace_folder: folder, access: ConversationAccess.full },
@@ -251,7 +271,7 @@ test('the program of a cloud gets the folder of the account', async () => {
     writeFileSync(executable, `#!/bin/sh\necho '${version}'\n`, { mode: 0o755 });
     const child = cloud_child_factory(driver, new URL('file:///maker.ts'), {
       ...{ executable, child_processes, panels_server_url: 'http://home' },
-      environment: { ...process.env, [name]: '/accounts/second' },
+      environment: chosen.environment,
       worker_supervision: uncontained_worker_supervision(new OneShotChildren(child_processes)),
       make_chat_folder: () => folder,
     })({
@@ -260,6 +280,6 @@ test('the program of a cloud gets the folder of the account', async () => {
       message_files: {} as ConversationMessageFiles,
     });
     await expect(child.start(start, { vendor_session_cursor: null })).rejects.toThrow();
-    expect(started.mock.lastCall![0].environment).toMatchObject({ [name]: '/accounts/second' });
+    expect(started.mock.lastCall![0].environment).toMatchObject({ [name]: second.home });
   }
 });

@@ -1,15 +1,17 @@
 <script lang="ts">
-  import { USER_ANSWER, USER_PERMISSION } from "../../../../server/tickets/logic/status_presentation";
+  import { USER_ANSWER } from "../../../../server/tickets/logic/status_presentation";
   import { command_note } from "../../../../server/shared/commandNote";
-  import LinkedText from "../LinkedText.svelte";
+  import PermissionDetail from "./PermissionDetail.svelte";
+  import PermissionCard from "../PermissionCard.svelte";
+  import PermissionAnswers from "../PermissionAnswers.svelte";
+  import { visible } from "../../lib/conversation/connectionCard";
   import type { Snippet } from "svelte";
   import AskShell from "./AskShell.svelte";
   import AskOptionContent from "./AskOptionContent.svelte";
   import {
     askChoiceForDigit,
     askQuestionChoices,
-    askShape,
-    permissionAnswerRows
+    askShape
   } from "../../lib/conversation/composer";
   import { readableConversationDetail } from "../../lib/conversation/conversationDetail";
   import type { PermissionAskOption } from "../../lib/conversation/wire";
@@ -22,7 +24,7 @@
     framed = true,
     replyStrip,
     onStop,
-    docked = false,
+    review = false,
     onAnswer
   }: {
     ask: {
@@ -38,28 +40,19 @@
     framed?: boolean;
     replyStrip?: Snippet;
     onStop?: () => void;
+    review?:boolean;
     docked?: boolean;
     onAnswer: (optionId: string) => void;
   } = $props();
 
   let shape = $derived(askShape(ask));
-  let rows = $derived(shape === "question"
-    ? askQuestionChoices(ask).map((choice) => ({ ...choice, emphasis: "option" as const }))
-    : permissionAnswerRows(ask));
-  let detail = $derived(readableConversationDetail(ask.detail));
-  let commandNote = $derived(shape === "question" ? null : command_note(ask.detail));
-  /** Only a word that a line could break inside needs a span that holds it together. */
-  let detailPieces = $derived.by(() => {
-    const pieces: { text: string; held: boolean }[] = [];
-    for (const text of detail?.split(/([ \n]+)/) ?? []) {
-      const held = !/^(?:[ \n]*|\w{1,24})$/.test(text), last = pieces.at(-1);
-      if (last && !held && !last.held) last.text += text;
-      else if (text) pieces.push({ text, held });
-    }
-    return pieces;
-  });
-  let tiles = $derived(rows);
-  let eyebrow = $derived(shape === "question" ? USER_ANSWER : USER_PERMISSION);
+  const tiles = $derived(askQuestionChoices(ask));
+  const detail = $derived(readableConversationDetail(ask.detail));
+  const commandNote = $derived(command_note(ask.detail));
+  const choices = $derived(ask.options.map(option => ({
+    value:option.option_id, label:option.label,
+    kind:option.option_kind === "allow_once" ? "main" as const : option.option_kind === "reject_once" ? "decline" as const : "more" as const
+  })));
   let rawOpen = $state(false);
 
   function pick(optionId: string): void {
@@ -73,9 +66,8 @@
     const target = event.target;
     if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
     const digit = Number.parseInt(event.key, 10);
-    const byDigit = shape === "question"
-      ? askChoiceForDigit(ask, digit)
-      : rows.find((row) => row.shortcutDigit === digit) ?? null;
+    if (shape !== "question") return;
+    const byDigit = askChoiceForDigit(ask,digit);
     if (byDigit === null) return;
     event.preventDefault();
     pick(byDigit.optionId);
@@ -84,35 +76,43 @@
 
 <svelte:window onkeydown={onWindowKeydown} />
 
+{#snippet request()}
+  {#if commandNote}<p data-review-ask-from-app={review || undefined} data-conversation-ask-from-app><strong>Regular Staff:</strong> {commandNote}</p>{/if}
+  {#if detail}<PermissionDetail title={ask.title} {detail} {review} />{/if}
+{/snippet}
+{#snippet stop()}
+  {#if onStop}<button type="button" class="button button--secondary" data-conversation-stop data-conversation-ask-stop disabled={busy} onclick={onStop}>Stop turn</button>{/if}
+{/snippet}
+{#if shape !== "question"}
+  <PermissionCard linked title={visible(ask.title)} subtitle={ask.reason && visible(ask.reason)}
+    request={detail || commandNote ? request : undefined} aside={onStop ? stop : undefined}
+    data-ask-shell data-ask-kind="permission" data-conversation-ask={review ? undefined : ask.askId} data-conversation-ask-shape={shape}>
+    {#snippet actions()}
+      <PermissionAnswers {choices} {review} disabled={busy || !answerAvailable} onanswer={pick} />
+    {/snippet}
+    {#if shape === "shapeless"}<p data-conversation-ask-fallback>No answers are available. Stop the turn to cancel the request.</p>{/if}
+    {#if note}<p data-conversation-ask-note>{note}</p>{/if}
+    {@render replyStrip?.()}
+  </PermissionCard>
+{:else}
 <AskShell
-  kind={shape === "question" ? "question" : "permission"}
-  {eyebrow}
+  kind="question"
+  eyebrow={USER_ANSWER}
   title={ask.title}
   {framed}
   {replyStrip}
   {onStop}
   stopDisabled={busy}
-  aria-label={shape === "question" ? "Question" : "Permission ask"}
+  aria-label="Question"
   data-conversation-ask={ask.askId}
   data-conversation-ask-shape={shape}
 >
-  {#if commandNote}
-    <p class="c2-ask-from-app" data-conversation-ask-from-app><strong>Regular Staff:</strong> {commandNote}</p>
-  {/if}
-  {#if shape !== "question" && detail}
-    <pre class="c2-ask-detail" data-conversation-ask-detail>{#each detailPieces as piece, index (index)}{#if piece.held}<span class="c2-ask-word">{piece.text}</span>{:else}{piece.text}{/if}{/each}</pre>
-  {/if}
-  {#if shape !== "question" && ask.reason}
-    <p class="c2-ask-note" data-conversation-ask-reason><LinkedText text={ask.reason} /></p>
-  {/if}
-  <div class="cv-ask-rows c2-ask-choices" class:after-detail={shape !== "question" && detail} role="group" aria-label="Answers">
+  <div class="cv-ask-rows c2-ask-choices" role="group" aria-label="Answers">
     {#each tiles as row, index (row.optionId)}
       <button
         type="button"
         class="cv-ask-row c2-ask-choice"
         data-conversation-ask-choice={row.optionId}
-        data-conversation-ask-action={shape === "question" ? undefined : row.optionId}
-        data-conversation-ask-emphasis={shape === "question" ? undefined : row.emphasis}
         data-conversation-ask-shortcut={row.shortcutDigit ?? undefined}
         aria-keyshortcuts={row.shortcutDigit === null ? undefined : String(row.shortcutDigit)}
         disabled={busy || !answerAvailable}
@@ -135,15 +135,11 @@
     {/if}
   {/if}
 
-  {#if shape === "shapeless"}
-    <p class="c2-ask-note" data-conversation-ask-fallback>
-      No answers are available. Stop the turn to cancel the request.
-    </p>
-  {/if}
   {#if note}
     <p class="c2-ask-note" data-conversation-ask-note>{note}</p>
   {/if}
 </AskShell>
+{/if}
 
 <style>
   .c2-ask-detail {
@@ -159,17 +155,8 @@
     white-space: pre-wrap;
     overflow-wrap: normal;
   }
-  .c2-ask-from-app {
-    margin: 0 0 var(--cv-s3);
-    color: var(--cv-t1);
-    font: var(--cv-weight-body) var(--cv-type-meta)/var(--cv-leading-meta) var(--cv-font);
-  }
-  .c2-ask-word { white-space: pre; }
   .c2-ask-raw-toggle { margin: var(--cv-s2) 0 0 calc(var(--cv-s2) * -1); }
   .c2-ask-raw-toggle + .c2-ask-detail { margin-block-start: var(--cv-s2); }
-  .c2-ask-choices.after-detail { margin-block-start: var(--cv-s4); }
-  .c2-ask-choice[data-conversation-ask-emphasis="decline"] :global(.cv-ask-label) { color: var(--cv-failure-ink); }
-  .c2-ask-choice[data-conversation-ask-emphasis="primary"] :global(.cv-ask-label) { color: var(--cv-hover-ink); font-weight: var(--cv-weight-label); }
   .c2-ask-note {
     margin: var(--cv-s3) 0 0;
     color: var(--cv-t3);

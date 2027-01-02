@@ -16,12 +16,17 @@ import { recorded_failure_detail } from '../conversation/logic/backend_events.ts
 import { read_safe_backend_failure } from '../conversation/backends/safe_failures.ts';
 import type { Message } from '../conversation/runtime/contracts.ts';
 import { settle_cancelled_steers } from '../conversation/runtime/interrupted_steers.ts';
-import { prompt_row, refused_row, uncertain_row } from '../conversation/runtime/messages.ts';
+import {
+  discarded_row,
+  prompt_row,
+  refused_row,
+  uncertain_row,
+} from '../conversation/runtime/messages.ts';
 import { resume_accepted } from '../conversation/runtime/send.ts';
 import type { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import { release_admission_leases } from '../runtime/admission_locks.ts';
 import { conversation_link_lock } from '../runtime/conversation_start.ts';
-import { RecipientDeliveryStale } from './contracts.ts';
+import { DELIVERY_RETRY_DELAYS_MS, RecipientDeliveryStale } from './contracts.ts';
 import {
   conversations_with_queues,
   decode_message,
@@ -40,7 +45,7 @@ type OpenMessage = MessageRow & { conversation_id: string; payload: string };
 /** What the commands of the current try prove. Elapsed time and equal words prove nothing. */
 type Proof =
   | { readonly kind: 'none' | 'unfinished' }
-  | { readonly kind: 'unknown'; readonly safe_reason: string | null }
+  | { readonly kind: 'unknown'; readonly safe_reason: string | null; readonly replaced: boolean }
   | { readonly kind: 'accepted'; readonly mode: PromptDeliveryMode }
   | {
       readonly kind: 'never_arrived';
@@ -93,7 +98,13 @@ function proof_of_delivery(host: SqliteProcessConversationSystem, row: OpenMessa
           ({ outcome }) => outcome?.result.error_type === 'NeedsRebind',
         ),
       }
-    : { kind: 'unknown', safe_reason };
+    : {
+        kind: 'unknown',
+        safe_reason,
+        replaced: outcomes.some(
+          ({ outcome }) => outcome?.result.reason === 'executor_process_replaced',
+        ),
+      };
 }
 
 /** Write the outcome in the chat, unless another try or a stronger proof came first. */
@@ -136,12 +147,13 @@ async function recover(host: SqliteProcessConversationSystem, row: OpenMessage):
     );
   const proof = row.state === 'waiting' ? null : proof_of_delivery(host, row);
   if (proof?.kind === 'unfinished') return;
-  if (row.state === 'uncertain' && !['accepted', 'never_arrived'].includes(proof!.kind)) return;
+  if (row.state === 'uncertain' && proof?.kind !== 'accepted') return;
   const message = database.read((sql) => decode_message(sql, row.conversation_id, row.payload));
   const mode = message.requested_mode ?? DEFAULT_DELIVERY_MODE;
   if (proof?.kind === 'accepted')
     return record_outcome(host, row, message, prompt_row(message, proof.mode));
-  if (proof !== null && (proof.kind !== 'never_arrived' || !proof.steer))
+  const retry = message.retry_lost_answer && (proof?.kind === 'unknown' || proof?.kind === 'none');
+  if (!retry && proof !== null && (proof.kind !== 'never_arrived' || !proof.steer))
     return record_outcome(
       host,
       row,
@@ -161,6 +173,49 @@ async function recover(host: SqliteProcessConversationSystem, row: OpenMessage):
             (proof.kind === 'unknown' ? proof.safe_reason : null) ?? 'delivery uncertain',
           ),
     );
+  if (
+    retry &&
+    database.read((sql) =>
+      sql.get(
+        `SELECT 1 FROM message_commands l JOIN executor_commands c USING(command_id)
+     JOIN conversation_turn_cancellations t ON t.conversation_id=c.conversation_id AND t.turn_number=c.turn_number
+     WHERE l.message_order=? AND l.attempt_id=? AND c.operation='write_prompt'
+       AND t.reason='explicit_interrupt'`,
+        [row.message_order, row.attempt_id],
+      ),
+    )
+  )
+    return record_outcome(host, row, message, discarded_row(message));
+  const failures = (message.delivery_retry?.failures ?? 0) + 1;
+  // An answered command can leave its old agent quarantined. Wait for proof of its stop before starting another.
+  if (
+    retry &&
+    state.delivery_uncertain &&
+    state.child_is_quarantined &&
+    state.child &&
+    state.retained_child_reference &&
+    !state.being_killed
+  )
+    host.discard_child(state, state.child);
+  if (retry && failures > DELIVERY_RETRY_DELAYS_MS.length) {
+    const reason =
+      proof.kind === 'unknown' && proof.replaced
+        ? 'The machine process ended before it confirmed delivery.'
+        : 'The agent did not confirm delivery after three attempts.';
+    await record_outcome(
+      host,
+      row,
+      message,
+      refused_row(
+        message,
+        mode,
+        R.write_to_backend_failed,
+        (proof.kind === 'unknown' && proof.safe_reason) || reason,
+      ),
+    );
+    host.schedule_drain(state);
+    return;
+  }
   const file_failure = row.state === 'waiting' ? failed_file_preparation(host, row) : null;
   if (file_failure !== null)
     return record_outcome(
@@ -177,10 +232,24 @@ async function recover(host: SqliteProcessConversationSystem, row: OpenMessage):
   try {
     database.read((sql) => require_message_target(sql, row.message_order));
     if (proof === null) return await resume_accepted(host, state, message);
-    // The agent refused this steer, so it waits.
-    await state.lock.run(() =>
-      host.hold_prompt(state, { ...message, queue_reason: PromptQueueReason.steer_refused }),
-    );
+    // A withdrawal, a correction or a late answer can win while we wait for this lock.
+    await state.lock.run(() => {
+      const current = database.read((sql) => message_row(sql, row.conversation_id, row.message_id));
+      if (current?.attempt_id !== row.attempt_id || current.state !== 'sending') return;
+      database.read((sql) => require_message_target(sql, row.message_order));
+      host.hold_prompt(
+        state,
+        retry
+          ? {
+              ...message,
+              delivery_retry: {
+                failures,
+                after_ms: Date.now() + DELIVERY_RETRY_DELAYS_MS[failures - 1]!,
+              },
+            }
+          : { ...message, queue_reason: PromptQueueReason.steer_refused },
+      );
+    });
     release_admission_leases();
     host.schedule_drain(state);
   } catch (error) {
@@ -354,7 +423,7 @@ export function resume_recipient_deliveries(host: SqliteProcessConversationSyste
   database.write(drop_settled_words);
   const rows = database.read((sql) =>
     sql.all<OpenMessage>(
-      "SELECT * FROM messages WHERE conversation_id IS NOT NULL AND state IN ('waiting','sending','uncertain') ORDER BY message_order",
+      "SELECT * FROM messages WHERE conversation_id IS NOT NULL AND state IN ('waiting','sending','uncertain') ORDER BY +message_order",
     ),
   );
   // An uncertain message is settled, and a home keeps many of them.

@@ -746,8 +746,7 @@ test('test_private_credential_save_survives_reload_and_reaches_the_actual_wire',
   await openConversationLayer(page);
   await expect(card).toHaveAttribute('data-credential-state', 'pending', { timeout: WAIT_MS });
   await expect(page.locator(`[data-conversation-box] ${cardSelector}`)).toHaveCount(0);
-  await expect(card.locator('input')).toHaveCount(0);
-  await card.locator('button.cv-item-row').click();
+  await expect(card.getByLabel('Key', { exact: true })).toBeVisible();
   // Three captures share this connected case; no repeated backend or state matrix.
   for (const [label, width, height] of [
     ['desktop', 1280, 900],
@@ -764,7 +763,7 @@ test('test_private_credential_save_survives_reload_and_reaches_the_actual_wire',
   const posted: [string, string | null][] = [];
   page.on('request', (request) => posted.push([request.url(), request.postData()]));
   await card.getByRole('textbox', { name: 'Key name', exact: true }).fill(requestedName + '_edited');
-  await card.getByLabel('Key from Provider', { exact: true }).fill(secret + '  ');
+  await card.getByLabel('Key', { exact: true }).fill(secret + '  ');
   await expect(card.locator('[data-credential-key-note]')).toHaveText(
     `${secret.length} characters, removes spaces at the ends`,
   );

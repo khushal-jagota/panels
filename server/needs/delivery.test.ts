@@ -7,7 +7,7 @@
 import { expect, test } from 'vitest';
 import { setup } from '../tests/conversation_core_fixture.ts';
 import { PromptDeliveryRefused } from '../conversation/contracts.ts';
-import { uncertain_row } from '../conversation/runtime/messages.ts';
+import { prompt_row, uncertain_row } from '../conversation/runtime/messages.ts';
 import {
   begin_message_attempt,
   decode_message,
@@ -49,8 +49,10 @@ test('a notice held in a Mac mailbox stays in flight until the ledger settles it
     // Placed in a mailbox: no outcome yet.
     begin_message_attempt(f.database, 'core', [message]);
     expect(states(f.database).map((need) => need.state)).toEqual(['in_flight', 'in_flight']);
-    // When the machine cannot say whether notices arrived, they are not sent again.
+    // A lost answer leaves both notices in flight until acceptance.
     f.store.append_events('core', [uncertain_row(message, 'queue')]);
+    expect(states(f.database).map((need) => need.state)).toEqual(['in_flight', 'in_flight']);
+    f.store.append_events('core', [prompt_row(message, 'queue')]);
     expect(states(f.database)).toEqual([
       { need_key: 'review_notice:t_a:1:manager:m', state: 'done', not_before: null },
     ]);

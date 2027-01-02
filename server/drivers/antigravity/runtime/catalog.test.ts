@@ -1,3 +1,4 @@
+import { require_records } from '../../../core/testing/records.ts';
 import {
   chmodSync,
   existsSync,
@@ -22,7 +23,7 @@ import { create_antigravity_status } from './status.ts';
 const FAKE_AGY = `#!/usr/bin/env node
 const { mkdirSync, writeFileSync, existsSync, readFileSync } = require('node:fs');
 const { join } = require('node:path');
-const { createInterface } = require('node:readline');
+const read_records = ${require_records};
 if (process.argv[2] === '--version') { console.log('1.5.10'); process.exit(0); }
 const home = process.argv[process.argv.indexOf('--gemini-dir') + 1];
 // The launch leaves agy on its default app data directory.
@@ -37,7 +38,7 @@ const options = (model) => recorded.configOptions.flatMap((option) =>
   : levels(model) === null ? [] : [{ ...option, options: levels(model).map((value) => ({ value, name: value })) }]);
 let given;
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n');
-createInterface({ input: process.stdin }).on('line', (line) => {
+read_records(process.stdin).on('data', (line) => {
   const { id, method, params } = JSON.parse(line);
   if (method === 'initialize')
     send({ id, result: { protocolVersion: 1, agentCapabilities: {}, agentInfo: { name: 'Antigravity ACP Server', version: '1.5.10' }, authMethods: existsSync(join(home, 'takes_key')) ? [{ id: 'gemini-api-key', name: 'Gemini API key' }] : [] } });

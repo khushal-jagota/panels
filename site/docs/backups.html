@@ -72,7 +72,10 @@
 <p>First tell the server which names your Regular Staff uses. Run <code>ls /home</code> there. If it shows <code>regularstaff</code>, run this line:</p>
 <pre><code class="language-sh">NAME=regularstaff FOLDER=/home/regularstaff/.local/share/regular-staff-home SERVICE=com.regularstaff.home
 </code></pre>
-<p>If it shows <code>panels</code>, you set up the server with an earlier version, and it keeps its names. Run this line:</p>
+<p>If it shows <code>panels</code>, you set up the server with an earlier version. An update can have given its folder a new name. Run <code>sudo ls /home/panels/.local/share</code>. If that shows <code>regular-staff-home</code>, run this line:</p>
+<pre><code class="language-sh">NAME=panels FOLDER=/home/panels/.local/share/regular-staff-home SERVICE=com.regularstaff.home
+</code></pre>
+<p>If it shows only <code>panels-home</code>, run this line:</p>
 <pre><code class="language-sh">NAME=panels FOLDER=/home/panels/.local/share/panels-home SERVICE=com.panels.home
 </code></pre>
 <p>Then, in the same window, paste all of these lines at once. Do not do this during an <a href="./install-it" aria-description="Download the app, press Set up, and say what you want done." data-name="Install it" data-line="Download the app, press Set up, and say what you want done." class="w">update</a>. Your agents do not work until the copy is ready.</p>
@@ -123,7 +126,7 @@ echo "The copy is complete."
 <p>Take a new server that has no Regular Staff yet, and give it the same name as the old one. The address then stays the same.</p>
 </li>
 <li>
-<p>If the old server showed <code>panels</code> in <code>/home</code>, run these two commands on the new server before you install. The setup then uses the same names again. If it showed <code>regularstaff</code>, go on with step 5.</p>
+<p>If the old server showed <code>panels</code> in <code>/home</code>, run these two commands on the new server before you install. The setup then uses the same names again. If your copy comes from a folder with the name <code>regular-staff-home</code>, write that name in place of <code>panels-home</code>. If the old server showed <code>regularstaff</code>, go on with step 5.</p>
 <pre><code class="language-sh">sudo useradd --create-home --shell /bin/bash panels
 sudo -u panels mkdir -p /home/panels/.local/share/panels-home
 </code></pre>

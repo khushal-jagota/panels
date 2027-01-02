@@ -9,10 +9,10 @@ export async function seedIPhoneDraft(page: Page) {
 }
 
 export async function checkIPhoneDraft(page: Page, phase: string) {
-  await page.locator('html[data-panels-ready]').waitFor();
+  await page.locator('html[data-regular-staff-ready]').waitFor();
   // The proof server never supplies a navigation permit, so the draft stays staged for this home.
   const matches = await page.evaluate(({ destination, words }) => {
-    const scope = document.querySelector<HTMLMetaElement>('meta[name="panels-server-address"]')?.content || location.origin;
+    const scope = document.querySelector<HTMLMetaElement>('meta[name="regular-staff-server-address"]')?.content || location.origin;
     const prefix = 'panels.move:' + encodeURIComponent(scope) + ':';
     return Object.keys(localStorage).some(name => {
       if (!name.startsWith(prefix)) return false;

@@ -106,3 +106,26 @@ test('screen snapshots refuse file and ancestor directory links', async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+// Risk: a file changing after indexing leaves meta() with an old digest and payload() with nothing until restart.
+test('on-demand payload refuses mutated files and rebuilds the index on the next meta read', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'panels-screen-mutated-'));
+  try {
+    await build(root, 'initial');
+    const snapshots = new ScreenSnapshots(root);
+    const meta = await snapshots.meta();
+    expect(meta.screens?.sha256).toMatch(/^[a-f0-9]{64}$/);
+    await writeFile(join(root, 'assets/app.css'), 'changed after index');
+    expect(await snapshots.payload(meta.screens!.sha256)).toBeNull();
+    const refreshed = await snapshots.meta();
+    expect(refreshed.screens?.sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(refreshed.screens?.sha256).not.toBe(meta.screens?.sha256);
+    const payload = await snapshots.payload(refreshed.screens!.sha256);
+    expect(payload).not.toBeNull();
+    expect(Buffer.from(payload!.files['assets/app.css']!, 'base64').toString('utf8')).toBe(
+      'changed after index',
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

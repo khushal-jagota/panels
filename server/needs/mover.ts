@@ -29,7 +29,7 @@ import {
   PromptDeliverySuppressed,
   PromptDeliveryUncertain,
 } from '../conversation/contracts.ts';
-import { AUTOMATIC_START_INTERVAL_SECONDS } from '../conversation/start_admission/config.ts';
+import { START_RETRY_SECONDS } from '../conversation/start_admission/config.ts';
 import { text_message_content } from '../conversation/message_content.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
 import { conversation_machine_id } from '../machines/conversation_machine.ts';
@@ -726,13 +726,9 @@ export class Mover {
         this.options.workspace_context.automatic_tickets_created_after,
     };
     const starts = conversation_system.start_admission;
-    const sending = [...this.in_flight.keys()].filter(
-      (key) => !key.startsWith('ticket:') && !key.startsWith('sent_back_files:'),
-    ).length;
-    let remaining_starts = (starts?.limit ?? Infinity) - sending;
     const submissions: needs.NoticeSubmission[] = [];
     for (const recipient of database.read((sql) => needs.notice_recipients(sql, read_options))) {
-      if (this.stopped || remaining_starts <= 0) break;
+      if (this.stopped) break;
       if (this.in_flight.has(recipient_key(recipient))) continue;
       const submission = database.write(
         (tx) => needs.claim_notice_submission(tx, recipient, read_options),
@@ -740,7 +736,6 @@ export class Mover {
       );
       if (submission === null) continue;
       submissions.push(submission);
-      remaining_starts -= 1;
     }
     starts?.retain_deferred(
       NOTICE_PREPARATION_PREFIX,
@@ -755,11 +750,10 @@ export class Mover {
         .catch(() => 'not_sent' as const)
         .then((outcome) => {
           this.tasks.delete(delivery);
-          // A finished send can free a start slot, so the mover looks again. One that found no
-          // slot frees none: to look again at once would only repeat it.
+          // A deferred start needs a later retry. An immediate wake repeats the same request.
           if (outcome !== 'no_start_place') this.wake();
           else if (this.started && !this.stopped && !this.pass)
-            this.pass_after(AUTOMATIC_START_INTERVAL_SECONDS);
+            this.pass_after(START_RETRY_SECONDS);
         });
     }
     return submissions.map((submission) => submission.submission_id);

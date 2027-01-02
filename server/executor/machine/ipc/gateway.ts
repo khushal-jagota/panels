@@ -29,7 +29,11 @@ import { answer_from_copy, HomeIsAway } from '../../../connections/replica/door.
 import { waiting_agent } from './outbox.ts';
 import { action_request } from '../../../connections/request.ts';
 import { PlannerError } from '../../../core/contracts.ts';
-import { is_service_read, SERVICE_CALL_OPERATION, SERVICE_RUN_PATH } from '../../service_calls.ts';
+import {
+  COMMAND_REQUEST_PATH,
+  SERVICE_CALL_OPERATION,
+  SERVICE_RUN_PATH,
+} from '../../service_calls.ts';
 import type { WaitingAgent } from '../../../connections/replica/door.ts';
 import { safe_component } from '../files.ts';
 import { CLI_RESULT_TIMEOUT_SECONDS, CLI_READ_RETRY_SECONDS } from '../configuration.ts';
@@ -152,18 +156,107 @@ export class AgentGateway {
       // A running command has its own identity, never the one of an agent.
       const command_run =
         this.options.runner.command_runs?.identify(request.child_id, request.capability) ?? null;
-      if (command_run !== null) return await this.command_run_request(request, command_run);
-      if (request.operation === 'read' && request.payload.path === COMMAND_RUN_CREDENTIAL_READ_PATH)
-        throw new ExecutorValidationError(
-          'Only a running command can read a credential value. Agents use credential names.',
-        );
-      const child = this.options.runner.authenticate(request.child_id, request.capability);
       let deadline = monotonic() + CLI_RESULT_TIMEOUT_SECONDS;
       if (request.response_deadline != null) {
         if (!Number.isFinite(request.response_deadline))
           throw new ExecutorValidationError('invalid IPC response deadline');
         deadline = Math.min(deadline, request.response_deadline);
       }
+      if (
+        !command_run &&
+        request.operation === 'read' &&
+        request.payload.path === COMMAND_RUN_CREDENTIAL_READ_PATH
+      )
+        throw new ExecutorValidationError(
+          'Only a running command can read a credential value. Agents use credential names.',
+        );
+      const child = command_run
+        ? null
+        : this.options.runner.authenticate(request.child_id, request.capability);
+      const incoming =
+        request.operation === 'write' ? decode_value(request.payload, 'IpcWritePayload') : null;
+      if (incoming) {
+        safe_component(request.request_id);
+        if (this.options.runner.admission_stopped) throw permission('executor admission stopped');
+        if (
+          incoming.operation === 'simulator.clone' ||
+          incoming.operation === 'simulator.handoff'
+        ) {
+          const { simulators, runner } = this.options;
+          const ticket = command_run?.ticket_id ?? (child && child_ticket_id(child.owner));
+          const workspace = child
+            ? child.workspace
+            : runner.command_runs!.workspace(command_run!.ticket_id);
+          if (!simulators || !ticket || !workspace)
+            throw permission('Only a Mac Ticket Worker can manage a simulator.');
+          // Keep the child busy through registration, even if the CLI disconnects.
+          const work = async () => {
+            try {
+              if (incoming.operation === 'simulator.handoff')
+                return { udid: await simulators.handoff(ticket, incoming.arguments.udid) };
+              return {
+                udid: await simulators.create(ticket, workspace, incoming.arguments.source),
+              };
+            } catch (error) {
+              return new ExecutorValidationError(failure_detail(error));
+            }
+          };
+          const result = child ? await runner.source_work(child.reference, work) : await work();
+          if (result instanceof Error) throw result;
+          return { request_id: request.request_id, result, error: null };
+        }
+        if (incoming.operation === 'message.attach') {
+          const { target, message_id, path, filename } = incoming.arguments;
+          const any_size = incoming.arguments.any_size === true;
+          if (
+            !is_record(target) ||
+            typeof target.kind !== 'string' ||
+            typeof target.id !== 'string' ||
+            typeof message_id !== 'string' ||
+            typeof path !== 'string' ||
+            !isAbsolute(path) ||
+            typeof filename !== 'string'
+          )
+            throw new ExecutorValidationError('Invalid message attachment.');
+          const client = this.options.client;
+          if (!client?.upload_message_attachment)
+            throw connection('Home unavailable for attachments.');
+          // A file of any size can take long. The transport stops it when no data moves.
+          const signal = any_size
+            ? this.controller.signal
+            : AbortSignal.any([
+                this.controller.signal,
+                AbortSignal.timeout(Math.max(1, Math.ceil((deadline - monotonic()) * 1000))),
+              ]);
+          const recipient = { kind: target.kind, id: target.id };
+          try {
+            const result = await with_message_attachment(
+              path,
+              (name, count, chunks) =>
+                client.upload_message_attachment!(
+                  child?.reference ?? command_run!,
+                  recipient,
+                  message_id,
+                  name,
+                  count,
+                  chunks,
+                  signal,
+                  any_size,
+                ),
+              filename,
+              any_size,
+            );
+            return { request_id: request.request_id, result, error: null };
+          } catch (error) {
+            const reason =
+              error instanceof ExecutorHttpError && error.status === 404
+                ? 'Update Home before sending attachments.'
+                : failure_detail(error);
+            throw new ExecutorValidationError(`Could not attach ${filename}. ${reason}`);
+          }
+        }
+      }
+      if (!child) return await this.command_run_request(request, command_run!);
       if (request.operation === 'read') {
         if (this.options.client === null)
           throw connection('VPS unavailable; reads never use journal');
@@ -227,30 +320,8 @@ export class AgentGateway {
         this.options.outbox.forget_answer(submission);
         return { request_id: request.request_id, result: {}, error: null };
       }
-      if (request.operation !== 'write')
-        throw new ExecutorValidationError('unsupported executor IPC operation');
-      const incoming = decode_value(request.payload, 'IpcWritePayload');
-      const submission = safe_component(request.request_id);
-      if (this.options.runner.admission_stopped) throw permission('executor admission stopped');
-      if (incoming.operation === 'simulator.clone' || incoming.operation === 'simulator.handoff') {
-        const { simulators, runner } = this.options;
-        const ticket = child_ticket_id(child.owner);
-        const workspace = child.workspace;
-        if (!simulators || !ticket || !workspace)
-          throw permission('Only a Mac Ticket Worker can manage a simulator.');
-        // Keep the child busy through registration, even if the CLI disconnects.
-        const result = await runner.source_work(child.reference, async () => {
-          try {
-            if (incoming.operation === 'simulator.handoff')
-              return { udid: await simulators.handoff(ticket, incoming.arguments.udid) };
-            return { udid: await simulators.create(ticket, workspace, incoming.arguments.source) };
-          } catch (error) {
-            return new ExecutorValidationError(failure_detail(error));
-          }
-        });
-        if (result instanceof Error) throw result;
-        return { request_id: request.request_id, result, error: null };
-      }
+      if (!incoming) throw new ExecutorValidationError('unsupported executor IPC operation');
+      const submission = request.request_id;
       if (incoming.operation === SERVICE_CALL_OPERATION) {
         const { runner, outbox } = this.options;
         const agent = waiting_agent(child, runner, outbox);
@@ -262,56 +333,6 @@ export class AgentGateway {
           agent,
           child.asks_first,
         );
-      }
-      if (incoming.operation === 'message.attach') {
-        const { target, message_id, path, filename } = incoming.arguments;
-        const any_size = incoming.arguments.any_size === true;
-        if (
-          !is_record(target) ||
-          typeof target.kind !== 'string' ||
-          typeof target.id !== 'string' ||
-          typeof message_id !== 'string' ||
-          typeof path !== 'string' ||
-          !isAbsolute(path) ||
-          typeof filename !== 'string'
-        )
-          throw new ExecutorValidationError('Invalid message attachment.');
-        const client = this.options.client;
-        if (!client?.upload_message_attachment)
-          throw connection('Home unavailable for attachments.');
-        // A file of any size can take long. The transport stops it when no data moves.
-        const signal = any_size
-          ? this.controller.signal
-          : AbortSignal.any([
-              this.controller.signal,
-              AbortSignal.timeout(Math.max(1, Math.ceil((deadline - monotonic()) * 1000))),
-            ]);
-        const recipient = { kind: target.kind, id: target.id };
-        try {
-          const result = await with_message_attachment(
-            path,
-            (name, count, chunks) =>
-              client.upload_message_attachment!(
-                child.reference,
-                recipient,
-                message_id,
-                name,
-                count,
-                chunks,
-                signal,
-                any_size,
-              ),
-            filename,
-            any_size,
-          );
-          return { request_id: request.request_id, result, error: null };
-        } catch (error) {
-          const reason =
-            error instanceof ExecutorHttpError && error.status === 404
-              ? 'Update Home before sending attachments.'
-              : failure_detail(error);
-          throw new ExecutorValidationError(`Could not attach ${filename}. ${reason}`);
-        }
       }
       const earlier = this.own_write(submission, child.reference);
       if (earlier && !is_same_write(decode_value(earlier.envelope.payload, 'CliWrite'), incoming))
@@ -384,7 +405,7 @@ export class AgentGateway {
       throw permission('submission belongs to another conversation');
     return record;
   }
-  /** A command uses its declared credentials and the connected services, and nothing else. */
+  /** The home checks the open attempt before it serves a command as its Worker. */
   private async command_run_request(
     request: IpcRequest,
     command_run: CommandRunIdentity,
@@ -396,18 +417,30 @@ export class AgentGateway {
     if (operation === 'read' && typeof payload.path === 'string') {
       if (payload.path === COMMAND_RUN_CREDENTIAL_READ_PATH)
         return await this.command_run_credential(request, command_run);
-      if (is_service_read(payload.path)) {
-        const params = new URLSearchParams();
-        for (const [name, value] of Object.entries((payload.params ?? {}) as JsonObject))
-          if (value !== null) params.append(name, String(value));
-        const path = params.size === 0 ? payload.path : `${payload.path}?${params}`;
-        const result = await this.service_call({ ...caller, path, body: null }, null);
-        return { request_id: request.request_id, result, error: null };
-      }
+      const url = new URL(payload.path, 'http://home');
+      for (const [name, value] of Object.entries((payload.params ?? {}) as JsonObject))
+        for (const item of Array.isArray(value) ? value : [value])
+          if (item !== null)
+            url.searchParams.append(name, typeof item === 'string' ? item : JSON.stringify(item));
+      const result = await this.service_call(
+        { ...caller, path: url.pathname + url.search, body: null },
+        null,
+      );
+      return { request_id: request.request_id, result, error: null };
     }
-    throw new ExecutorValidationError(
-      `A command run can only read its declared credentials and use connected services (Ticket ${command_run.ticket_id}, attempt ${command_run.attempt_id}).`,
-    );
+    if (
+      operation === 'write' &&
+      payload.operation === 'cli.request' &&
+      is_record(payload.arguments)
+    ) {
+      const result = await this.service_call(
+        { ...caller, path: COMMAND_REQUEST_PATH, body: payload.arguments as JsonObject },
+        null,
+        true,
+      );
+      return { request_id: request.request_id, result, error: null };
+    }
+    throw new ExecutorValidationError('Unsupported command run request.');
   }
   private async service_write(
     request_id: string,

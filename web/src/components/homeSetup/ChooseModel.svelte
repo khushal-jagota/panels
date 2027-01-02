@@ -1,5 +1,7 @@
 <script lang="ts">
   /** The agent and the model of The Boss, from the agents that are ready. */
+  import { accountCards } from "../../lib/conversation/accountCards";
+  import { agentRow } from "../../lib/homeSetup/agentRow";
   import { createQuery } from "../../lib/createQuery";
   import { onMount } from "svelte";
   import { modelDisplayName } from "../../lib/conversation/composer";
@@ -17,7 +19,7 @@
     agentPick: string | null;
     modelPick: string | null;
     onback: () => void;
-    onchosen: (backendKey: string, model: string) => Promise<void>;
+    onchosen: (backendKey: string, model: string, accountId: string) => Promise<void>;
   } = $props();
 
   const drivers = createQuery(() => queries.drivers());
@@ -29,16 +31,20 @@
 
   const loaded = $derived(homeAgents.cards !== null && !!drivers.data && !boss.isPending);
   /** One that installs or waits for its sign-in can be chosen too. It has no list yet. */
-  const known = $derived(homeAgents.agents(drivers.data?.drivers ?? []).filter(item => !item.driver.worker_only));
+  const known = $derived(homeAgents.agents(drivers.data?.drivers ?? []).filter(item => !item.driver.worker_only)
+    .flatMap(item => accountCards([item.card]).map(card => ({
+      ...item, ...agentRow(card, item.driver), card,
+      label: card.account_name ? `${item.label} ${card.account_name}` : item.label,
+    }))));
   const agents = $derived([...known.filter(item => item.state === "ready"), ...onTheirWay(known, homeAgents.started)]);
-  const agent = $derived(agents.find(item => item.key === (agentPick ?? saved?.employee_backend)) ?? agents[0]);
+  const agent = $derived(agents.find(item => item.card.account_id === (agentPick ?? saved?.employee_account_id)) ?? agents[0]);
 
   const isDefault = (card: BackendSnapshot, model: BackendModel) =>
     !!card.default_model_id && [model.model_id, model.resolved_model_id].includes(card.default_model_id);
   /** The agent's own default stands first. */
   const models = $derived(agent ? agent.card.available_models.filter(modelIsEnabled)
     .toSorted((a, b) => Number(isDefault(agent.card, b)) - Number(isDefault(agent.card, a))) : []);
-  const wanted = $derived(modelPick ?? (agent?.key === saved?.employee_backend ? saved?.employee_launch_model : null));
+  const wanted = $derived(modelPick ?? (agent?.card.account_id === saved?.employee_account_id ? saved?.employee_launch_model : null));
   const model = $derived(models.find(item => item.model_id === wanted) ?? models[0]);
 
   let continuing = $state(false);
@@ -47,7 +53,7 @@
     continuing = true;
     problem = null;
     // The default stays the agent's own choice, so a newer default needs no change here.
-    try { await onchosen(agent.key, !model || isDefault(agent.card, model) ? "" : model.model_id); }
+    try { await onchosen(agent.key, !model || isDefault(agent.card, model) ? "" : model.model_id, agent.card.account_id); }
     catch (cause) { problem = errorMessage(cause); continuing = false; }
   }
 </script>
@@ -58,15 +64,15 @@
   {:else if loaded && agent}
     <div class="choice">
       <div class="agents" role="group" aria-label="Agent">
-        {#each agents as item (item.key)}
-          <button type="button" aria-pressed={item === agent} onclick={() => { agentPick = item.key; modelPick = null; }}>
+        {#each agents as item (item.card.account_id)}
+          <button type="button" aria-pressed={item === agent} onclick={() => { agentPick = item.card.account_id; modelPick = null; }}>
             <AgentMark icon={item.driver.icon} /><span>{item.label}</span>
           </button>
         {/each}
       </div>
       <div class="models" role="group" aria-label="Model">
         {#each models as item (item.model_id)}
-          <button type="button" aria-pressed={item === model} onclick={() => { agentPick = agent.key; modelPick = item.model_id; }}>
+          <button type="button" aria-pressed={item === model} onclick={() => { agentPick = agent.card.account_id; modelPick = item.model_id; }}>
             <b>{modelDisplayName(agent.card.available_models, item.model_id)}</b>
             {#if isDefault(agent.card, item) && models.length > 1}<small>Default</small>{/if}
             {#if item === model}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 3 3 6-6.8" /></svg>{/if}

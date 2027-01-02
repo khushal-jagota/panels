@@ -110,6 +110,8 @@ function document_items(
 const CHECK_SECONDS = 60;
 /** The agent has no use left, or somebody must sign in. The work itself did not fail. */
 const AGENT_WAIT_SECONDS = 900;
+const agent_cannot_work = (error: unknown) =>
+  error instanceof AgentAnswerRefused && error.refusal !== 'failed';
 const RESTART_WAIT_SECONDS = 60;
 /** A few edits that follow each other are one version, and one note. */
 const EDIT_IS_OVER_SECONDS = 600;
@@ -138,6 +140,8 @@ export class Learning {
   readonly #writer: GuidanceWriter;
 
   #wait_until = 0;
+  #links_are_due = false;
+  #agent_changes = 0;
   #running: Promise<void> | null = null;
   #timer: ReturnType<typeof setInterval> | undefined;
   #closed = false;
@@ -179,6 +183,12 @@ export class Learning {
   try_again(): void {
     this.#wait_until = 0;
     this.#queue.try_again();
+    this.#check();
+  }
+  /** Work that waited for the agents before goes on with the ones of now. */
+  agents_changed(): void {
+    this.#agent_changes++;
+    this.#wait_until = 0;
     this.#check();
   }
   view(): LearningView {
@@ -239,9 +249,9 @@ export class Learning {
         this.#now < this.#wait_until
       )
         return;
+      if (this.#links_are_due && !(await this.#finish_filing())) return;
       this.#find_work(ready);
       const active = new Map<string, Promise<void>>();
-      let filed = false;
       try {
         do {
           const next = this.#queue.next(this.#now);
@@ -249,7 +259,7 @@ export class Learning {
           for (const work of next) {
             if (active.has(work.subject_id)) continue;
             if (work.kind !== 'ticket' && active.size) break;
-            if (work.state === 'file' && work.kind !== 'remove') filed = true;
+            if (work.state === 'file' && work.kind !== 'remove') this.#links_are_due = true;
             const task = question_group.run(work, () => this.#try(work, ready));
             active.set(
               work.subject_id,
@@ -268,18 +278,34 @@ export class Learning {
       } finally {
         await Promise.allSettled(active.values());
       }
-      if (filed && !this.#closed && this.#options.memory.ready) await this.#repair_links();
       this.#options.announce();
     }
   }
+  /** False when the agent cannot work now. The links then wait for it. */
+  async #finish_filing(): Promise<boolean> {
+    try {
+      await this.#repair_links();
+    } catch (error) {
+      if (agent_cannot_work(error)) {
+        this.#wait_until = this.#now + AGENT_WAIT_SECONDS;
+        return false;
+      }
+      this.#links_are_due = false;
+      throw error;
+    }
+    this.#links_are_due = false;
+    return true;
+  }
   async #try(work: QueuedWork, ready: Ready): Promise<void> {
+    const changes = this.#agent_changes;
     try {
       await this.#do(work, ready);
     } catch (error) {
       if (this.#closed || this.#options.memory.ready === null) return;
-      if (error instanceof AgentAnswerRefused && error.refusal !== 'failed')
-        this.#wait_until = this.#now + AGENT_WAIT_SECONDS;
-      else if (error instanceof PlannerError && error.code === 'memory_not_ready')
+      if (agent_cannot_work(error)) {
+        // The agent before can refuse after the change. That says nothing about the one of now.
+        if (changes === this.#agent_changes) this.#wait_until = this.#now + AGENT_WAIT_SECONDS;
+      } else if (error instanceof PlannerError && error.code === 'memory_not_ready')
         this.#wait_until = this.#now + RESTART_WAIT_SECONDS;
       else {
         console.error(`The memory could not learn from ${work.kind} ${work.subject_id}`, error);
@@ -470,7 +496,8 @@ export class Learning {
             );
         }
         delays = slowed.slice(0, 5);
-      } catch {
+      } catch (error) {
+        if (agent_cannot_work(error)) throw error;
         console.warn('The memory could not record what slowed the Worker.');
       }
     }

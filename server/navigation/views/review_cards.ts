@@ -1,3 +1,4 @@
+import { connection_card, key_request } from '../../connections/waiting.ts';
 import { USER_MESSAGE } from '../../shared/conversation.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import type { ConversationValue, PendingAsk, WaitingAsk } from '../../shared/navigation.ts';
@@ -15,17 +16,10 @@ import { merge_marks, shows_newer } from '../../review_skips/logic/marks.ts';
 import { read_supervisor } from '../../managers/data.ts';
 import { NavigationUnavailable } from '../logic/errors.ts';
 import { VIEW_CONFIG } from './configuration.ts';
-import type { Fact } from './contracts.ts';
-import { eligibleForOwnerReview, projectRecap, sectionKey } from './logic.ts';
-import { askWaitingSince } from './projection.ts';
+import type { Fact, Key, ReviewMessage } from './contracts.ts';
+import { eligibleForOwnerReview, projectRecap, reviewPartIsLive, sectionKey } from './logic.ts';
 import { continuity } from './read.ts';
-import {
-  canonicalReviewAddress,
-  messageWaitingSince,
-  parentManagerSettled,
-  record,
-  ticketReviewMessage,
-} from './review.ts';
+import { canonicalReviewAddress, messageWaitingSince, record } from './review.ts';
 import type {
   ReviewQueueAsk,
   ReviewQueueCard,
@@ -114,8 +108,23 @@ function messageCards(
   });
 }
 
+/** Large forms have only an ID in navigation. Unlike program asks, they outlive a turn. */
+function reviewAskBody(sql: ReadSql, ask: WaitingAsk): PendingAsk | null {
+  if (ask.body) return ask.body;
+  if (ask.kind === 'connection_card') {
+    const card = connection_card(sql, ask.request_id);
+    if (card?.state === 'pending') return { kind: ask.kind, card };
+  }
+  if (ask.kind === 'credential_request') {
+    const request = key_request(sql, ask.request_id);
+    if (request?.state === 'pending') return { kind: ask.kind, request };
+  }
+  return null;
+}
+
 function askCards(
   sql: ReadSql,
+  cache: ReviewFactCache,
   { conversation_id, address_id }: ReviewQueueAsk,
   conversation: Fact | null,
   skip: ReviewSkipEntry | undefined,
@@ -130,8 +139,8 @@ function askCards(
       address_id,
       ask_kind: ask.kind,
       request_id: ask.request_id,
-      pending_ask: ask.body,
-      also_waiting: ask.also_waiting.flatMap((id) => ownerTitle(sql, id) ?? []),
+      pending_ask: reviewAskBody(sql, ask),
+      also_waiting: ask.also_waiting.flatMap((id) => ownerTitle(cache, id) ?? []),
       waiting_since: ask.created_at,
       skipped: isPartSkipped(skip, skip_mark),
       skip_mark,
@@ -155,11 +164,184 @@ function proposalCard(proposal: ReviewQueueProposal): ReviewQueueCard {
   };
 }
 
-function ownerTitle(sql: ReadSql, conversation_id: string): string | null {
-  const address_id = canonicalReviewAddress(sql, conversation_id);
-  const address = address_id === null ? null : record(sql, ['address', address_id]);
-  const owner = address && record(sql, [address.owner_kind, address.owner_id]);
+function ownerTitle(cache: ReviewFactCache, conversation_id: string): string | null {
+  const address_id = cache.canonicalAddress(conversation_id);
+  const address = address_id === null ? null : cache.fact(['address', address_id]);
+  const owner = address && cache.fact([address.owner_kind, address.owner_id]);
   return owner ? String(owner.title ?? owner.label ?? '') : null;
+}
+
+const keyIdentity = (key: Key): string => `${key[0]}\0${key[1]}`;
+
+interface ReviewFactCache {
+  fact(key: Key): Fact | null;
+  canonicalAddress(conversationId: string): string | null;
+  chiefRecap(ownerId: string): string;
+}
+
+/** Batch-loads review member records and their 1-hop dependencies to avoid per-card SQL queries. */
+function createReviewFactCache(
+  sql: ReadSql,
+  members: readonly { kind: string; id: string }[],
+): ReviewFactCache {
+  const facts = new Map<string, Fact | null>();
+  const canonicalAddresses = new Map<string, string | null>();
+  const chiefRecaps = new Map<string, string>();
+
+  function loadFacts(keys: readonly Key[]): void {
+    const missing = new Map<string, Key>();
+    for (const key of keys) {
+      const encoded = keyIdentity(key);
+      if (!facts.has(encoded) && !missing.has(encoded)) missing.set(encoded, key);
+    }
+    if (!missing.size) return;
+    for (const encoded of missing.keys()) facts.set(encoded, null);
+    for (const row of sql.all<{ kind: string; id: string; value: string }>(
+      `SELECT r.kind,r.id,r.value FROM json_each(?) k CROSS JOIN navigation_records r
+       ON r.kind=json_extract(k.value,'$[0]') AND r.id=json_extract(k.value,'$[1]')`,
+      [JSON.stringify([...missing.values()])],
+    ))
+      facts.set(keyIdentity([row.kind, row.id]), JSON.parse(row.value) as Fact);
+  }
+
+  function loadCanonicalAddresses(conversationIds: readonly string[]): void {
+    const missing = [...new Set(conversationIds)].filter((id) => !canonicalAddresses.has(id));
+    if (!missing.length) return;
+    for (const id of missing) canonicalAddresses.set(id, null);
+    const seen = new Set<string>();
+    for (const row of sql.all<{ conversation_id: string; id: string; value: string }>(
+      `SELECT json_extract(a.value,'$.conversation_id') AS conversation_id, a.id, a.value
+       FROM json_each(?) c
+       CROSS JOIN navigation_records a
+         ON a.kind='address' AND json_extract(a.value,'$.conversation_id')=c.value
+       JOIN navigation_records owner
+         ON owner.kind=json_extract(a.value,'$.owner_kind')
+        AND owner.id=json_extract(a.value,'$.owner_id')
+       ORDER BY conversation_id, json_extract(a.value,'$.current') DESC, a.id`,
+      [JSON.stringify(missing)],
+    )) {
+      if (seen.has(row.conversation_id)) continue;
+      seen.add(row.conversation_id);
+      canonicalAddresses.set(row.conversation_id, row.id);
+      facts.set(keyIdentity(['address', row.id]), JSON.parse(row.value) as Fact);
+    }
+  }
+
+  if (members.length) {
+    loadFacts(members.map((member): Key => [member.kind, member.id]));
+    const dependencies: Key[] = [];
+    for (const member of members) {
+      const raw = facts.get(keyIdentity([member.kind, member.id]));
+      if (!raw) continue;
+      if (member.kind === 'ticket') {
+        if (raw.manager_kind === 'manager' && raw.manager_id)
+          dependencies.push(['manager', String(raw.manager_id)]);
+        if (raw.conversation_id) dependencies.push(['conversation', String(raw.conversation_id)]);
+      } else {
+        if (raw.owner_kind && raw.owner_id)
+          dependencies.push([String(raw.owner_kind), String(raw.owner_id)]);
+        if (raw.conversation_id) dependencies.push(['conversation', String(raw.conversation_id)]);
+      }
+    }
+    loadFacts(dependencies);
+    const unreadTicketConversations: string[] = [];
+    for (const member of members) {
+      if (member.kind !== 'ticket') continue;
+      const raw = facts.get(keyIdentity(['ticket', member.id]));
+      if (!raw?.conversation_id) continue;
+      const conversation = facts.get(keyIdentity(['conversation', String(raw.conversation_id)]));
+      if (conversation && messageWaitingSince(conversation) !== null)
+        unreadTicketConversations.push(String(raw.conversation_id));
+    }
+    loadCanonicalAddresses(unreadTicketConversations);
+  }
+
+  return {
+    fact(key: Key): Fact | null {
+      const encoded = keyIdentity(key);
+      let value = facts.get(encoded);
+      if (value === undefined) facts.set(encoded, (value = record(sql, key)));
+      return value;
+    },
+    canonicalAddress(conversationId: string): string | null {
+      let value = canonicalAddresses.get(conversationId);
+      if (value === undefined)
+        canonicalAddresses.set(
+          conversationId,
+          (value = canonicalReviewAddress(sql, conversationId)),
+        );
+      return value;
+    },
+    chiefRecap(ownerId: string): string {
+      let value = chiefRecaps.get(ownerId);
+      if (value === undefined)
+        chiefRecaps.set(ownerId, (value = read_supervisor(sql, ownerId).recap));
+      return value;
+    },
+  };
+}
+
+function cachedParentManagerSettled(cache: ReviewFactCache, ticket: Fact): boolean {
+  if (ticket.manager_kind !== 'manager' || !ticket.manager_id) return false;
+  return Boolean(cache.fact(['manager', String(ticket.manager_id)])?.settled);
+}
+
+function cachedOwnerIsLive(
+  cache: ReviewFactCache,
+  kind: string,
+  owner: Fact,
+  part: 'message' | 'request' = 'message',
+): boolean {
+  return reviewPartIsLive(
+    kind,
+    owner,
+    kind === 'ticket' && cachedParentManagerSettled(cache, owner),
+    part,
+  );
+}
+
+function cachedTicketReviewMessage(
+  cache: ReviewFactCache,
+  ticketId: string,
+  ticket: Fact,
+): ReviewMessage | null {
+  if (!cachedOwnerIsLive(cache, 'ticket', ticket)) return null;
+  const conversationId = ticket.conversation_id;
+  if (!conversationId) return null;
+  const conversation = cache.fact(['conversation', conversationId]);
+  if (!conversation) return null;
+  const waitingSince = messageWaitingSince(conversation);
+  if (waitingSince === null) return null;
+  const addressId = cache.canonicalAddress(conversationId);
+  if (!addressId) return null;
+  const address = cache.fact(['address', addressId]);
+  if (address?.owner_kind !== 'ticket' || address.owner_id !== ticketId) return null;
+  return {
+    conversation_id: conversationId,
+    address_id: addressId,
+    conversation,
+    waiting_since: waitingSince,
+  };
+}
+
+function cachedAskWaitingSince(
+  cache: ReviewFactCache,
+  kind: string,
+  owner: Fact,
+  conversationId: string | null | undefined,
+): number | null {
+  if (
+    !conversationId ||
+    owner.conversation_id !== conversationId ||
+    !cachedOwnerIsLive(cache, kind, owner, 'request')
+  )
+    return null;
+  const conversation = cache.fact(['conversation', conversationId]);
+  if (!conversation?.attention?.current?.awaiting_answer || !conversation.asks_in_review)
+    return null;
+  return typeof conversation.latest_ask_at === 'number'
+    ? conversation.latest_ask_at
+    : Number.MAX_SAFE_INTEGER;
 }
 
 function wholeEntry(cards: ReviewQueueCard[]) {
@@ -197,12 +379,13 @@ function keepsPlace(entry: ReviewQueueEntry, held: ReviewPlace): boolean {
 
 function buildEntry(
   sql: ReadSql,
+  cache: ReviewFactCache,
   kind: string,
   id: string,
   rank: number,
   skips: ReadonlyMap<string, ReviewSkipEntry>,
 ): ReviewQueueEntry | null {
-  const value = record(sql, [kind, id]);
+  const value = cache.fact([kind, id]);
   if (value === null) throw new NavigationUnavailable('review member record is absent');
   const cards: ReviewQueueCard[] = [];
 
@@ -213,7 +396,7 @@ function buildEntry(
     let proposal: ReviewQueueProposal | null = null;
     if (
       !('integrity_error' in value) &&
-      eligibleForOwnerReview(value, parentManagerSettled(sql, value))
+      eligibleForOwnerReview(value, cachedParentManagerSettled(cache, value))
     ) {
       const revision = typeof value.proposal_id === 'number' ? value.proposal_id : 0;
       const identity = canonicalProposalIdentity(id, value);
@@ -236,7 +419,7 @@ function buildEntry(
     }
 
     const messages: ReviewQueueMessage[] = [];
-    const item = ticketReviewMessage(sql, id, value);
+    const item = cachedTicketReviewMessage(cache, id, value);
     if (item) {
       const { conversation } = item;
       const latest_sequence = waitingMessages(conversation).at(-1)?.sequence ?? null;
@@ -264,10 +447,10 @@ function buildEntry(
     if (proposal) cards.push(proposalCard(proposal));
 
     let ask: ReviewQueueAsk | null = null;
-    const askWaiting = askWaitingSince(sql, 'ticket', value, value.conversation_id);
+    const askWaiting = cachedAskWaitingSince(cache, 'ticket', value, value.conversation_id);
     if (askWaiting !== null && value.conversation_id) {
       const conversationId = String(value.conversation_id);
-      const conversation = record(sql, ['conversation', conversationId]);
+      const conversation = cache.fact(['conversation', conversationId]);
       const skip_mark = askMark(conversation, conversationId, askWaiting);
       ask = {
         conversation_id: conversationId,
@@ -281,7 +464,7 @@ function buildEntry(
         skipped: isPartSkipped(skip, skip_mark),
         skip_mark,
       };
-      cards.push(...askCards(sql, ask, conversation, skip));
+      cards.push(...askCards(sql, cache, ask, conversation, skip));
     }
     if (!cards.length) return null;
 
@@ -305,12 +488,12 @@ function buildEntry(
   const ownerKind = value.owner_kind as 'manager' | 'chief';
   const ownerId = String(value.owner_id);
   const conversationId = String(value.conversation_id);
-  const owner = record(sql, [ownerKind, ownerId]);
-  const conversation = record(sql, ['conversation', conversationId]);
+  const owner = cache.fact([ownerKind, ownerId]);
+  const conversation = cache.fact(['conversation', conversationId]);
   if (owner === null || conversation === null)
     throw new NavigationUnavailable('review member owner is absent');
   const title = String(owner.title ?? owner.label ?? '');
-  const recap = ownerKind === 'chief' ? read_supervisor(sql, ownerId).recap : projectRecap(owner);
+  const recap = ownerKind === 'chief' ? cache.chiefRecap(ownerId) : projectRecap(owner);
   const skip = skips.get(`conversation:${conversationId}`);
 
   let message: ReviewQueueMessage | null = null;
@@ -340,7 +523,7 @@ function buildEntry(
   }
 
   let ask: ReviewQueueAsk | null = null;
-  const askWaiting = askWaitingSince(sql, ownerKind, owner, conversationId);
+  const askWaiting = cachedAskWaitingSince(cache, ownerKind, owner, conversationId);
   if (askWaiting !== null) {
     const skip_mark = askMark(conversation, conversationId, askWaiting);
     ask = {
@@ -355,7 +538,7 @@ function buildEntry(
       skipped: isPartSkipped(skip, skip_mark),
       skip_mark,
     };
-    cards.push(...askCards(sql, ask, conversation, skip));
+    cards.push(...askCards(sql, cache, ask, conversation, skip));
   }
 
   if (!cards.length) return null;
@@ -421,6 +604,7 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
     const places = new Map(
       read_review_places(sql).map((held) => [`${held.kind}:${held.id}`, held]),
     );
+    const cache = createReviewFactCache(sql, members);
     const entries: ReviewQueueEntry[] = [];
     const counts: ReviewQueueCounts = {
       new_entries: 0,
@@ -429,7 +613,7 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
       skipped_cards: 0,
     };
     for (const member of members) {
-      const entry = buildEntry(sql, member.kind, member.id, member.rank, skips);
+      const entry = buildEntry(sql, cache, member.kind, member.id, member.rank, skips);
       if (!entry) continue;
       const held = places.get(`${entry.kind}:${entry.id}`);
       if (held && keepsPlace(entry, held)) entry.place = held.place;

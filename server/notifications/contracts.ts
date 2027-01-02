@@ -128,6 +128,7 @@ export interface AttentionEdge {
   occurred_at: number;
   message?: NotificationMessage | null;
   permission?: boolean;
+  action?: string;
   stage_label?: string | null;
 }
 export interface NotificationReply {

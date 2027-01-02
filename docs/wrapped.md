@@ -48,7 +48,7 @@ A first count can take a minute, so no view waits for one. A month that is not c
 
 ## Which agent, and what it costs
 
-The Boss's own agent and model write the page. If that agent is signed out or cannot answer without tools, the next one that can takes its place. The card names the agent that gets the words, and no other one gets them after the press. If no agent can write, the card says which ones must be signed in. In the first seconds after a start, the home does not know yet, and the card says that it looks. After a minute without an answer of an agent, the next agent takes its place. If there is none, the card names the agent that does not answer. The question has at most 60 titles and 60 lines of the User, so a home with 5,000 Tickets costs the same as one with 80. The card shows an estimate from the length of the question. `tokens_beside_question` in the manifest of a driver holds what one question costs beside its own text.
+In Settings, Wrapped, choose the model and account that write the page. Wrapped offers The Boss’s choice until the User chooses a model or starts a page. The first start saves the visible choice. After that, Wrapped keeps its own choice. The card identifies the account that gets the words. If the choice changes after the card appears, the old card cannot send the words to the new account. If an account or model is missing, choose another in Settings.
 
 ## The screens
 

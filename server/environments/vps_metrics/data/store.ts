@@ -279,18 +279,19 @@ export class Store implements MetricsStore {
         let total = sql.get<{ bytes: number }>(
           "SELECT bytes FROM payload_totals WHERE kind='snapshots'",
         )!.bytes;
-        const rows =
-          total > budget_value
-            ? sql.all<{ seq: number; bytes: number }>(
-                'SELECT seq,bytes FROM snapshots ORDER BY timestamp,seq',
-              )
-            : [];
-        for (const row of rows) {
-          if (total <= budget_value) break;
+        let evicted = false;
+        while (total > budget_value) {
+          const row = sql.get<{ seq: number }>(
+            'SELECT seq FROM snapshots ORDER BY timestamp,seq LIMIT 1',
+          );
+          if (!row) break;
           sql.run('DELETE FROM snapshots WHERE seq=?', [row.seq]);
-          total -= row.bytes;
-          put(sql, 'process_budget_evicted', true);
+          total = sql.get<{ bytes: number }>(
+            "SELECT bytes FROM payload_totals WHERE kind='snapshots'",
+          )!.bytes;
+          evicted = true;
         }
+        if (evicted) put(sql, 'process_budget_evicted', true);
       } else {
         const budget = Math.max(
           0,
@@ -300,27 +301,57 @@ export class Store implements MetricsStore {
           "SELECT bytes FROM payload_totals WHERE kind='metrics'",
         )!.bytes;
         if (total > budget) {
-          const rows = sql.all<{
-            timestamp: number;
-            bytes: number;
-            resolution: string;
-            key: number;
-            boot: string;
-          }>(
-            "SELECT timestamp,bytes,'raw' AS resolution,seq AS key,'' AS boot FROM samples UNION ALL SELECT bucket,SUM(bytes),resolution,bucket,boot FROM aggregates GROUP BY resolution,bucket,boot ORDER BY 1",
-          );
-          for (const row of rows) {
-            if (total <= budget) break;
-            if (row.resolution === 'raw') sql.run('DELETE FROM samples WHERE seq=?', [row.key]);
-            else
-              sql.run('DELETE FROM aggregates WHERE resolution=? AND bucket=? AND boot=?', [
-                row.resolution,
-                row.key,
-                row.boot,
+          const next_raw = () =>
+            sql.get<{ timestamp: number; seq: number }>(
+              'SELECT timestamp,seq FROM samples ORDER BY timestamp,seq LIMIT 1',
+            );
+          const next_aggregate = (resolution: 'minute' | 'coarse') =>
+            sql.get<{ bucket: number; boot: string }>(
+              'SELECT bucket,boot FROM aggregates WHERE resolution=? ORDER BY bucket,boot LIMIT 1',
+              [resolution],
+            );
+          let raw = next_raw();
+          let minute = next_aggregate('minute');
+          let coarse = next_aggregate('coarse');
+          let evicted = false;
+          while (total > budget) {
+            let choice: 'raw' | 'minute' | 'coarse' | null = null;
+            let oldest = Infinity;
+            if (raw && raw.timestamp < oldest) {
+              choice = 'raw';
+              oldest = raw.timestamp;
+            }
+            if (minute && minute.bucket < oldest) {
+              choice = 'minute';
+              oldest = minute.bucket;
+            }
+            if (coarse && coarse.bucket < oldest) {
+              choice = 'coarse';
+              oldest = coarse.bucket;
+            }
+            if (choice === null) break;
+            if (choice === 'raw') {
+              sql.run('DELETE FROM samples WHERE seq=?', [raw!.seq]);
+              raw = next_raw();
+            } else if (choice === 'minute') {
+              sql.run("DELETE FROM aggregates WHERE resolution='minute' AND bucket=? AND boot=?", [
+                minute!.bucket,
+                minute!.boot,
               ]);
-            total -= row.bytes;
-            put(sql, 'metrics_budget_evicted', true);
+              minute = next_aggregate('minute');
+            } else {
+              sql.run("DELETE FROM aggregates WHERE resolution='coarse' AND bucket=? AND boot=?", [
+                coarse!.bucket,
+                coarse!.boot,
+              ]);
+              coarse = next_aggregate('coarse');
+            }
+            total = sql.get<{ bytes: number }>(
+              "SELECT bytes FROM payload_totals WHERE kind='metrics'",
+            )!.bytes;
+            evicted = true;
           }
+          if (evicted) put(sql, 'metrics_budget_evicted', true);
         }
       }
     }

@@ -14,10 +14,11 @@ const ACCOUNT_ICONS: Readonly<Record<string, string>> = { ChatGPT: "openai", Ope
 const isShared = (signIn: AgentSignIn | undefined): signIn is AgentSignIn => signIn !== undefined && signIn.agents.length > 1;
 /** One row for each sign-in or key that the home has, also when several agents use it. */
 export const ownSignIns = (signIns: readonly AgentSignIn[]): AgentSignIn[] =>
-  signIns.filter(({ state, backend_key, agents }) => state !== "none" && agents[0] === backend_key);
+  signIns.filter(({ state, backend_key, account_id, agents }) => state !== "none" && agents[0] === (account_id ?? backend_key));
 /** What a person signs in to: the company of the computers, or the account that the agent itself names. A key of several agents has the name of its company. */
 export function cloudAccount(key: string, drivers: Drivers, signIn?: AgentSignIn): { name: string; icon: string } {
   if (key === CLOUD_SELLER.key) return CLOUD_SELLER;
+  if (signIn?.account_name) return { name: `${backendLabel(signIn.backend_key, drivers)} ${signIn.account_name}`, icon: signIn.backend_key };
   if (isShared(signIn)) return { name: `${signIn.company} key`, icon: ACCOUNT_ICONS[signIn.company] ?? key };
   const name = driverFor(key, drivers)?.account_name ?? backendLabel(key, drivers);
   return { name, icon: ACCOUNT_ICONS[name] ?? key };
@@ -80,7 +81,7 @@ export function cloudProblemWords(problem: CloudProblem, owner: CloudOwnerKind, 
   const noun = owner === "ticket" ? "task" : "Manager";
   const seller = CLOUD_SELLER.name;
   switch (problem.kind) {
-    case "sign_in": return { tone: "red", line: isKey ? needsKeyLine(cloudAccount(problem.account, drivers).name, signIn) : `${cloudAccount(problem.account, drivers).name} needs a new sign-in.`, body: `The ${noun} goes on by itself after that. Nothing is lost.`, work: null,
+    case "sign_in": return { tone: "red", line: isKey ? needsKeyLine(cloudAccount(problem.account, drivers, signIn).name, signIn) : `${cloudAccount(problem.account, drivers, signIn).name} needs a new sign-in.`, body: `The ${noun} goes on by itself after that. Nothing is lost.`, work: null,
       steps: [{ step: "sign_in", label: isKey ? "Use a new key" : "Sign in again", variant: "primary" }] };
     case "payment": return { tone: "red", line: `${seller} stopped the computer. It needs a payment.`, body: `Nothing is lost. The ${noun} goes on after you pay.`, work: null,
       steps: [{ step: "try_again", label: "Try again", variant: "secondary" }, { step: "open_billing", label: `Open billing at ${seller} ↗`, variant: "primary" }] };

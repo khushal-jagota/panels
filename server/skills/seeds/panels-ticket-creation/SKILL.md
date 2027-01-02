@@ -22,17 +22,33 @@ Never do both for the same question.
 
 The title names the outcome in 3 to 6 words.
 
-The Brief is for a Worker who was not in the room. Say what the job is, why the User wants it, what they do not want, and what is still open. Check the Brief and the result against the User's words, examples and later decisions.
+**A Brief holds what the User asked for and what the Worker cannot find on its own.** Most Briefs fit on one phone screen.
 
-- **Keep the words of the User.** Add only facts that explain what they meant, and links. Do not guess a wish, a reason or a requirement.
-- **Do not plan the work.** The Worker does that.
-- **Name what it refers to**, such as an earlier Ticket or a file, with a link that the Worker can open.
+Give the User's words first. If they are unclear, put the same request in plain words beside them. Say why the User wants it, what they ruled out and what is still open. Do not guess. If it helps, add one line on what the User must see or feel when the work is right.
+
+Add facts that help the Worker reach that goal, such as a recurring problem, a preference of the User or the same fault in another place. Include decisions that still apply, agreed exceptions and dependencies. Give links that the Worker can open for earlier Tickets, pictures, recordings and files.
+
+Leave out:
+
+- Places in the code. The Worker finds them.
+- General rules for writing and working. Keep instructions the User gave for this Ticket.
+- Tests to run and pictures to make.
+- Other apps or screens unless the User's goal gives a reason to include them.
+- The method, unless the User chose it. The Worker plans the work.
+
+Before you create the Ticket, cut each line that does not help the Worker reach the User's goal. Check the Brief and the result against the User's words, examples and later decisions.
 
 You can leave the Brief empty. Then the Worker writes it.
 
 ## Stages
 
 Choose the Worker type that fits: `staff worker-type list`. If none fits, or the User names their own stages, give the Ticket its own `workflow`. You then also name its backend and model. `staff machine models <machine-id>` lists them.
+
+**Not each Ticket needs an Idea stage.** If the User asks you to get a thing made, the Worker makes it. Do not add an Idea stage only because the idea is open. Add one when they ask what the idea is, ask for the best way to do something, or want to agree on the idea before the work.
+
+When a Ticket has an Idea stage, the User is its Reviewer, and nothing gets made before their yes. A preset keeps its own instruction for that stage. For a stage of your own, use this one: "Bring the User one idea and argue for it, as 'Think from the idea down' in the `panels` skill says. Make nothing yet." Ask for no designs, scenes or list of next steps in that stage.
+
+If you have an idea of your own, do not write it into the Brief as settled.
 
 - The first stage is always the Brief, and the last one is Done.
 - Make each other stage a real step with a result that somebody will check. Give it a name, an owner, a result field and instructions.
@@ -74,4 +90,4 @@ Put a real date in `deadline`. Put Tickets that must be Done first in `blocked_b
 
 ## If you are a Worker
 
-You can create a Ticket when your approved step calls for one. Write the Brief yourself, leave out `stage_reviewers`, and leave the review at the Brief. Set `ceiling_holder` to the User or the supervisor of the new Ticket. Assign it to The Boss or to your own Manager.
+You can create a Ticket when your approved step calls for one. Write the Brief yourself. Leave out `stage_reviewers` and `ceiling` so review starts at the Brief. Set `ceiling_holder` to the User, the supervisor of the new Ticket or an agent that did not do the work. For an agent, use `{"kind":"agent","id":"BACKEND/MODEL/REASONING"}`. An agent is never the default. Assign the Ticket to The Boss or to your own Manager.

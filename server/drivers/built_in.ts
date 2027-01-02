@@ -54,6 +54,7 @@ export const CHAT_EXPORTS = {
   mapping: { label: 'ChatGPT', format: 'chatgpt' },
   chat_messages: { label: 'Claude', format: 'claude-export' },
 } as const;
+export const LEGACY_WATCH_ACCOUNT = default_instance_id_for_driver(claude_driver.driver_kind);
 export const DEFAULT_BACKEND_INSTANCE_ID = default_instance_id_for_driver(codex_driver.driver_kind);
 export const DEFAULT_LAUNCH = {
   employee_backend: DEFAULT_BACKEND_INSTANCE_ID,

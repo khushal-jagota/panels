@@ -51,7 +51,13 @@ First tell the server which names your Regular Staff uses. Run `ls /home` there.
 NAME=regularstaff FOLDER=/home/regularstaff/.local/share/regular-staff-home SERVICE=com.regularstaff.home
 ```
 
-If it shows `panels`, you set up the server with an earlier version, and it keeps its names. Run this line:
+If it shows `panels`, you set up the server with an earlier version. An update can have given its folder a new name. Run `sudo ls /home/panels/.local/share`. If that shows `regular-staff-home`, run this line:
+
+```sh
+NAME=panels FOLDER=/home/panels/.local/share/regular-staff-home SERVICE=com.regularstaff.home
+```
+
+If it shows only `panels-home`, run this line:
 
 ```sh
 NAME=panels FOLDER=/home/panels/.local/share/panels-home SERVICE=com.panels.home
@@ -109,7 +115,7 @@ If this restored home will replace the old one, stop all other copies and follow
 1. Make sure that you have your copy, and that the old server is off.
 2. In Tailscale, remove the old server.
 3. Take a new server that has no Regular Staff yet, and give it the same name as the old one. The address then stays the same.
-4. If the old server showed `panels` in `/home`, run these two commands on the new server before you install. The setup then uses the same names again. If it showed `regularstaff`, go on with step 5.
+4. If the old server showed `panels` in `/home`, run these two commands on the new server before you install. The setup then uses the same names again. If your copy comes from a folder with the name `regular-staff-home`, write that name in place of `panels-home`. If the old server showed `regularstaff`, go on with step 5.
 
    ```sh
    sudo useradd --create-home --shell /bin/bash panels

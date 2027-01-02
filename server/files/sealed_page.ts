@@ -50,6 +50,7 @@ function frame_colors(): string {
 export function send_sealed_page(
   reply: FastifyReply,
   html: Iterable<string> | AsyncIterable<string>,
+  focusContent = false,
 ) {
   async function* page() {
     yield `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>html{color-scheme:light dark}html,body{margin:0;height:100%}iframe{display:block;border:0;width:100%;height:100%}</style><script>${PASS_ON}</script><iframe sandbox="allow-scripts allow-forms" srcdoc="`;
@@ -59,6 +60,8 @@ export function send_sealed_page(
     );
     for await (const piece of html) yield in_attribute(piece);
     yield '"></iframe>';
+    if (focusContent)
+      yield '<script>addEventListener("message",e=>{if(e.source===parent&&e.data==="focus-story")document.querySelector("iframe").focus()})</script>';
   }
   return reply
     .header('cache-control', 'private, no-cache')

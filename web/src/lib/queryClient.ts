@@ -15,7 +15,7 @@ export const queryClient = new QueryClient({
     queries: {
       structuralSharing: true,
       refetchOnWindowFocus: false,
-      refetchOnReconnect: true,
+      refetchOnReconnect: (query) => query.meta?.followsChangeStream === false,
       staleTime: 0,
       refetchOnMount: (query) => !alreadyShown(query),
       retry: 1

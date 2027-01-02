@@ -86,7 +86,7 @@ struct ConversationTranscriptRow: View {
             case .tool: tool
             case .system: system
             case .credential:
-                if let body = row.body { ConversationCredentialCard(request: body, drafts: model.credentialDrafts, readOnly: readOnly, threadOpen: $open) }
+                if let body = row.body { ConversationCredentialCard(request: body, drafts: model.credentialDrafts, readOnly: readOnly) }
             case .ticket:
                 if let id = row.body?.ticketId { ticketLink(id).accessibilityIdentifier("conversation-ticket-created") }
             case .message, .narration:
@@ -363,21 +363,28 @@ struct ConversationTranscriptRow: View {
                                     open: $open, copyText: { reply }) {
                     ConversationItemOutput(text: reply)
                 }
-            case "permission_ask", "user_input":
+            case "permission_ask":
                 let line = ConversationItemPresentation.ask(body, current: row.item.map { model.isCurrentRequest(body, rowKey: $0.key) } == true,
                                                             activityUnknown: activityUnknown, machine: machineName)
-                let command = body.kind == "permission_ask" ? body.detail?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+                let live = body.state == "live" && body.answerFate == nil
+                let words = ConversationItemPresentation.askRecord(body, machine: machineName)
+                PermissionCard(title: body.title ?? "Run a command", subtitle: body.reason ?? machineName, command: body.detail,
+                               result: live ? line.ended : [line.label, words].compactMap { $0 }.joined(separator: " "),
+                               failed: body.state == "dead" || body.answerFate == "unconfirmed")
+                    .accessibilityIdentifier("conversation-ask")
+            case "user_input":
+                let line = ConversationItemPresentation.ask(body, current: row.item.map { model.isCurrentRequest(body, rowKey: $0.key) } == true,
+                                                            activityUnknown: activityUnknown, machine: machineName)
                 let words = ConversationItemPresentation.askRecord(body, machine: machineName)
                 ConversationItemRow(line: line, turning: !activityUnknown, open: $open) {
                     VStack(alignment: .leading, spacing: 0) {
                         if let words { ConversationItemWords { InlineProse(words) } }
-                        if let command, !command.isEmpty { ConversationItemWords(command) }
-                        else if words == nil { ConversationItemWords(line.words) }
+                        else { ConversationItemWords(line.words) }
                     }
                 }
                 .accessibilityIdentifier("conversation-ask")
             case "connection_card":
-                ConversationConnectionRow(row: body, model: model, readOnly: readOnly, open: $open)
+                ConversationConnectionRow(row: body, model: model, readOnly: readOnly)
             case "turn_ended" where body.ending == "failed":
                 turnFailed(body)
             case "proposal_filed" where row.filedProposal(in: model.conversationID) != nil:

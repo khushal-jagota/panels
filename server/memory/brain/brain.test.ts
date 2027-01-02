@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { answer_tools } from '../agents/tools.ts';
 import { Readable } from 'node:stream';
 import {
   existsSync,
@@ -60,7 +61,12 @@ case "$name $1" in
   "gbrain sync") if [ "$3" = fireflies-full ] && [ -e "$MARKS/no-transcript" ]; then echo connector_access_denied >&2; exit 1; fi
     if [ "$3" = messages ]; then echo "Garden Shop: not found" >&2; echo "Sync PARTIAL [connector_item_failures]: 1 connector item(s) failed to import; 63 page(s) written."; exit 1; fi
     if [ -e "$MARKS/reads-for-hours" ]; then exec sleep 600; fi ;;
-  "gbrain jobs") exec sleep 600 ;;
+  "gbrain jobs") case "$2" in
+    list) echo '[{"id":4,"error_text":"429 insufficient_quota: You have reached your usage limit."},{"id":5,"error_text":"No such page"}]' ;;
+    retry) ;;
+    *) exec sleep 600 ;;
+  esac ;;
+  "gbrain dream") [ "$2" != reset-key ] || echo '{"tripped":[]}' ;;
   "gbrain providers") [ "$6" != litellm:silent ] ;;
   "gbrain call") [ "$2" != episode_query ] || { echo "$3"; exit 0; }
     echo '[{"slug":"a","title":"Shop floor"}]' ;;
@@ -80,7 +86,7 @@ case "$name $1" in
       let body = "";
       for await (const part of request) body += part;
       if (request.url === "/token") return response.end(JSON.stringify({ access_token: body, expires_in: 60 }));
-      const tools = ["search", "search_by_image", "new_in_gbrain", "get_skill", "list_skills"].map((name) => ({ name }));
+      const tools = ["search", "search_by_image", "new_in_gbrain", "get_skill", "list_skills", "correct"].map((name) => ({ name }));
       if (body && JSON.parse(body).method === "tools/list") {
         require("fs").appendFileSync(process.argv[2], "tools/list\\n");
         return response.end(JSON.stringify({ result: { tools } }));
@@ -212,7 +218,7 @@ function home() {
 // everybody saves with the pass of the memory itself, which GBrain lets write the lessons.
 // Risk: a Postgres that starts again during a stop runs on, and holds the database.
 test('a program that ends starts again, and the memory works without a model', async () => {
-  const { brain: make, folder, starts_slowly } = home();
+  const { brain: make, folder, starts_slowly, calls } = home();
   const brain = await make('1');
   const silent = { ...SETTINGS.models, middle: { name: 'silent' } };
   const logged = vi.spyOn(console, 'error').mockImplementationOnce(() => {});
@@ -257,6 +263,12 @@ test('a program that ends starts again, and the memory works without a model', a
   await brain.run({ ...SETTINGS, models: null });
   expect(brain.activity).toBe('on');
   await answers();
+
+  // A job of GBrain that died without an answer goes on. One that failed stays.
+  await brain.try_again();
+  expect(calls().filter((call) => call.startsWith('gbrain jobs retry'))).toEqual([
+    'gbrain jobs retry 4',
+  ]);
 
   const postgres = () => recorded().processes.find(([, name]) => name.endsWith('/postgres'))?.[0];
   const ended = postgres()!;
@@ -402,6 +414,26 @@ test('a reading adds its source once, and a stop ends it', async () => {
   const skill = await brain.use_for_learning('get_skill', { name: 'memory-care' });
   expect(skill.text).toContain('How to correct.');
   await Promise.all([brain.commands(), brain.use('search', {})]);
+  // No agent can make a rule, although GBrain offers the command.
+  const memory_agent = {
+    commands: () => brain.commands(),
+    use: brain.use_for_learning.bind(brain),
+  };
+  expect((await brain.commands()).map(({ name }) => name)).not.toContain('correct');
+  for (const refused of [
+    await brain.use('correct', { rule: 'Always rye.' }),
+    await brain.use_for_learning('correct', { rule: 'Always rye.' }),
+  ])
+    expect(refused).toMatchObject({ is_error: true, text: expect.stringContaining('no rules') });
+  const asked_by_agent = await answer_tools(
+    { ...memory_agent, skills_folder: null },
+    {
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'use_command', arguments: { name: 'correct' } },
+    },
+  );
+  expect(JSON.stringify(asked_by_agent)).toContain('Regular Staff has no rules');
   const lists = () => calls().filter((call) => call === 'tools/list');
   expect(lists()).toHaveLength(1);
   await brain.run({
@@ -927,8 +959,20 @@ test('another search service gets all pages once, and one that is away stops not
   for (const photo of refused) writeFileSync(photo, 'too large');
   folder.change_state({ applied_picture_key: null });
   const imports = () => calls().filter((call) => call.startsWith('gbrain import'));
-  await search('voyage', 'pass');
-  await vi.waitFor(() => expect(imports()).toHaveLength(4));
+  // Imports log when they start, but the batch reports refused pictures only after it finishes.
+  const logged = vi.spyOn(console, 'error');
+  try {
+    await search('voyage', 'pass');
+    await vi.waitFor(() =>
+      expect(logged).toHaveBeenCalledWith(
+        'Better search does not have all pages yet',
+        new Error('GBrain could not index the picture'),
+      ),
+    );
+  } finally {
+    logged.mockRestore();
+  }
+  expect(imports()).toHaveLength(4);
   for (const photo of refused) rmSync(photo);
   expect(folder.read_state()).toMatchObject({
     applied_search_key: 'pass',

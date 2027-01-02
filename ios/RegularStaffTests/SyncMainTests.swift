@@ -29,6 +29,7 @@ extension SyncMainTests {
         XCTAssertEqual(identity["kind"] as? String, "ios")
         XCTAssertEqual(identity["version"] as? String, NativeBuildGate.build)
         XCTAssertEqual(identity["build"] as? Int, Int(NativeBuildGate.build))
+        XCTAssertEqual(identity["page_links"] as? Int, 1)
         XCTAssertEqual(identity["address_scheme"] as? String, "regularstaff")
         XCTAssertNotNil(UUID(uuidString: try XCTUnwrap(identity["device_id"] as? String)))
         let another = APIClient(baseURL: server)

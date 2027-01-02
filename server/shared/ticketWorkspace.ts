@@ -79,6 +79,7 @@ export interface ValidWorkspaceTicket
   locale: TicketLocale;
   machine_id: string;
   employee_configuration_editable: boolean;
+  employee_account_id?: string | null;
   stage: string;
   ticket_status: string;
   worker_error_reason?: string;

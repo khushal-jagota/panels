@@ -57,8 +57,8 @@ it('refuses another backend without its model, and another backend or account fo
   expect(() => whole_pick({ account_id: 'claude' }, RUNS, { backend_fixed: true })).toThrow(
     'a conversation keeps its account',
   );
-  // A saved choice can go back to the default account.
-  expect(whole_pick({ account_id: null }, RUNS, { backend_fixed: false })?.account_id).toBeNull();
+  // A null from an older app leaves the saved account in place.
+  expect(whole_pick({ account_id: null }, RUNS, { backend_fixed: false })).toBeNull();
 });
 
 it.each([

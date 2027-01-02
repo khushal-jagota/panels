@@ -382,7 +382,7 @@ import os
             try await store.writeOutgoing(server: server) { try $0.remove(server: server, ids: [id]) }
         case ("uncertain", _), ("discarded", nil):
             try await store.writeOutgoing(server: server) {
-                try $0.finishReplyResult(server: server, id: id, uncertain: result.outcome == "uncertain")
+                try $0.finishReplyResult(server: server, id: id, uncertain: false)
                 if result.outcome == "discarded" { try $0.reopenPage(server: server, id: id) }
             }
         case ("delivered", _):
@@ -741,6 +741,7 @@ import os
                 }
             }
         }
+        var posted = false
         do {
             if message.content.contains(where: { $0.savedFile != nil }) {
                 var delivery = work.videoDelivery ?? VideoDeliveryState()
@@ -772,6 +773,7 @@ import os
             }
             if let sequence = work.finishedSequence { message.ownerFinishedSequences = [sequence] }
             message.notificationName = work.notificationName
+            posted = true
             let result = try await api.sendConversation(owner, message: message)
             // A refused first message leaves no conversation behind, so later messages keep
             // their own start.
@@ -787,14 +789,19 @@ import os
                 backoff[server]?[work.id] = nil
                 try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent, conversationID: result.conversationId) }
             default:
-                // An uncertain or unknown delivery fate must settle, never resend, and never show
-                // as delivered.
+                // The home answered with a fate this version does not recognize.
                 try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent,
-                    conversationID: result.conversationId, deliveryUncertain: true) }
+                    conversationID: result.conversationId) }
             }
         } catch {
-            await settleFailure(Self.classify(error, sending: message.content), id: work.id, server: server,
-                restoreMessageDraft: true)
+            let failure = Self.classify(error, sending: message.content)
+            // An unanswered POST can repeat with the same ID and the same uploaded files.
+            switch failure {
+            case .unsettled where posted, .unreadable where posted:
+                deferAttempt(server: server, id: work.id)
+            default:
+                await settleFailure(failure, id: work.id, server: server, restoreMessageDraft: true)
+            }
         }
     }
 

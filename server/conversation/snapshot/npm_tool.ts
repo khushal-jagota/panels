@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { extract } from 'tar';
+import { account_folder } from './account_folder.ts';
 import { AccountInstallStopped, download_file } from './checked_download.ts';
 import { begin_run, remove_dead_runs } from './releases.ts';
 
@@ -18,7 +19,7 @@ const NPM_SHA512 =
 /** Folders of a download that is not finished. */
 const UNFINISHED = /^\.new-/;
 export function npm_root(local: string): string {
-  return join(local, 'share/panels/npm');
+  return account_folder(local, 'npm');
 }
 export async function remove_dead_npm_runs(local: string): Promise<void> {
   await remove_dead_runs(npm_root(local), UNFINISHED);

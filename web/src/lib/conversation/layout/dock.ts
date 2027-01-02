@@ -1,6 +1,6 @@
 import { conversationMotion } from '../surfaceMotion';
 import { observeVisibleViewport, visibleViewport } from '../../keyboardViewport';
-import { visibleHostBounds } from './geometry';
+import { restingHostRect, visibleHostBounds } from './geometry';
 import { phonePlace } from '../../pageMove/travel.svelte';
 import { layoutChangesJump } from '../../pageMove/artifactViewer.svelte';
 
@@ -19,8 +19,24 @@ export function conversationDock(host: HTMLElement): { destroy(): void } {
   let frame = 0;
   let hovered = false;
   let mousePoint: { x: number; y: number } | null = null;
+  let cachedTargetEl: HTMLElement | null = null;
+  let cachedTargetHeight: number | null = null;
+  let cachedGap: number | null = null;
   // Remember the press before outside dismissal can return an open pane to rest.
   let backgroundPress: { id: number; x: number; y: number } | null = null;
+  function readTargetHeight(el: HTMLElement): number {
+    if (cachedTargetEl !== el || cachedTargetHeight === null) {
+      cachedTargetEl = el;
+      cachedTargetHeight = parseFloat(getComputedStyle(el).getPropertyValue('--conversation-target')) || 0;
+    }
+    return cachedTargetHeight;
+  }
+  function readGap(): number {
+    if (cachedGap === null) {
+      cachedGap = parseFloat(getComputedStyle(host).getPropertyValue('--space-6')) || 0;
+    }
+    return cachedGap;
+  }
   function outsideInput(target: EventTarget | null): target is Element {
     return target instanceof Element && target.closest('[data-conversation-box]') === null;
   }
@@ -69,113 +85,214 @@ export function conversationDock(host: HTMLElement): { destroy(): void } {
     reader.inert = false;
     reader.removeAttribute('aria-hidden');
   }
+  let structureDirty = true;
   function measure(): void {
     frame = 0;
-    const nextPane = host.querySelector<HTMLElement>('[data-conversation-pane]');
-    if (nextPane !== pane) { if (pane) sizes.unobserve(pane); pane = nextPane; if (pane) sizes.observe(pane); }
-    const nextComposer = host.querySelector<HTMLElement>('[data-conversation-composer]');
-    if (nextComposer !== composer) { if (composer) sizes.unobserve(composer); composer = nextComposer; if (composer) sizes.observe(composer); }
-    reader = host.querySelector<HTMLElement>('.ticket-reading, .manager-reading');
-    layer = pane?.closest<HTMLElement>('.conversation-layer') ?? null;
+    if (structureDirty || (pane && !pane.isConnected) || (composer && !composer.isConnected) || (reader && !reader.isConnected)) {
+      structureDirty = false;
+      const nextPane = host.querySelector<HTMLElement>('[data-conversation-pane]');
+      if (nextPane !== pane) { if (pane) sizes.unobserve(pane); pane = nextPane; if (pane) sizes.observe(pane); }
+      const nextComposer = host.querySelector<HTMLElement>('[data-conversation-composer]');
+      if (nextComposer !== composer) { if (composer) sizes.unobserve(composer); composer = nextComposer; if (composer) sizes.observe(composer); }
+      reader = host.querySelector<HTMLElement>('.ticket-reading, .manager-reading');
+      layer = pane?.closest<HTMLElement>('.conversation-layer') ?? null;
+    }
     const menuOpen = !!pane?.querySelector('.chat-menu, .chat-add-menu, .listbox-picker-panel, .chat-overflow-menu');
-    let rect = host.getBoundingClientRect();
-    let bounds = visibleHostBounds(rect, visibleViewport(menuOpen));
-    const publish = (): void => {
+    const publish = (bounds: ReturnType<typeof visibleHostBounds>): void => {
       set('--conversation-visible-top', bounds.top);
       set('--conversation-visible-bottom', bounds.bottom);
       set('--conversation-visible-left', bounds.left);
       set('--conversation-visible-right', bounds.right);
       set('--conversation-visible-height', bounds.height);
     };
-    publish();
-    if (pane && layer) {
-      const nextState = pane.dataset.conversationState;
-      if (nextState !== state) {
-        const previousState = state;
-        const motion = conversationMotion(pane);
-        const from = motion.active(layer) ? layer.getBoundingClientRect().height : lastHeight;
-        const fromLine = parseFloat(getComputedStyle(layer, '::before').opacity);
-        motion.cancel(layer);
-        if (previousState !== undefined && reader && !reader.style.height) {
-          reader.style.height = `${readerHeight || reader.getBoundingClientRect().height}px`;
-          reader.style.flex = 'none';
+    const readComposer = () => {
+      if (!composer) return null;
+      const top = composer.getBoundingClientRect().top;
+      const overflow = composer.scrollHeight > composer.clientHeight + 1;
+      const composerMenuOpen = composer.querySelector('.chat-menu') !== null;
+      const threshold = composerMenuOpen ? readTargetHeight(pane ?? composer) + readGap() : 0;
+      return { top, overflow, composerMenuOpen, threshold };
+    };
+    const writeComposer = (
+      measured: NonNullable<ReturnType<typeof readComposer>>,
+      rect: ReturnType<typeof restingHostRect>,
+      bounds: ReturnType<typeof visibleHostBounds>,
+    ): void => {
+      const popupRoom = Math.max(0, measured.top - rect.top - bounds.top);
+      set('--conversation-popup-height', popupRoom);
+      composer!.toggleAttribute(
+        'data-conversation-composer-constrained',
+        measured.overflow || (measured.composerMenuOpen && popupRoom < measured.threshold),
+      );
+    };
+
+    const nextState = pane && layer ? pane.dataset.conversationState : undefined;
+    const stateChanged = !!(pane && layer && nextState !== state);
+    const initialRest = stateChanged && state === undefined && (nextState ?? 'rest') === 'rest';
+
+    if (!stateChanged || initialRest) {
+      // Batch all DOM reads before any DOM writes to avoid forced reflows on mount and steady state.
+      const rect = restingHostRect(host);
+      const bounds = visibleHostBounds(rect, visibleViewport(menuOpen));
+      const inTransition = !initialRest && host.hasAttribute('data-conversation-dock-transition');
+      const measuredLayerHeight = pane && layer ? layer.getBoundingClientRect().height : 0;
+      const measuredReaderHeight = pane && layer && reader && (initialRest || (state !== 'opened' && !inTransition))
+        ? reader.getBoundingClientRect().height
+        : null;
+      let nextHovered = hovered;
+      if (initialRest && layer) {
+        const target = mousePoint ? document.elementFromPoint(mousePoint.x, mousePoint.y) : null;
+        nextHovered = !!target && layer.contains(target) && outsideInput(target);
+      }
+      const composerMeasurement = readComposer();
+
+      publish(bounds);
+      if (pane && layer) {
+        if (initialRest) {
+          state = nextState;
+          host.dataset.conversationDockState = 'rest';
+          if (reader) {
+            reader.inert = false;
+            reader.removeAttribute('aria-hidden');
+          }
+          layer.style.removeProperty('height');
+          hovered = nextHovered;
+          host.toggleAttribute('data-conversation-dock-hover', hovered);
+          layer.style.removeProperty('--conversation-dock-line');
+          if (host.hasAttribute('data-conversation-dock-transition')) endTransition();
+          releaseReader();
         }
-        state = nextState;
-        host.dataset.conversationDockState = nextState ?? 'rest';
-        // The state can change the host's own size, so the dock destination must be read after
-        // the state changes.
-        rect = host.getBoundingClientRect();
-        bounds = visibleHostBounds(rect, visibleViewport(menuOpen));
-        publish();
-        if (reader) {
-          reader.inert = nextState === 'opened';
-          if (nextState === 'opened') reader.setAttribute('aria-hidden', 'true');
-          else reader.removeAttribute('aria-hidden');
+        lastHeight = measuredLayerHeight;
+        // The page under a floating dock keeps this much room at its end, so its last line can
+        // always scroll clear of the dock however tall a draft or an unread excerpt makes it.
+        if (state !== 'opened' && !inTransition) {
+          set('--conversation-layer-height', lastHeight);
+          // A message preview changes the bottom of the document. Publish readiness after its height.
+          pane.toggleAttribute('data-rest-measured', !pane.hasAttribute('data-rest-pending'));
         }
-        layer.style.removeProperty('height');
-        const wanted = nextState === 'opened' ? bounds.height : layer.getBoundingClientRect().height;
-        if (nextState !== 'opened') {
+        if (measuredReaderHeight !== null) readerHeight = measuredReaderHeight;
+      }
+      if (composerMeasurement) writeComposer(composerMeasurement, rect, bounds);
+      return;
+    }
+
+    const activePane = pane!;
+    const activeLayer = layer!;
+    const previousState = state;
+    const motion = conversationMotion(activePane);
+    const from = motion.active(activeLayer) ? activeLayer.getBoundingClientRect().height : lastHeight;
+    // On a phone the whole page moves instead (lib/phone/pages).
+    // Behind an artifact's fade the conversation returns to rest at once: the file covers it.
+    const willAnimate = previousState !== undefined && from > 0 && !phonePlace.on && !layoutChangesJump();
+    const fromLine = willAnimate ? parseFloat(getComputedStyle(activeLayer, '::before').opacity) : 1;
+    const lockedReaderHeight = previousState !== undefined && reader && !reader.style.height
+      ? (readerHeight || reader.getBoundingClientRect().height)
+      : null;
+
+    motion.cancel(activeLayer);
+    if (lockedReaderHeight !== null && reader) {
+      reader.style.height = `${lockedReaderHeight}px`;
+      reader.style.flex = 'none';
+    }
+    state = nextState;
+    host.dataset.conversationDockState = nextState ?? 'rest';
+    if (reader) {
+      reader.inert = nextState === 'opened';
+      if (nextState === 'opened') reader.setAttribute('aria-hidden', 'true');
+      else reader.removeAttribute('aria-hidden');
+    }
+    activeLayer.style.removeProperty('height');
+    if (!willAnimate) {
+      activeLayer.style.removeProperty('--conversation-dock-line');
+      // The move cancelled above never reaches its own end.
+      if (host.hasAttribute('data-conversation-dock-transition')) endTransition();
+      if (nextState !== 'opened') releaseReader();
+    }
+
+    // The state can change the host's own size, so the dock destination must be read after
+    // the state changes. Batch all post-state reads before post-state writes.
+    const rect = restingHostRect(host);
+    const bounds = visibleHostBounds(rect, visibleViewport(menuOpen));
+    const measuredLayerHeight = activeLayer.getBoundingClientRect().height;
+    const wanted = nextState === 'opened' ? bounds.height : measuredLayerHeight;
+    let nextHovered = hovered;
+    if (nextState !== 'opened') {
+      const target = mousePoint ? document.elementFromPoint(mousePoint.x, mousePoint.y) : null;
+      nextHovered = !!target && activeLayer.contains(target) && outsideInput(target);
+    }
+    const measuredReaderHeight = reader && nextState !== 'opened' && !willAnimate
+      ? reader.getBoundingClientRect().height
+      : null;
+    const composerMeasurement = readComposer();
+
+    publish(bounds);
+    if (nextState !== 'opened') {
+      hovered = nextHovered;
+      host.toggleAttribute('data-conversation-dock-hover', hovered);
+    }
+    if (willAnimate) {
+      // Keep it bottom anchored throughout return. Rejoining the row is the final step.
+      host.setAttribute('data-conversation-dock-transition', '');
+      const movingLayer = activeLayer;
+      // v9 (14): the dock's top edge fades with the dock: out over the start of opening,
+      // and in over the end of the return, so it never shows alone on a tall moving layer
+      // and never arrives after the dock lands.
+      const toLine = nextState === 'opened' ? 0 : 1;
+      void motion.move(activeLayer, progress => {
+        movingLayer.style.height = `${from + (wanted - from) * progress}px`;
+        movingLayer.style.setProperty('--conversation-dock-line', String(dockEdgeOpacity(fromLine, toLine, progress)));
+      }, undefined, () => {
+        movingLayer.style.removeProperty('height');
+        movingLayer.style.removeProperty('--conversation-dock-line');
+        endTransition();
+        if (state !== 'opened') {
           const target = mousePoint ? document.elementFromPoint(mousePoint.x, mousePoint.y) : null;
-          hovered = !!target && layer.contains(target) && outsideInput(target);
+          hovered = !!target && movingLayer.contains(target) && outsideInput(target);
           host.toggleAttribute('data-conversation-dock-hover', hovered);
         }
-        // On a phone the whole page moves instead (lib/phone/pages).
-        // Behind an artifact's fade the conversation returns to rest at once: the file covers it.
-        if (previousState !== undefined && from > 0 && !phonePlace.on && !layoutChangesJump()) {
-          // Keep it bottom anchored throughout return. Rejoining the row is the final step.
-          host.setAttribute('data-conversation-dock-transition', '');
-          const movingLayer = layer;
-          // v9 (14): the dock's top edge fades with the dock: out over the start of opening,
-          // and in over the end of the return, so it never shows alone on a tall moving layer
-          // and never arrives after the dock lands.
-          const toLine = nextState === 'opened' ? 0 : 1;
-          void motion.move(layer, progress => {
-            movingLayer.style.height = `${from + (wanted - from) * progress}px`;
-            movingLayer.style.setProperty('--conversation-dock-line', String(dockEdgeOpacity(fromLine, toLine, progress)));
-          }, undefined, () => {
-            movingLayer.style.removeProperty('height');
-            movingLayer.style.removeProperty('--conversation-dock-line');
-            endTransition();
-            if (state !== 'opened') {
-              const target = mousePoint ? document.elementFromPoint(mousePoint.x, mousePoint.y) : null;
-              hovered = !!target && movingLayer.contains(target) && outsideInput(target);
-              host.toggleAttribute('data-conversation-dock-hover', hovered);
-            }
-            if (state !== 'opened') releaseReader();
-            schedule();
-          });
-        } else {
-          layer.style.removeProperty('--conversation-dock-line');
-          // The move cancelled above never reaches its own end.
-          if (host.hasAttribute('data-conversation-dock-transition')) endTransition();
-          if (nextState !== 'opened') releaseReader();
-        }
-      }
-      lastHeight = layer.getBoundingClientRect().height;
-      // The page under a floating dock keeps this much room at its end, so its last line can
-      // always scroll clear of the dock however tall a draft or an unread excerpt makes it.
-      if (state !== 'opened' && !host.hasAttribute('data-conversation-dock-transition')) {
-        set('--conversation-layer-height', lastHeight);
-        // A message preview changes the bottom of the document. Publish readiness after its height.
-        pane.toggleAttribute('data-rest-measured', !pane.hasAttribute('data-rest-pending'));
-      }
-      if (reader && state !== 'opened' && !host.hasAttribute('data-conversation-dock-transition')) readerHeight = reader.getBoundingClientRect().height;
+        if (state !== 'opened') releaseReader();
+        schedule();
+      });
     }
-    if (composer) {
-      const popupRoom = Math.max(0, composer.getBoundingClientRect().top - rect.top - bounds.top);
-      set('--conversation-popup-height', popupRoom);
-      const targetHeight = parseFloat(getComputedStyle(pane ?? composer).getPropertyValue('--conversation-target')) || 0;
-      const gap = parseFloat(getComputedStyle(host).getPropertyValue('--space-6')) || 0;
-      const menuOpen = composer.querySelector('.chat-menu') !== null;
-      composer.toggleAttribute('data-conversation-composer-constrained', composer.scrollHeight > composer.clientHeight + 1 || (menuOpen && popupRoom < targetHeight + gap));
+    const inTransition = host.hasAttribute('data-conversation-dock-transition');
+    lastHeight = willAnimate && inTransition ? from : measuredLayerHeight;
+    // The page under a floating dock keeps this much room at its end, so its last line can
+    // always scroll clear of the dock however tall a draft or an unread excerpt makes it.
+    if (state !== 'opened' && !inTransition) {
+      set('--conversation-layer-height', lastHeight);
+      // A message preview changes the bottom of the document. Publish readiness after its height.
+      activePane.toggleAttribute('data-rest-measured', !activePane.hasAttribute('data-rest-pending'));
     }
+    if (measuredReaderHeight !== null && !inTransition) readerHeight = measuredReaderHeight;
+    if (composerMeasurement) writeComposer(composerMeasurement, rect, bounds);
   }
+  function measureNow(): void { cancelAnimationFrame(frame); measure(); }
   function schedule(): void { if (!frame) frame = requestAnimationFrame(measure); }
+  const insideThread = (target: EventTarget | Node | null): boolean =>
+    target instanceof Element && target.closest('.chat-thread, [data-conversation-content]') !== null;
+  const onScroll = (event: Event): void => {
+    const target = event.target;
+    if (target instanceof Element && target.closest('.chat-thread, .active-work-scroll') !== null) return;
+    schedule();
+  };
   const sizes = new ResizeObserver(schedule);
   const children = new MutationObserver(records => {
-    if (records.some(record => record.type === 'attributes' && record.attributeName === 'data-conversation-state')) {
-      cancelAnimationFrame(frame); measure();
-    } else schedule();
+    let stateAttr = false;
+    let relevant = false;
+    for (const record of records) {
+      if (record.type === 'attributes' && record.attributeName === 'data-conversation-state') {
+        stateAttr = true;
+        relevant = true;
+        break;
+      }
+      if (!insideThread(record.target)) {
+        relevant = true;
+        if (record.type === 'childList') structureDirty = true;
+      }
+    }
+    if (!relevant) return;
+    if (stateAttr) measureNow();
+    else schedule();
   });
   sizes.observe(host);
   children.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-conversation-state', 'data-rest-pending'] });
@@ -187,8 +304,8 @@ export function conversationDock(host: HTMLElement): { destroy(): void } {
   host.addEventListener('pointerover', pointer);
   host.addEventListener('pointermove', pointer);
   host.addEventListener('pointerleave', pointer);
-  const stopViewport = observeVisibleViewport(schedule);
-  window.addEventListener('scroll', schedule, true);
+  const stopViewport = observeVisibleViewport(measureNow);
+  window.addEventListener('scroll', onScroll, true);
   schedule();
   return { destroy() {
     cancelAnimationFrame(frame);
@@ -204,7 +321,7 @@ export function conversationDock(host: HTMLElement): { destroy(): void } {
     host.removeEventListener('pointermove', pointer);
     host.removeEventListener('pointerleave', pointer);
     stopViewport();
-    window.removeEventListener('scroll', schedule, true);
+    window.removeEventListener('scroll', onScroll, true);
     delete host.dataset.conversationDockState;
     endTransition();
   } };

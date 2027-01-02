@@ -17,6 +17,7 @@ export function user_queue_position(held: readonly Message[], index: number): nu
 }
 
 export interface WaitingMessage {
+  readonly delivery_retry?: Message['delivery_retry'];
   readonly content: MessageContent;
   readonly sender_label: string;
   readonly selection_change: SelectionChange | null;
@@ -26,7 +27,12 @@ export function leading_run_that_can_share_a_turn<T extends WaitingMessage>(
 ): readonly T[] {
   const run: T[] = [];
   for (const message of waiting) {
-    if (run.length && message.selection_change !== null) break;
+    // A failing prompt must not take later messages through its retries.
+    if (
+      run.length &&
+      (run[0]!.delivery_retry || message.delivery_retry || message.selection_change !== null)
+    )
+      break;
     run.push(message);
   }
   return run;

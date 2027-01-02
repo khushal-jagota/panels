@@ -48,6 +48,7 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
         detail: 'rm -r tests/fixtures',
         options: [
           { option_id: 'once', label: 'Allow once', option_kind: 'allow_once' },
+          { option_id: 'session', label: 'Allow for this session', option_kind: 'allow_always' },
           { option_id: 'deny', label: 'Deny', option_kind: 'reject_once' },
         ],
       },
@@ -169,7 +170,17 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
     await expect(shown.locator('[data-review-ask="permission"]')).toBeVisible();
     // A press in the first moment of a card does nothing.
     await settleAnimations(page);
-    await shown.locator('[data-review-ask-option="once"]').click();
+    // Escape must close the answer menu and keep focus on this card in Review.
+    const more = shown.getByRole('button', { name: 'More answers' });
+    await shown.getByRole('button', { name: 'Allow once' }).focus();
+    await page.keyboard.press('Tab');
+    await expect(more).toBeFocused();
+    await page.keyboard.press('Enter');
+    const session = shown.getByRole('menuitem', { name: 'Allow for this session' });
+    await expect(session).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(more).toBeFocused();
+    await shown.getByRole('button', { name: 'Allow once' }).click();
   };
   const first = await page.locator('[data-review-ticket-card]').first().getAttribute('data-ticket-id');
   if (first === questionTicket) {

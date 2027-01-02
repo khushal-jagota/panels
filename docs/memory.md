@@ -55,7 +55,7 @@ Ticket is Done, or a day ends
 - **What slowed the Worker** is a short list on each finished Ticket. It uses the cleaned work in a separate question with up to five results. A failure here does not stop filing. It never goes into the memory.
 - **Each Sunday** the agent uses GBrain’s concept synthesis skill to join related pages. On the first Sunday of a month it also follows Phase 5 of the skill: it tries a few clusters, reads the result itself and then does the rest. Each removed page has a copy under `_merged/`, and `restore_page` brings it back for 72 hours.
 
-The work stands in the table `learning_work`, one row for each piece, and runs up to four different finished Workers at a time. When one finishes, the next can start while the others continue. A Ticket does not know about it, so nothing here holds back Done. A failed piece tries again after 1 minute, 10 minutes, 1 hour and 4 hours. Then it is set aside, and Settings shows "Try again". This tries only that work, and starts no night. At a usage limit or a login that ended, the work waits and loses nothing. Work that finished before the memory was on is not read.
+The work stands in the table `learning_work`, one row for each piece, and runs up to four different finished Workers at a time. When one finishes, the next can start while the others continue. A Ticket does not know about it, so nothing here holds back Done. A failed piece tries again after 1 minute, 10 minutes, 1 hour and 4 hours. Then it is set aside, and Settings shows "Try again". This tries only that work, and starts no night. At a usage limit or a login that ended, the work waits 15 minutes and uses no try, for however long that lasts. This also holds for a picture, a meeting, the missing links and a page from a connected account. Another account, agent or model ends this wait at once. Work that finished before the memory was on is not read.
 
 What the User writes in a Ticket after it is Done is read once more at the end of that day, if the memory knows the Ticket. The note of the Ticket then changes. A Ticket has one note, also when its first filing failed. The day of a Manager counts also when the Manager was settled or archived on that day. A deleted Manager stays out.
 
@@ -124,7 +124,7 @@ The Boss can turn the memory on and off and change its settings. The server refu
 | Command | What it does |
 | --- | --- |
 | `memory on`, `memory off` | The switch "Learn from my work". Off keeps what is saved. |
-| `memory choices` | Shows the state, the choices and the models. With options, it changes only the choices that you pass. |
+| `memory choices` | Shows the state, the choices and the models. With options, it changes only the choices that you pass. A model is `AGENT[@ACCOUNT][/MODEL]`, for example `claude@Work`. |
 | `memory try-again`, `memory lessons-not-used` | The buttons with these jobs in Settings. |
 | `memory voice`, `memory chats FILE` | Save a voice note, and check or import old chats. |
 
@@ -136,7 +136,7 @@ Only the User can do these things, and the server refuses them from every agent:
 - Change, lock or open the text on how The Boss and the Managers work with the User, or use a text that waits.
 - Lock or open what the memory learned for a Worker type, press "Use it", or go back to a version.
 
-The first time, choose two models and the time zone with `memory choices` before `memory on`. The key for search by meaning comes from a file or from stdin (`memory choices --search-service SERVICE --search-key-file -`). It goes to the home on the path of the service calls, so no record of commands keeps it. Voice notes and old chats go the same way, in parts, because they can hold a password before the home cleans them. The home then works on them in the background, and the command asks for the result until it is there. So the time limit of a call through a machine does not end them. A new sign-in and the approval of a rule in GBrain still need a person.
+The first time, choose two models and the time zone with `memory choices` before `memory on`. The key for search by meaning comes from a file or from stdin (`memory choices --search-service SERVICE --search-key-file -`). It goes to the home on the path of the service calls, so no record of commands keeps it. Voice notes and old chats go the same way, in parts, because they can hold a password before the home cleans them. The home then works on them in the background, and the command asks for the result until it is there. So the time limit of a call through a machine does not end them. A new sign-in still needs a person.
 
 ## How it runs
 
@@ -151,7 +151,7 @@ agent ── staff memory ──► server ──► GBrain server ──┐
 - Workers, Managers and The Boss share a GBrain connection for the User. It has read and write scopes, shared reads and writes to the default source. On upgrade GBrain renews existing grants without folder limits. The same commands work on personal pages, taste and source notes. Original conversations keep their access checks.
 - GBrain lists the commands this login can use. The package proof compares them with `AGENT_COMMANDS` at each upgrade, and the reading ones with `READING_COMMANDS`. That is the only list of them. The input of each other command is cleaned. The Memory settings let the User enable reading GBrain skills and asking for setup advice. Both start on. The filer also reads the installed skills directly when sharing is off. Each login caches its command list until GBrain restarts after a settings change. `episode_query` is not on that login. Regular Staff adds it, as the part on the agents of the memory says. Wakeshift remains off. Panels returns GBrain's answer for each command it sends.
 - **Save during chats** in Settings → Self-improving staff starts off. On selects GBrain’s `memory.auto_writeback salient`. Every agent program receives the same reminder to follow `get_memory_settings` and the shipped skills. A message with a chat-only instruction, such as "do not save this", is not saved, also not by the reading after the chat. What the User calls private, off the record or only for the agent is saved as GBrain does it: as a private fact, or as a page with `visibility: private`. Each agent of the home uses the login of the User, so it can find these too. The switch is independent of page suggestions and learning after work. An agent can miss a signal. Recall before saving and update the existing page. GBrain skips eligible exact automatic duplicates, but explicit saves, simultaneous writes and paraphrases can repeat.
-- Use `staff memory use correct` for a stated rule. Report the receipt. An active rule can be searchable before the User approves it for standing context. For confirmation, the User opens a terminal on the memory host with that memory selected, runs the exact `gbrain rules approve <id>@<revision>` command in the receipt and types the displayed code. The browser dashboard and chat cannot approve a rule. `forget` withdraws a fact from active recall. History and backups can retain it.
+- A correction of the User is filed the normal way, as what they said: `remember` with `replaces` for a changed fact, `forget` to withdraw one, or an edit of the page where it belongs. This is also so when they say "always" or "never". There are no rules: GBrain's `correct` makes a standing rule, so no agent gets it, also not one of the memory. This differs from GBrain, and the User decided it. Nobody has to approve a correction, and nobody opens a terminal. Agents keep receipts, IDs and commands of the memory out of their messages. If rules ever load at the start of a session, each one must come with a permission prompt first. `forget` withdraws a fact from active recall. History and backups can retain it.
 - Use `get_versions` and `revert_version` with the version ID to undo an edit. Use `delete_page` and `restore_page` to remove and recover pages. GBrain keeps a deleted page for 72 hours, and older versions of a page in its history. Add past work also tracks its queue, source files and subsequent edits across pages. GBrain has no single undo operation for that load.
 - After a sudden stop of the machine, searches and saves work again within seconds. The job worker waits up to a few minutes, because GBrain keeps the lock of the old one that long.
 
@@ -160,6 +160,8 @@ agent ── staff memory ──► server ──► GBrain server ──┐
 GBrain's own night, `gbrain dream`, tidies the pages. It starts at a quiet moment between 01:00 and 05:00 in the time zone of the owner. A moment is quiet when no agent works. If no moment is quiet, the night starts at 05:00. If the home was off, it starts when the home is back. A night that a stop cut short runs again. Searches and saves work during the night.
 
 GBrain counts the failures of a step and stops asking after three in a day. The page then shows "Try again", which clears that count.
+
+No night starts while an account of the memory is used up. A night that meets a used-up account counts as not finished, and runs again when the account has room.
 
 ## The claims of the night
 
@@ -191,9 +193,15 @@ A Voyage key also sends saved pictures to Voyage for visual matching. GBrain imp
 
 If the agent goes away or the owner switches its model off, searches and saves go on, because they need no model. No night starts, and the page says why. The night runs when the two models are there again.
 
-An agent that is signed in on another machine only cannot answer. The questions run on the account of the home, in an empty folder.
+An agent that is signed in on another machine only cannot answer. The questions run on the home machine, in an empty folder.
 
-At a usage limit, the server gives GBrain the answer 429, and GBrain waits and tries again. For a login that ended, it gives 401, and GBrain stops at once.
+Each choice can name an account of its agent, with the same picker as elsewhere. All work with that model then runs on this account: the notes, the filing, the night, GBrain's own questions, the check in the setup and the list of models. The first start after the update saves the previous account for each unnamed choice. If an account disappears, learning waits for a new choice. Searches and saves still work. The account is looked up for each question, so GBrain needs no restart for another account. `Memory` compares the accounts in use at each change of the server. If one is new, a start, a failed night, the learning and the failed meetings are tried again at once. The memory never changes the account by itself.
+
+GBrain has no accounts of an agent: it has one key for each provider. So this choice belongs to Regular Staff alone.
+
+At a usage limit, the server gives GBrain the answer 429, and GBrain waits and tries again. For a login that ended, it gives 401, and GBrain stops at once. GBrain counts each 429 as a try of its own job, so a long limit ends the job. When there is room again, and before each night, the server sends the jobs that ended like this back with `gbrain jobs retry`. GBrain does not do this itself.
+
+`AgentAnswerRefused` (`server/drivers/core/question.ts`) says if an account is used up. Claude Code gives fields for this in its stream, and they count before its words. `codex exec` gives only a sentence. `MemoryAgents` keeps which model of which account is used up, and when it resets. Settings then shows the sentence of a chat for it. While it is used up, one short question goes to it every 15 minutes, or at its reset if that is sooner. When it answers, all waiting work starts again, in the same way as for another account. A restart forgets this, and the next question finds it out again.
 
 By day, GBrain asks the small model one question for each page that the learning or an account saved, to read its facts. Pages an agent saves can now also trigger fact extraction. For agents other than Claude it is the middle model. GBrain's limit in dollars for this work counts only for its built-in database, so with Postgres there is no limit for a day.
 
@@ -348,6 +356,7 @@ It has the same setup, page and rows as the web, in `ios/RegularStaff/Features/M
 
 - The app shows the feature only if `/api/meta` says that it is shown. A home without this field hides it too.
 - The app reads the words for a reason why learning stopped from the home (`title`, `text` and `setup_text`), so it can also show a reason that it does not know. With a home that does not send them, the app says only "Learning has stopped.". Only the reasons that the app knows have the button "Try again".
+- The app does not show or change the account of a model. It lists the models of the default account. If it changes a model of the same agent, the home keeps the account.
 - The app opens nothing on a Mac by itself. Its button asks the home, and the window opens on the Mac.
 - The first text on how to work with the User is also answered on the web only, and Review on the iPhone does not name it.
 - Claims are answered on the web. If only claims wait, Review on the iPhone says so, and its count leaves them out. The Live Activity still says "All clear.".
@@ -358,11 +367,11 @@ It has the same setup, page and rows as the web, in `ios/RegularStaff/Features/M
 
 | Part                               | Its one job                                                                              | Entry points                                                                                                                                                             |
 | ---------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `service.ts`, the front            | What the owner chose, who can use the memory, when the night runs, what the page says    | `view`, `change`, `try_again`, `commands`, `use`, `use_for_learning`, `run_agent`, `reading`, `bring`, `claims`, `judge`, `tokens`, `start`, `close` |
+| `service.ts`, the front            | What the owner chose, who can use the memory, when the night runs, what the page says    | `view`, `change`, `try_again`, `agents_in_use`, `agents_changed`, `commands`, `use`, `use_for_learning`, `run_agent`, `reading`, `bring`, `claims`, `judge`, `tokens`, `start`, `close` |
 | `search/search.ts`                 | Holds the key of the search service, and lets only a search go out with it               | `check`, `start`, `stop`, `refused`                                                                                                                                      |
 | `brain/brain.ts`                   | Keeps GBrain and its database running with given settings. All words of GBrain are here. | `run`, `stop`, `commands`, `use`, `use_for_learning`, `read`, `read_mac`, `bring`, `night`, `claims`, `judge`, `try_again`, `tokens`                                     |
-| `agents/agents.ts`                 | Knows which agent gives each model, and answers GBrain                                   | `options`, `models`, `check`, `did_not_answer`, `run`, `start`, `stop`                                                                                                   |
-| `learning/learning.ts`             | Turns finished work into pages, lessons and guidance                                     | `start`, `close`, `try_again`, `view`                                                                                                                                    |
+| `agents/agents.ts`                 | Knows which agent gives each model, and answers GBrain                                   | `options`, `models`, `check`, `did_not_answer`, `in_use`, `without_removed_accounts`, `run`, `start`, `stop`                                                                                                   |
+| `learning/learning.ts`             | Turns finished work into pages, lessons and guidance                                     | `start`, `close`, `try_again`, `agents_changed`, `view`                                                                                                                                    |
 | `mac/door.ts` | The address on this machine where GBrain asks for messages and contacts, open only while it reads | `open`, `close` |
 | `backup.ts`                        | The one door for a backup, a restore and a move of the home                              | `memory_backup(database_path)`: `folder`, `refresh`, `read`, `restored`                                                                                                  |
 
@@ -370,7 +379,7 @@ It has the same setup, page and rows as the web, in `ios/RegularStaff/Features/M
 
 `claims.ts` holds the claims that wait and the answers on their way, for the front. `brain/copy.ts` makes each copy. From outside `brain/`, only `backup.ts` uses it. `server/conversation/runtime/memories.ts` is the one place in a conversation that asks for pages, for a prompt and for a steer. `private_requests.ts` answers for each private address of the memory on this machine. `composition.ts` puts the parts together, `routes.ts` is the HTTP door, and `release_programs.ts` puts the programs in a package. `web/src/components/settings/MemorySettings.svelte` is the page, and `web/src/components/memory/MemorySetup.svelte` is the setup.
 
-`server/memory_sources/` holds the accounts, the Slack channels and the public links. It has five ways in: `view`, `channels`, `change`, `start` and `close`. It gives its pages and accounts to the memory only through `reading()` of the front. `web/src/components/memory/MemorySources.svelte` is its list, for the setup and the page. `MacSources.svelte` puts the two rows of the Mac there. Both pages take the state of the Mac from the iMessage account.
+`server/memory_sources/` holds the accounts, the Slack channels and the public links. It has six ways in: `view`, `channels`, `change`, `agents_changed`, `start` and `close`. It gives its pages and accounts to the memory only through `reading()` of the front. `web/src/components/memory/MemorySources.svelte` is its list, for the setup and the page. `MacSources.svelte` puts the two rows of the Mac there. Both pages take the state of the Mac from the iMessage account.
 
 ## Voice notes
 

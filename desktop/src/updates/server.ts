@@ -18,7 +18,7 @@ export function desktopUpdateServer(address: string, probe = false): DesktopUpda
         signal: AbortSignal.any([signal, AbortSignal.timeout(5_000)]),
         headers: {
           ...desktopIdentityHeaders(),
-          ...(sha ? { 'X-Regular-Staff-App-SHA': sha, 'X-Panels-App-SHA': sha } : {}),
+          ...(sha ? { 'X-Regular-Staff-App-SHA': sha } : {}),
           ...(body ? { 'Content-Type': 'application/json' } : {}),
         },
         ...(body ? { body: JSON.stringify(body) } : {}),

@@ -346,7 +346,7 @@ async function first_manager_reset_after_a_recovery(path: 'direct' | 'queued' | 
     expect(await reset_agent_conversation(f.core, f.database, key)).toBeNull();
     await f.core.start_conversation(
       new ConversationStartRequest({
-        account_id: null,
+        account_id: 'codex',
         conversation_id: 'fresh',
         model: 'model',
         workspace_folder: '/workspace',
@@ -393,7 +393,7 @@ test('durable admission releases two senders and another recipient before a nati
     ).toEqual(['first', 'second']);
     await f.core.start_conversation(
       new ConversationStartRequest({
-        account_id: null,
+        account_id: 'codex',
         conversation_id: 'other',
         model: 'model',
         workspace_folder: '/workspace',
@@ -1410,7 +1410,7 @@ test('owner read-through applies when an accepted reply lands or is refused late
     });
     const manager = f.database.write((tx) => {
       tx.run(
-        "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-manager','high')",
+        "INSERT INTO manager_launch_defaults(singleton,employee_account_id,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','codex','sample-manager','high')",
       );
       return create_manager(tx, { title: 'Garden', project_id: null, clock });
     });
@@ -1523,15 +1523,18 @@ test('the Chief door makes each app body whole against what runs', async () => {
       starts.mockRestore();
       return request.account_id;
     };
+    // An older iPhone can change programs on its first message without an account field.
+    expect(await start_account({ backend_key: 'claude' as never, model: 'next-model' })).toBe(
+      'claude',
+    );
     // On another machine a changed model keeps the account.
     expect(await start_account({ ...same, model: 'next-model' })).toBe(work.account_id);
     // The Boss is now on a cloud computer, where that account cannot run.
     f.database.write((tx) => mark(tx, machine));
-    // The saved values name no choice, also when the iPhone sends them all. A person who changes
-    // one, or names the first account, takes the only account that runs there.
+    // The iPhone must name another account to change it, even on a different machine.
     expect(await start_account({})).toBe(work.account_id);
     expect(await start_account(same)).toBe(work.account_id);
-    expect(await start_account({ ...same, model: 'next-model' })).toBe(saved.employee_backend);
+    expect(await start_account({ ...same, model: 'next-model' })).toBe(work.account_id);
     expect(await start_account({ ...same, account_id: saved.employee_backend })).toBe(
       saved.employee_backend,
     );
@@ -1602,7 +1605,7 @@ test('the Chief door makes each app body whole against what runs', async () => {
     sign_in(saved.employee_backend);
     const gardener = f.database.write((tx) => {
       tx.run(
-        "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-manager','high')",
+        "INSERT INTO manager_launch_defaults(singleton,employee_account_id,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','codex','sample-manager','high')",
       );
       return create_manager(tx, { title: 'Garden', project_id: null, clock });
     });

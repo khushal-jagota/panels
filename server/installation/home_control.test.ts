@@ -3,10 +3,12 @@ import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import {
   chmodSync,
+  closeSync,
   existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
   readlinkSync,
@@ -20,28 +22,76 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { onTestFinished, test } from 'vitest';
-import { executor_link_socket_path } from '../core/http/executor_link.ts';
+import { onTestFinished, test, vi } from 'vitest';
+import {
+  earlier_executor_link_socket_path,
+  executor_link_socket_path,
+} from '../core/http/executor_link.ts';
 import { ReleaseCommandTimedOut } from '../environments/release/process.ts';
 import { with_installer_lock } from '../environments/write_admission.ts';
 import { mac_installation_paths, plist } from '../executor/machine/platform.ts';
+import { claude_saved_paths } from '../drivers/claude/saved_paths.ts';
 import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
+import { MachineServerLink } from '../server_link/machine.ts';
+import { move_folders, MOVED_FOLDERS_FILE } from '../executor/machine/runtime/installation_move.ts';
+import { MACHINE_SERVICE_TRIAL_FILE } from '../executor/machine/configuration.ts';
+import { flock } from '../core/locks/flock.ts';
 import { free_loopback_port } from '../testing/free_port.ts';
 import { INSTALLED_NAMES } from './names.ts';
 import type { HomeInstallHost } from './contracts.ts';
 import { create_darwin_home_service, darwin_home_control } from './darwin.ts';
 import { control_home } from './home_control.ts';
 import type { HomeControlDependencies, HomeControlRequest } from './home_control.ts';
+import { home_move_folder } from './names.ts';
+import {
+  ask_way_back,
+  HOME_MOVE_REPORT,
+  home_move_is_unfinished,
+  kept_folder,
+  planned_home_move,
+  read_home_move,
+  run_home_move,
+  write_home_move,
+} from './home_move.ts';
+import { hand_move_plan } from './home_move_by_hand.ts';
+import {
+  home_move_service,
+  start_home_move,
+  start_home_way_back,
+  unit_control,
+} from './home_move_service.ts';
+import { refuse_during_a_backup } from './move_home.ts';
 import { count_running_agents, type HomeWorkPart } from './home_work.ts';
 import { home_command_wrapper } from './logic/home.ts';
 import { create_linux_home_service, linux_home_control } from './linux.ts';
 import {
+  home_job_file,
   home_update_unit,
   joined_machine_job,
   joined_machine_unit,
   unit_command,
 } from './service_definition.ts';
+
+/** The keychain of a Mac, by the name of each entry. No test reads the one of this computer. */
+const keychain = vi.hoisted(() => new Map<string, string>());
+vi.mock('node:child_process', async (original) => {
+  const real = await original<typeof import('node:child_process')>();
+  const security = (args: string[], input?: string) => {
+    const name = args[args.indexOf('-s') + 1]!;
+    const copy = args[0] === '-i' ? / -s "([^"]+)" -X "([^"]+)"/.exec(input!)! : null;
+    const found = copy !== null || keychain.has(name);
+    const stdout = args[0] === 'find-generic-password' ? `${keychain.get(name)}\n` : '';
+    if (copy) keychain.set(copy[1]!, Buffer.from(copy[2]!, 'hex').toString());
+    if (args[0] === 'delete-generic-password') keychain.delete(name);
+    return { status: found ? 0 : 44, stdout };
+  };
+  const spawnSync = (file: string, args: string[], options?: { input?: string }) =>
+    file === '/usr/bin/security'
+      ? security(args, options?.input)
+      : real.spawnSync(file, args, options);
+  return { ...real, spawnSync };
+});
 
 type System = 'linux' | 'darwin';
 const ports = new Set<number>();
@@ -65,6 +115,9 @@ function fixture(system: System, future_home = false) {
     system === 'darwin' ? 'Library/LaunchAgents' : '.config/systemd/user',
   );
   mkdirSync(login, { recursive: true });
+  /** launchd shows a job after its `bootout` until its last process ended. */
+  const slow_to_leave = new Set<string>();
+  const leaving = new Set<string>();
   /** Each running job or unit, with the path that the system read it from. */
   const running = new Map<string, string>();
   const enabled = new Set<string>();
@@ -82,6 +135,10 @@ function fixture(system: System, future_home = false) {
   const stuck = new Set<string>();
   /** The jobs that the switch in Login Items started again. */
   const by_switch = new Set<string>();
+  /** Services that do not start. */
+  const broken = new Set<string>();
+  /** Services that do one piece of work and end, and do it now. */
+  const at_work = new Set<string>();
   let crash_at = Infinity;
   /** The number of commands that launchd or systemd still answers. */
   let answers_left = Infinity;
@@ -95,6 +152,7 @@ function fixture(system: System, future_home = false) {
     const label = basename(argv[2]!);
     if (argv[1] === 'print') {
       const path = running.get(label);
+      if (leaving.delete(label)) running.delete(label);
       if (path === undefined) return { code: 113, stdout: '', stderr: 'Could not find service' };
       const folder = /WorkingDirectory<\/key>\s*<string>([^<]+)/.exec(
         existsSync(path) ? readFileSync(path, 'utf8') : '',
@@ -103,15 +161,21 @@ function fixture(system: System, future_home = false) {
         `path = ${by_switch.has(label) ? '(submitted by smd.87)' : path}\n${folder ? `working directory = ${folder}\n` : ''}`,
       );
     }
+    // A job that ended stays until a `bootout`, and launchd refuses it a second time.
+    if (argv[1] === 'bootstrap' && running.has(label_of(argv[3]!)))
+      return { code: 5, stdout: '', stderr: 'Bootstrap failed: 5: Input/output error' };
     changed(argv);
     if (argv[1] === 'bootout' && stuck.has(label)) throw new ReleaseCommandTimedOut('stop');
-    if (argv[1] === 'bootout') running.delete(label);
+    if (argv[1] === 'bootout' && slow_to_leave.has(label)) leaving.add(label);
+    else if (argv[1] === 'bootout') running.delete(label);
     else running.set(label_of(argv[3]!), argv[3]!);
     return ok();
   };
   const systemctl = (argv: readonly string[]) => {
     const [verb] = argv.slice(2),
       name = argv.at(-1)!;
+    if (verb === 'show' && argv.includes('--property=Type'))
+      return ok(at_work.has(argv[3]!) ? 'Type=oneshot\nActiveState=activating\n' : 'Type=simple\n');
     if (verb === 'show') {
       const path = linked.get(argv[3]!) ?? join(login, argv[3]!);
       return ok(existsSync(path) ? path : '');
@@ -120,6 +184,8 @@ function fixture(system: System, future_home = false) {
     if (verb === 'is-active') return ok(running.has(name) ? 'active' : 'inactive');
     if (verb === 'show-environment') return ok();
     changed(argv);
+    if (verb === 'start' && broken.has(name))
+      return { code: 1, stdout: '', stderr: `Job for ${name} failed.` };
     if (verb === 'enable') enabled.add(name);
     if (verb === 'start' || argv.includes('--now')) running.set(name, join(login, name));
     else if (verb === 'stop' && stuck.has(name)) throw new ReleaseCommandTimedOut('stop');
@@ -138,7 +204,11 @@ function fixture(system: System, future_home = false) {
     uid: 501,
     environment: { HOME: account, PATH: '/usr/bin:/bin' },
     command: async (argv, _execution, _seconds, allow_nonzero) => {
-      if (answers_left-- > 0) return (system === 'darwin' ? launchctl : systemctl)(argv);
+      if (answers_left-- > 0) {
+        const answer = (system === 'darwin' ? launchctl : systemctl)(argv);
+        if (answer.code !== 0 && !allow_nonzero) throw new Error(answer.stderr);
+        return answer;
+      }
       if (!allow_nonzero) throw new Error('release command failed');
       return system === 'darwin'
         ? { code: 112, stdout: '', stderr: 'Could not find domain for user gui: 501' }
@@ -304,6 +374,9 @@ function fixture(system: System, future_home = false) {
     agents,
     stuck,
     by_switch,
+    slow_to_leave,
+    broken,
+    at_work,
     deps,
     file,
     home,
@@ -422,6 +495,597 @@ async function setup_goes_on(): Promise<void> {
   await refused(/is not running\. Start it, then try again/);
 }
 
+function change_records(path: string, action: (records: DatabaseSync) => void): void {
+  mkdirSync(dirname(path), { recursive: true });
+  const records = new DatabaseSync(path);
+  action(records);
+  records.close();
+}
+const claude_name = (path: string) => path.replace(/[^a-zA-Z0-9]/g, '-');
+const memory_folder = (account: string, path: string) =>
+  join(account, '.claude/projects', claude_name(path), 'memory');
+const A_KEY = 'a-key-that-stays-in-its-file';
+/** A person starts the move of a home in a chosen folder, and all that is beside it goes with it. */
+async function hand_home_moves(): Promise<void> {
+  const f = fixture('linux');
+  const root = await f.home(
+    join(f.account, 'Deployments/Panels/current'),
+    'panels-live',
+    USUAL_PORT,
+    true,
+  );
+  const address = (root: string) =>
+    earlier_executor_link_socket_path(join(root, 'data/planner.db'));
+  f.joined(address(root));
+  f.file(join(root, 'data/config.yaml'), `db: ${root}/data/planner.db\n`);
+  const env = join(f.account, '.config/panels/panels-live.env');
+  f.file(env, `PLAN_BACKUP_DIR=${root}/data/backups\n`);
+  f.file(join(f.account, '.local/share/panels/backends/claude/current/bin/claude'), 'x');
+  const cli = join(f.account, '.local/bin/staff');
+  f.file(cli, home_command_wrapper(root, 'staff'));
+  const backup = 'panels-db-backup.service';
+  f.file(join(f.login, backup), `[Service]\nEnvironmentFile=${env}\nExecStart=${root}/app/x\n`);
+  f.running.set(backup, join(f.login, backup));
+  f.enabled.add(backup);
+  const host = f.deps.host;
+  const plan = hand_move_plan(root, 'panels-live', host);
+  const list = write_home_move(plan, 'r1');
+  const deps = {
+    control: { ...f.deps, any_folder: true },
+    other_units: unit_control(host, f.deps.execution),
+  };
+  const before = f.snapshot();
+  const files = () =>
+    Object.fromEntries(
+      Object.entries(files_in(f.account)).filter(
+        ([path]) => !path.startsWith(list) && !/\.lock$|update-admission|planner\.db/.test(path),
+      ),
+    );
+  const old = files();
+  assert.equal(await run_home_move(list, deps), 'moved');
+  const now = join(f.account, 'Deployments/RegularStaff/current');
+  const names = (names: string[]) =>
+    names
+      .map((name) =>
+        name === 'panels-executor-typescript.service'
+          ? 'regular-staff-machine.service'
+          : name.replace(/^panels/, 'regular-staff'),
+      )
+      .sort();
+  assert.deepEqual(f.snapshot(), { running: names(before.running), login: names(before.login) });
+  assert.deepEqual(
+    Object.entries(files())
+      .filter(
+        ([, text]) => !text.startsWith('-> ') && /panels(-live|-db|-exec|\/)|Panels\//.test(text),
+      )
+      .map(([path]) => path),
+    [join(f.account, '.local/share/regular-staff-machine/data/moved-folders.json')],
+  );
+  const machine = join(f.account, '.local/share/regular-staff-machine/data');
+  assert.equal(
+    new MachineServerLink(machine, now).current_url,
+    executor_link_socket_path(join(now, 'data/planner.db')),
+  );
+  assert(existsSync(join(f.account, '.local/share/regular-staff-agents/backends/claude/current')));
+  await ask_way_back(list, deps.control);
+  assert.equal(await run_home_move(list, deps), 'went back');
+  assert.deepEqual(f.snapshot(), before);
+  assert.deepEqual(files(), old);
+
+  // Another service that does not start is a line in the report, and the next one starts.
+  const reports = (name: string) =>
+    readFileSync(join(list, HOME_MOVE_REPORT), 'utf8').split(`The service ${name} did not start.`)
+      .length - 1;
+  const broken = 'panels-a-broken.service';
+  f.file(join(f.login, broken), '[Service]\nExecStart=/x\n');
+  f.running.set(broken, join(f.login, broken));
+  const without_backup = before.running.filter((name) => name !== backup);
+  const both = [broken, broken.replace('panels', 'regular-staff')];
+  for (const name of both) f.broken.add(name);
+  // A backup that works would be cut off, and its next start would wait for its end.
+  f.at_work.add(backup);
+  const again = hand_move_plan(root, 'panels-live', host);
+  await assert.rejects(refuse_during_a_backup(again, deps.control), /A backup runs now: panels-db/);
+  write_home_move(again, 'r2');
+  assert.equal(await run_home_move(list, deps), 'moved');
+  assert.deepEqual(f.snapshot().running, names(without_backup));
+  assert.equal(reports(both[1]!), 1);
+  await ask_way_back(list, deps.control);
+  assert.equal(await run_home_move(list, deps), 'went back');
+  assert.deepEqual(f.snapshot().running, without_backup);
+  assert.equal(reports(broken), 1);
+  // One that does not stop in the way back keeps nothing from its end.
+  f.broken.clear();
+  f.running.set(broken, join(f.login, broken));
+  write_home_move(hand_move_plan(root, 'panels-live', host), 'r3');
+  assert.equal(await run_home_move(list, deps), 'moved');
+  f.stuck.add(both[1]!);
+  await ask_way_back(list, deps.control);
+  assert.equal(await run_home_move(list, deps), 'went back');
+  const text = readFileSync(join(list, HOME_MOVE_REPORT), 'utf8');
+  assert.equal(text.split(`The service ${both[1]} did not stop.`).length, 2);
+  f.at_work.clear();
+  await refuse_during_a_backup(again, deps.control);
+}
+/** The program of the move starts, also a second time in one login session, or nothing changes. */
+async function move_starts(system: System): Promise<void> {
+  const f = fixture(system);
+  await f.home(f.usual, 'com.panels.home', USUAL_PORT, true);
+  const { host, execution } = f.deps;
+  const plan = planned_home_move(f.usual, 'com.panels.home', 'r1', host)!;
+  const list = home_move_folder(plan.root.to);
+  const service = home_move_service(host);
+  f.slow_to_leave.add(service.name);
+  const other_units = unit_control(host, execution);
+  const state = () => [
+    [...f.running.keys()].filter((name) => name !== service.name),
+    Object.entries(files_in(f.account)).filter(([path]) => !/\.lock$|update-admission/.test(path)),
+  ];
+  const starts = async (start: () => Promise<void>) => {
+    const before = state();
+    let commands = 0;
+    for (; ; commands++) {
+      f.answers_only(commands);
+      const failed = await start().catch((error: Error) => error);
+      f.answers_only(Infinity);
+      if (!failed) break;
+      assert(commands < 20, String(failed));
+      // No agent waits for a move that did not start, and nothing starts at the next login.
+      assert.deepEqual(state(), before, `${commands}`);
+      assert.equal(home_move_is_unfinished(plan.root.to), false);
+    }
+    assert(commands > 0);
+    assert(f.running.has(service.name) && existsSync(service.path));
+  };
+  const ends = async (result: string) => {
+    assert.equal(await run_home_move(list, { control: f.deps, other_units }), result);
+    // As the program does at its end. launchd still has its job.
+    if (system === 'linux') f.running.delete(service.name);
+    rmSync(service.path);
+  };
+  await starts(() => start_home_move(plan, 'r1', host, execution));
+  await ends('moved');
+  await starts(() => start_home_way_back(list, f.deps));
+  await ends('went back');
+  await starts(() => start_home_move(plan, 'r2', host, execution));
+  await ends('moved');
+  // Each command works. The job of the last move is still there for a moment after its `bootout`.
+  await start_home_way_back(list, f.deps);
+  assert(f.running.has(service.name));
+  await ends('went back');
+}
+/** A home gets its new names, or keeps its old ones, also when the power goes at any step. */
+/** What the update of a joined machine does with its names. The home did not move in it. */
+function joined_moves(f: ReturnType<typeof fixture>, old: string) {
+  const mac = f.deps.host.system === 'darwin';
+  const names = mac
+    ? INSTALLED_NAMES.mac_joined_machine_data_folder
+    : INSTALLED_NAMES.linux_joined_machine_folder;
+  const place = (name: string) => join(f.account, mac ? '' : '.local/share', name);
+  const folders = [{ from: place(names.earlier[0]!), to: place(names.newest) }];
+  const root = join(folders[0]!.to, mac ? '' : 'data');
+  const { server_url } = JSON.parse(
+    readFileSync(join(folders[0]!.from, mac ? '' : 'data', 'server-link.json'), 'utf8'),
+  );
+  move_folders(folders);
+  f.file(join(root, MOVED_FOLDERS_FILE), JSON.stringify({ folders }));
+  rmSync(f.running.get(old)!);
+  f.running.delete(old);
+  f.enabled.delete(old);
+  return { root, label: f.joined(server_url, true) };
+}
+async function home_moves(system: System): Promise<void> {
+  // An agent that runs this test has its own folder there.
+  vi.stubEnv('CLAUDE_CONFIG_DIR', '');
+  onTestFinished(() => void vi.unstubAllEnvs());
+  const installer = (service: string) => join('Library/LaunchAgents', service + '.installer.plist');
+  const prepare = async () => {
+    const f = fixture(system);
+    const programs = ['.claude.json', '.codex/config.toml'].map((name) => join(f.account, name));
+    await f.home(f.usual, 'com.panels.home', USUAL_PORT, true);
+    // A person gave the machine code of this home a login folder of its own.
+    const machine_file =
+      system === 'linux'
+        ? join(f.login, 'com.panels.home.machine.service')
+        : home_job_file(f.usual, 'com.panels.home.machine');
+    const own_login = join(f.account, 'own & claude');
+    const [place, setting] =
+      system === 'linux'
+        ? [/(?=^Environment=)/m, `Environment="CLAUDE_CONFIG_DIR=${own_login}"\n`]
+        : [
+            /(?<=<key>EnvironmentVariables<\/key>\s*<dict>)/,
+            `<key>CLAUDE_CONFIG_DIR</key><string>${own_login.replace('&', '&amp;')}</string>`,
+          ];
+    f.file(
+      machine_file,
+      readFileSync(machine_file, 'utf8').replace(place, () => setting),
+    );
+    assert.match(readFileSync(machine_file, 'utf8'), /CLAUDE_CONFIG_DIR/);
+    f.file(join(own_login, '.claude.json'), JSON.stringify({ projects: { [f.usual]: {} } }));
+    f.file(
+      join(own_login, 'projects', claude_name(f.usual + '/x'), 'memory/MEMORY.md'),
+      'What the agent knows.\n',
+    );
+    if (system === 'darwin') {
+      // An update from inside the app leaves the job of its installer.
+      const label = 'com.panels.home.update-u1';
+      const stored = join(f.usual, 'data/update-agent/installer.plist');
+      f.file(stored, plist({ Label: label, WorkingDirectory: join(f.usual, 'data') }));
+      symlinkSync(stored, join(f.account, installer('com.panels.home')));
+      f.running.set(label, stored);
+    }
+    f.file(join(f.usual, 'data/config.yaml'), `db: ${f.usual}/data/planner.db\n`);
+    const server_url = earlier_executor_link_socket_path(join(f.usual, 'data/planner.db'));
+    f.file(
+      join(f.usual, 'machine/data/server-link.json'),
+      JSON.stringify({ server_id: 's', highest_move_number: 1, server_url }),
+    );
+    f.file(join(f.usual, 'data/files/managers/m/note.md'), `See ${f.usual}/data. Panels.\n`);
+    const latin = join(f.usual, 'data/files/managers/m/latin.md');
+    writeFileSync(latin, Buffer.from(`Caf\xe9 ${f.usual}/x`, 'latin1'));
+    f.file(join(f.account, '.local/bin/panels'), home_command_wrapper(f.usual));
+    if (system === 'linux')
+      f.file(
+        join(f.login, 'com.panels.home.service.d/mine.conf'),
+        `[Service]\nEnvironment="A=${f.usual}/x"\n`,
+      );
+    f.file(
+      join(f.account, '.claude.json'),
+      JSON.stringify({ projects: { [f.usual]: {} }, key: A_KEY }) + '\n',
+    );
+    f.file(join(f.account, '.codex/config.toml'), `[projects."${f.usual}/x"]\nkey = "${A_KEY}"\n`);
+    mkdirSync(join(f.account, '.claude/skills'), { recursive: true });
+    // Claude Code names the folder with the memory of an agent after its path.
+    for (const path of [f.usual + '/data/files/managers/m', f.usual + '-other/x'])
+      f.file(join(memory_folder(f.account, path), 'MEMORY.md'), 'What the agent knows.\n');
+    mkdirSync(f.usual + '-other');
+    symlinkSync(join(f.usual, 'data/skills/x'), join(f.account, '.claude/skills/x'));
+    change_records(join(f.usual, 'data/planner.db'), (records) => {
+      records.exec('CREATE TABLE conversations(workspace_folder)');
+      records
+        .prepare('INSERT INTO conversations VALUES (?),(?)')
+        .run(f.usual + '/x', f.usual + '2');
+    });
+    change_records(join(f.account, '.codex/state_5.sqlite'), (records) => {
+      records.exec('CREATE TABLE threads(rollout_path,cwd)');
+      records.prepare('INSERT INTO threads VALUES (?,?)').run(f.usual + '/chat', f.usual);
+    });
+    const plan = planned_home_move(f.usual, 'com.panels.home', 'r1', f.deps.host)!;
+    const list = write_home_move(plan, 'r1');
+    let works = true;
+    let went_wrong = false;
+    // Claude Code or Codex can be open, and then it writes into its file during the move.
+    let writes = false;
+    const lines: string[] = [];
+    const deps = {
+      control: {
+        ...f.deps,
+        answers: async (root: string) => {
+          if (works || root === plan.root.from) return true;
+          went_wrong = true;
+          throw new Error('The home does not answer.');
+        },
+        now_ms: () => {
+          f.deps.execution.signal.throwIfAborted();
+          if (writes) {
+            lines.push(`line ${lines.length} of ${plan.root.to}/other`);
+            for (const path of programs)
+              f.file(path, readFileSync(path, 'utf8') + lines.at(-1) + '\n');
+          }
+          return NOW;
+        },
+      },
+      other_units: {
+        state: async () => ({ enabled: false, runs: false }),
+        forget: async () => {},
+        stop: async () => {},
+        start: async () => {},
+      },
+    };
+    return {
+      f,
+      plan,
+      list,
+      run: () => run_home_move(list, deps),
+      break_it: () => (works = false),
+      went_wrong: () => went_wrong,
+      write_during_it: () => (writes = true),
+      /** The files of the programs without the lines that came during the move. */
+      programs: () =>
+        programs.map((path) => {
+          const text = readFileSync(path, 'utf8').split('\n');
+          assert.deepEqual(
+            text.filter((line) => line.startsWith('line ')),
+            lines,
+          );
+          return text.filter((line) => !line.startsWith('line ')).join('\n');
+        }),
+    };
+  };
+  const from_of = (t: Awaited<ReturnType<typeof prepare>>) => t.plan.root.from;
+  const { f, plan, run } = await prepare();
+  const note = 'data/files/managers/m/note.md';
+  const written = new Date(NOW - 86_400_000);
+  chmodSync(join(f.usual, note), 0o755);
+  utimesSync(join(f.usual, note), written, written);
+  // The installer of the last update has nothing to do any more, so it does not come along.
+  const without_installer = ({ running, login }: ReturnType<typeof f.snapshot>) => ({
+    running: running.filter((name) => !name.includes('.update-')),
+    login: login.filter((name) => !name.includes('.installer')),
+  });
+  const before = without_installer(f.snapshot());
+  assert.equal(await run(), 'moved');
+  const { from, to } = plan.root;
+  assert.equal(readlinkSync(from), to);
+  change_records(join(to, 'data/planner.db'), (records) =>
+    assert.deepEqual(
+      records
+        .prepare('SELECT workspace_folder w FROM conversations')
+        .all()
+        .map(({ w }) => w),
+      [to + '/x', from + '2'],
+    ),
+  );
+  change_records(join(f.account, '.codex/state_5.sqlite'), (records) =>
+    assert.deepEqual(
+      { ...records.prepare('SELECT * FROM threads').get() },
+      { rollout_path: to + '/chat', cwd: to },
+    ),
+  );
+  const renamed = (names: string[]) =>
+    names.map((name) => name.replace('com.panels', 'com.regularstaff'));
+  assert.deepEqual(f.snapshot(), {
+    running: renamed(before.running),
+    login: renamed(before.login),
+  });
+  const held = Object.entries(files_in(f.account)).filter(
+    ([path, text]) =>
+      !path.startsWith(home_move_folder(plan.root.to)) &&
+      !/planner\.db|\.sqlite/.test(path) &&
+      path !== from &&
+      (text.includes(from) || text.includes('com.panels.home')),
+  );
+  assert.deepEqual(held, []);
+  assert.equal(
+    new MachineServerLink(join(to, 'machine/data'), to).current_url,
+    executor_link_socket_path(join(to, 'data/planner.db')),
+  );
+  assert.match(readFileSync(join(to, note), 'utf8'), /Panels\.$/m);
+  assert.equal(readFileSync(join(to, dirname(note), 'latin.md'), 'latin1'), `Caf\xe9 ${to}/x`);
+  assert.deepEqual(readdirSync(join(f.account, 'own & claude/projects')), [claude_name(to + '/x')]);
+  const { mode, mtimeMs } = lstatSync(join(to, note));
+  assert.deepEqual([mode & 0o777, mtimeMs], [0o755, written.getTime()]);
+  assert.deepEqual(
+    readdirSync(join(f.account, '.claude/projects')).sort(),
+    [to + '/data/files/managers/m', from + '-other/x'].map(claude_name).sort(),
+  );
+  assert.equal(planned_home_move(to, 'com.regularstaff.home', 'r1', f.deps.host), null);
+  // A server that moved back to this computer has a number.
+  mkdirSync(from + '-2');
+  const numbered = planned_home_move(from + '-2', 'com.panels.home-2', 'r1', f.deps.host)!;
+  assert.deepEqual([numbered.root.to, numbered.service.to], [to + '-2', 'com.regularstaff.home-2']);
+  rmSync(from + '-2', { recursive: true });
+  const after = files_in(f.account);
+  assert.equal(await run(), 'moved');
+  assert.deepEqual(files_in(f.account), after);
+  for (const works of [true, false]) {
+    let at = works ? 0 : 1;
+    for (; ; at += 7) {
+      const t = await prepare();
+      if (!works) t.break_it();
+      const old = files_in(t.f.account);
+      t.f.crash(at);
+      const first = await t.run().catch((error: Error) => error);
+      t.f.crash(Infinity);
+      const end = first instanceof Error ? await t.run() : first;
+      assert.equal(end, works ? 'moved' : 'went back', `${at}`);
+      assert.deepEqual(
+        t.f.snapshot(),
+        works ? f.snapshot() : { running: before.running, login: before.login },
+        `${at}`,
+      );
+      if (!works) {
+        const now = Object.fromEntries(
+          Object.entries(files_in(t.f.account)).filter(([path]) => !path.startsWith(t.list)),
+        );
+        const clean = Object.fromEntries(
+          Object.entries(old).filter(([path]) => !path.startsWith(t.list)),
+        );
+        for (const all of [now, clean])
+          for (const path of Object.keys(all))
+            if (/planner\.db|\.sqlite|update-admission|\.lock|installer\.plist/.test(path))
+              delete all[path];
+        assert.deepEqual(now, clean, `${at}`);
+        assert.equal(planned_home_move(t.f.usual, 'com.panels.home', 'r1', t.f.deps.host), null);
+        const again = planned_home_move(t.f.usual, 'com.panels.home', 'r2', t.f.deps.host)!;
+        assert.match(kept_folder(t.f.usual)!.words, /The home does not answer/);
+        assert.equal(kept_folder(t.f.usual)!.again, true);
+        // The second try is the last one.
+        if (at % 5 === 0) {
+          write_home_move(again, 'r2');
+          assert.equal(await t.run(), 'went back');
+          for (const later of ['r2', 'r3'])
+            assert.equal(
+              planned_home_move(t.f.usual, 'com.panels.home', later, t.f.deps.host),
+              null,
+            );
+        }
+      }
+      if (!(first instanceof Error)) break;
+    }
+    assert(at > 10, `${at} steps`);
+  }
+  // The machine code installs its own update now. The home stays on, and this was no try.
+  const busy = await prepare();
+  const lock = openSync(
+    join(busy.f.usual, 'machine/data/updates', MACHINE_SERVICE_TRIAL_FILE + '.lock'),
+    'a+',
+  );
+  assert.equal(flock(lock, 'try-exclusive'), 0);
+  const as_it_was = busy.f.snapshot();
+  assert.equal(await busy.run(), 'went back');
+  closeSync(lock);
+  assert.deepEqual([busy.f.snapshot(), busy.f.changes], [as_it_was, []]);
+  assert.equal(read_home_move(busy.list)!.tries, 0);
+  // The same update takes its lock after the check and before the stop of the home.
+  const late = await prepare();
+  const { services } = late.f.deps;
+  const parts = services.parts;
+  let taken: number | undefined;
+  Object.assign(services, {
+    parts: async (home: Parameters<typeof parts>[0]) => {
+      if (taken === undefined) {
+        const updates = join(late.f.usual, 'machine/data/updates');
+        const file = openSync(join(updates, MACHINE_SERVICE_TRIAL_FILE + '.lock'), 'a+');
+        // The check itself holds the lock, so this works only after it.
+        if (flock(file, 'try-exclusive') === 0) taken = file;
+        else closeSync(file);
+      }
+      return parts(home);
+    },
+  });
+  const still_on = late.f.snapshot().running;
+  assert.equal(await late.run(), 'went back');
+  closeSync(taken!);
+  assert.deepEqual(late.f.snapshot().running, still_on);
+  assert.equal(read_home_move(late.list)!.tries, 0);
+  // Without an exchange of names, the power can go between the move of the folder and the link.
+  const gap = await prepare();
+  gap.f.each_step(() => {
+    if (gap.f.running.size === 0) gap.f.crash(0);
+  });
+  await assert.rejects(gap.run(), /crash/);
+  gap.f.each_step(() => {});
+  gap.f.crash(Infinity);
+  rmSync(from_of(gap));
+  const { service } = gap.plan;
+  const written_later =
+    system === 'linux' ? gap.f.login : dirname(home_job_file(gap.plan.root.to, service.to));
+  for (const name of readdirSync(written_later))
+    if (name.startsWith(service.to)) rmSync(join(written_later, name), { recursive: true });
+  assert.equal(await gap.run(), 'moved');
+  assert.deepEqual(gap.f.snapshot(), f.snapshot());
+  assert.equal(readlinkSync(from_of(gap)), gap.plan.root.to);
+  // Codex refuses a file with the same entry two times.
+  const twice = await prepare();
+  const config = join(twice.f.account, '.codex/config.toml');
+  const entry = (root: string) => `[projects."${root}/x"]\n`;
+  const both = entry(from_of(twice)) + entry(twice.plan.root.to);
+  twice.f.file(config, both);
+  assert.equal(await twice.run(), 'moved');
+  assert.equal(readFileSync(config, 'utf8'), both);
+  if (system === 'darwin') {
+    // The names of the jobs cannot be written in the way back. The next start does it again.
+    const full = await prepare();
+    full.break_it();
+    const data = () => {
+      const { from, to } = full.plan.root;
+      return join(lstatSync(from).isDirectory() ? from : to, 'data');
+    };
+    full.f.each_step(() => {
+      if (full.went_wrong() && full.f.running.size <= 1) chmodSync(data(), 0o500);
+    });
+    await assert.rejects(full.run(), /permission|EACCES/i);
+    await assert.rejects(full.run(), /permission|EACCES/i);
+    const lines = readFileSync(join(full.list, HOME_MOVE_REPORT), 'utf8');
+    assert.equal(
+      lines.match(/It is not back yet, and tries again\. .*(permission|EACCES)/gi)?.length,
+      1,
+    );
+    full.f.each_step(() => {});
+    chmodSync(data(), 0o700);
+    assert.equal(await full.run(), 'went back');
+    assert.deepEqual(full.f.snapshot(), before);
+  }
+  // Another program writes into its file, and later a person wants the old names again.
+  const t = await prepare();
+  const old_joined = t.f.joined(
+    earlier_executor_link_socket_path(join(t.f.usual, 'data/planner.db')),
+  );
+  const with_joined = t.f.snapshot();
+  /** The entry of an added account of Claude, whose name has the path of its folder. */
+  const entry_of = (machine: string, account: string) => {
+    const folder = join(machine, 'agent-accounts/claude', account);
+    mkdirSync(folder, { recursive: true });
+    return claude_saved_paths.keychain_entries!(folder)[0]!;
+  };
+  keychain.clear();
+  keychain.set(entry_of(join(t.f.usual, 'machine/data'), 'acc_first'), 'first');
+  const first = t.programs();
+  const { from: old, to: now } = t.plan.root;
+  t.write_during_it();
+  assert.equal(await t.run(), 'moved');
+  assert.deepEqual(
+    t.programs(),
+    first.map((text) => text.replaceAll(old, () => now)),
+  );
+  const with_key = Object.entries(files_in(t.f.account)).filter(([, text]) => text.includes(A_KEY));
+  assert.deepEqual(
+    with_key.map(([path]) => path).sort(),
+    ['.claude.json', '.codex/config.toml'].map((name) => join(t.f.account, name)),
+  );
+  const linux = system === 'linux';
+  // The joined machine beside the home gets its own new names later, in its own update.
+  const new_joined = joined_moves(t.f, old_joined);
+  keychain.set(entry_of(join(now, 'machine/data'), 'acc_later'), 'later');
+  const joined_entry = entry_of(new_joined.root, 'acc_joined');
+  keychain.set(joined_entry, 'joined');
+  {
+    // An update came after the move. While it runs, the answer is no and nothing changes.
+    const attempt = join(now, 'data/update-attempt.json');
+    t.f.file(attempt, JSON.stringify({ state: 'preparing' }));
+    await assert.rejects(ask_way_back(t.list, t.f.deps), /An update of Regular Staff runs/);
+    assert.equal(read_home_move(t.list)!.result, 'moved');
+    rmSync(attempt);
+    // It changed one start file and added another one.
+    const start_file = (root: string, label: string) =>
+      linux ? join(t.f.login, label + '.service') : home_job_file(root, label);
+    const unit = start_file(now, 'com.regularstaff.home');
+    t.f.file(unit, readFileSync(unit, 'utf8') + `<!-- later ${now} -->\n`);
+    if (linux) t.f.file(unit + '.d/later.conf', `# ${now} com.regularstaff.home.service\n`);
+    chmodSync(unit, 0o640);
+    t.f.file(join(now, 'data/files/managers/m/later.md'), `See ${now}/data.\n`);
+    await ask_way_back(t.list, t.f.deps);
+    assert.equal(await t.run(), 'went back');
+    const old_unit = start_file(old, 'com.panels.home');
+    assert.match(readFileSync(old_unit, 'utf8'), new RegExp(`<!-- later ${old} -->\n`));
+    if (linux)
+      assert.equal(
+        readFileSync(old_unit + '.d/later.conf', 'utf8'),
+        `# ${old} com.panels.home.service\n`,
+      );
+    assert.equal(lstatSync(old_unit).mode & 0o777, 0o640);
+    assert(!existsSync(unit) && !existsSync(unit + '.d'));
+    // The old texts of the services can hold a key.
+    assert.equal(read_home_move(t.list)!.start_files, null);
+    assert.deepEqual(t.programs(), first);
+    // It keeps them in the way back, and nothing starts from its old ones.
+    const now_joined = (names: string[]) =>
+      names.map((name) => name.replace(old_joined, new_joined.label)).sort();
+    assert.deepEqual(
+      without_installer(t.f.snapshot()),
+      without_installer({
+        running: now_joined(with_joined.running),
+        login: now_joined(with_joined.login),
+      }),
+    );
+    assert(existsSync(join(new_joined.root, MOVED_FOLDERS_FILE)));
+    // The folder of the joined machine starts with the name of the home's folder, and it stays.
+    if (!linux)
+      assert.deepEqual(
+        Object.fromEntries(keychain),
+        Object.fromEntries([
+          [entry_of(join(old, 'machine/data'), 'acc_first'), 'first'],
+          [entry_of(join(old, 'machine/data'), 'acc_later'), 'later'],
+          [joined_entry, 'joined'],
+        ]),
+      );
+    assert.equal(
+      readFileSync(join(old, 'data/files/managers/m/later.md'), 'utf8'),
+      `See ${old}/data.\n`,
+    );
+  }
+}
 for (const system of ['linux', 'darwin'] as const) {
   test(`${system}: off and on leave a second home and a joined machine whole, and go on after a crash at any step`, async () => {
     const f = fixture(system);
@@ -498,7 +1162,7 @@ for (const system of ['linux', 'darwin'] as const) {
     assert.equal((await f.ask('turn_on')).answer, 'on');
   });
 
-  test(`${system}: a home that moved back stops the machine code that works for it, and a setup without its last steps goes on`, async () => {
+  test(`${system}: a home that moved back stops the machine code that works for it, a setup without its last steps goes on, and a home gets its new names or keeps its old ones`, async () => {
     const f = fixture(system);
     await f.home(f.usual, 'com.panels.home', USUAL_PORT, true, true);
     const back = await f.home(f.usual + '-2', 'com.panels.home-2', BACK_PORT, false);
@@ -554,8 +1218,13 @@ for (const system of ['linux', 'darwin'] as const) {
       assert.equal(removed.answer, 'removed', JSON.stringify(removed));
       assert.deepEqual(files_in(moved), before);
     }
-    if (system === 'linux') await setup_goes_on();
-  });
+    if (system === 'linux') {
+      await setup_goes_on();
+      await hand_home_moves();
+    }
+    await move_starts(system);
+    await home_moves(system);
+  }, 60_000);
 }
 
 test.each(['linux', 'darwin'] as const)(

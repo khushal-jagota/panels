@@ -89,15 +89,12 @@ it("shows a framed page once its text is in, and says so when the file is missin
   screen.remove();
   vi.unstubAllGlobals();
 
-  // An opening fades in from the moment its frame is there. A file that replaces another waits for the page.
+  // A file that replaces another in the viewer waits until its page can be seen.
   const content = document.createElement("div");
-  const opening = vi.fn(), replacing = vi.fn();
-  watchFileReady(content, "html", true, opening);
-  watchFileReady(content, "html", false, replacing);
-  await Promise.resolve();
-  expect(opening).not.toHaveBeenCalled();
+  const replacing = vi.fn();
+  watchFileReady(content, "html", replacing);
   content.innerHTML = "<div><iframe data-file-preview-html></iframe></div>";
-  await vi.waitFor(() => expect(opening).toHaveBeenCalledTimes(1));
+  await new Promise(resolve => setTimeout(resolve, 0));
   expect(replacing).not.toHaveBeenCalled();
   content.firstElementChild!.setAttribute("data-file-ready", "");
   await vi.waitFor(() => expect(replacing).toHaveBeenCalledTimes(1));

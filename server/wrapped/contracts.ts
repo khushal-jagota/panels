@@ -125,11 +125,18 @@ export interface WrappedMonth {
   /** The home still counts it. If there is too little to tell, the month goes after that. */
   counting: boolean;
 }
+export interface WrappedChoice {
+  backend_key: string;
+  account_id: string;
+  model_id: string;
+}
 export interface WrappedView {
+  settings?: { programs: string[]; choice: WrappedChoice | null };
+
   /** The agent that gets the words of the person. Null when it was not needed or not found. */
   agent: { key: string; label: string } | null;
   /** Why no agent can write now: the agents that can do it after a sign-in, and the ones that the home cannot read. */
-  missing: { looking: boolean; agents: string[]; silent: string[] } | null;
+  missing: { problem?: string; looking: boolean; agents: string[]; silent: string[] } | null;
   /** The month that ended, when it has enough to tell and nobody made it yet. */
   offer: WrappedMonth | null;
   /** The newest month first. */

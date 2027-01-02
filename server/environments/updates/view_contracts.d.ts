@@ -122,8 +122,21 @@ export interface UpdateStatusView extends UpdateCardFacts {
   card: UpdateCardView;
   /** Null for a release without a page. An older server sends nothing. */
   release_page?: ReleasePageView | null;
+  lost_sign_ins?: LostSignIn[];
+  /** The move of this home to its new folder went back. `again`: the next Update tries it. */
+  kept_folder?: { id: string; again: boolean } | null;
 }
 
+/** An account that was signed in before the last Update. */
+export interface LostSignIn {
+  machine_id: string;
+  machine: string;
+  backend_key: string;
+  /** The name of the agent, as `Claude`. */
+  agent: string;
+  account_id: string;
+  name: string;
+}
 export interface AgentProgramReport {
   machine_id: string;
   name: string;

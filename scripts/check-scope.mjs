@@ -19,7 +19,7 @@ export function checkScope(paths) {
   const scope = { types: false, server: 'none', web: false, browser: false, desktop: false };
   for (const path of paths) {
     if (/^docs\/[^/]+\.md$/.test(path) || ['ios/README.md', 'ios/Review.md'].includes(path)) continue;
-    if (/^server\/.+\.test\.ts$/.test(path) || path === 'server/ios_compatibility/review.json') {
+    if (/^server\/.+\.test\.ts$/.test(path)) {
       scope.types = true;
       scope.server = 'all';
     } else if (/^ios\/.+\.swift$/.test(path)) {

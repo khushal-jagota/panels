@@ -337,6 +337,15 @@ struct StubUploads {
         XCTAssertEqual(try labels(json.replacingOccurrences(of: "true", with: "false")), neutral)
     }
 
+    func testAgentSessionAnswersStayDistinctFromPersistentPermission() throws {
+        for choice in ["Always allow this session", "Allow for the rest of this session", "Approve for the rest of this session", "Always allow"] {
+            let json = #"{"kind":"permission_ask","title":"Run a command","state":"answered","answer_fate":"applied","answered_option_label":"\#(choice)"}"#
+            let body = try APIClient.decoder().decode(ConversationBody.self, from: Data(json.utf8))
+            let line = ConversationItemPresentation.ask(body, current: false, activityUnknown: false, machine: nil)
+            XCTAssertEqual(line.label, choice == "Always allow" ? "Permission always allowed" : "Allowed for this session.", choice)
+        }
+    }
+
     func testADeclinedQuestionSaysDeclineNotAnswer() throws {
         for (fate, words) in [("applied", nil), ("saved", "Decline saved at home; delivery to Mac 1 is pending."),
                               ("unconfirmed", "Decline was saved; application on Mac 1 is unconfirmed.")] as [(String, String?)] {
@@ -1025,7 +1034,7 @@ struct StubUploads {
         let staff = ConversationItemPresentation.messageReceived(body, name: "The Boss")
         XCTAssertEqual(staff.label, "Message")
         XCTAssertEqual(staff.preview, "from The Boss")
-        XCTAssertEqual(staff.ended, "Not confirmed")
+        XCTAssertNil(staff.ended)
         let accepted = try APIClient.decoder().decode(ConversationBody.self, from: Data(#"{"kind":"prompt"}"#.utf8))
         XCTAssertEqual(ConversationItemPresentation.messageReceived(accepted, name: "The Boss").label, "Message received")
         body.workerStep = .init(decisions: [], brief: "Start", briefAttachments: [])

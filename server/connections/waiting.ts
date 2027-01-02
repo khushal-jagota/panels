@@ -5,6 +5,8 @@ import { connection_cards, pending_cards, pending_sign_ins } from './cards/data.
 import type { CredentialRequestRowBody } from './keys/requests/contracts.ts';
 import { connection_key_requests } from './keys/requests/data.ts';
 
+export { with_words } from './cards/data.ts';
+
 /** A database that an update did not reach yet has no such table. */
 const has_tables = (sql: ReadSql): boolean =>
   sql.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='connection_key_requests'") !==
@@ -149,3 +151,17 @@ export const key_request = (sql: ReadSql, request_id: string): CredentialRequest
   sql.get('SELECT 1 FROM connection_key_requests WHERE request_id=?', [request_id])
     ? connection_key_requests.read(sql, request_id)
     : null;
+/** Pending connection cards and key requests for review queue version checks. */
+export function pending_review_ask_revisions(sql: ReadSql): {
+  cards: Array<{ card_id: string; updated_at: number; body: string }>;
+  requests: Array<{ request_id: string; updated_at: number; body: string }>;
+} {
+  if (!has_tables(sql)) return { cards: [], requests: [] };
+  const cards = sql.all<{ card_id: string; updated_at: number; body: string }>(
+    "SELECT card_id,updated_at,body FROM connection_cards WHERE json_extract(body,'$.state')='pending' ORDER BY card_id",
+  );
+  const requests = sql.all<{ request_id: string; updated_at: number; body: string }>(
+    "SELECT request_id,updated_at,body FROM connection_key_requests WHERE json_extract(body,'$.state')='pending' ORDER BY request_id",
+  );
+  return { cards, requests };
+}

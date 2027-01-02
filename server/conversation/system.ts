@@ -1,3 +1,4 @@
+import { reconcile_recipient_message } from '../message_delivery/recovery.ts';
 import { take_current_access } from './runtime/access.ts';
 import { restore_cancellation } from './runtime/cancellations.ts';
 import type { CancellationAttempt, CancellationOrigin } from './cancellations.ts';
@@ -340,6 +341,14 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     // A subscriber failure occurs after commit. Never put it inside a save retry.
     for (const row of rows) {
       try {
+        if (row.payload.kind === 'prompt_delivery_uncertain') {
+          const id = row.payload.sender_message_id;
+          // A late answer defers to the running send. Check once it has released the message.
+          const running = id === null ? undefined : state.sends_running.get(id);
+          void Promise.resolve(running?.promise)
+            .then(() => reconcile_recipient_message(this, state.record.conversation_id, id))
+            .catch((error) => console.error('Message recovery failed', error));
+        }
         this.options.publish_event?.(row);
       } catch (error) {
         console.error(

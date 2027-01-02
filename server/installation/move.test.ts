@@ -136,7 +136,7 @@ test('a moved home has no machine code service, no new database and fresh held s
     assert.deepEqual(result, {
       root: f.root,
       data_directory: join(f.root, 'data'),
-      executor_link: join(f.root, 'data/executor-link/server.sock'),
+      executor_link: join(f.root, 'data/link/s.sock'),
     });
     assert(!existsSync(f.staged));
     assert.deepEqual(f.checked, [join(f.root, 'data/planner.db')]);

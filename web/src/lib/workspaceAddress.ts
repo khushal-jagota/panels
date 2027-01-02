@@ -59,6 +59,21 @@ function parseSelection(segments: string[]): WorkspaceSelection | null {
   return null;
 }
 
+function openFileIn(params: URLSearchParams): ViewerTarget | null {
+  return params.get("source") === "app"
+    ? appPreview(params.get("url"), regularStaffOrigin())
+    : params.get("source") === "page" ? livePageTarget(params.get("id")) : targetFromPreviewQuery(params);
+}
+
+/** Review with a file open from one of its cards. */
+export const reviewAddress = (card: string, file: ViewerTarget): string => `#/review?card=${encodeURIComponent(card)}&${previewQuery(file)}`;
+export function parseReviewAddress(hash: string): { card: string; openFile: ViewerTarget } | null {
+  if (!hash.startsWith("#/review?")) return null;
+  const params = new URLSearchParams(hash.slice(hash.indexOf("?") + 1));
+  const card = params.get("card"), openFile = openFileIn(params);
+  return card && openFile ? { card, openFile } : null;
+}
+
 export function parseWorkspaceAddress(hash: string): WorkspaceAddress | null {
   const text = hash.replace(/^#/, "");
   const queryIndex = text.indexOf("?");
@@ -72,10 +87,8 @@ export function parseWorkspaceAddress(hash: string): WorkspaceAddress | null {
   const page = params.get("page");
   if (selection.kind === "manager" && (page === "conversation" || page === "package")) selection.page = page;
   let openFile: ViewerTarget | null = null;
-  if (selection.kind === "ticket" || selection.kind === "chief") {
-    openFile = params.get("source") === "app"
-      ? appPreview(params.get("url"), regularStaffOrigin())
-      : params.get("source") === "page" ? livePageTarget(params.get("id")) : targetFromPreviewQuery(params);
+  if (selection.kind !== "none") {
+    openFile = openFileIn(params);
   }
   return { selection, openFile,
     ...(params.get("conversation") ? {selectedConversationId: params.get("conversation")} : {}) };
@@ -90,7 +103,7 @@ export function workspaceAddress(
   const parts: string[] = [];
   if (selection.kind === "manager" && selection.page) parts.push(`page=${selection.page}`);
   if (selectedConversationId) parts.push(`conversation=${encodeURIComponent(selectedConversationId)}`);
-  if (openFile && (selection.kind === "ticket" || selection.kind === "chief")) parts.push(previewQuery(openFile));
+  if (openFile && selection.kind !== "none") parts.push(previewQuery(openFile));
   return parts.length === 0 ? path : `${path}?${parts.join("&")}`;
 }
 

@@ -26,7 +26,7 @@
   import { cardFailureSentence, readWarning } from "../../lib/conversation/backendCardLine";
   import { queries } from "../../lib/queryCatalogue";
   import { accountCards, leftText, type AccountCard } from "../../lib/conversation/accountCards";
-  import { accountEmail, closeRemovalNotice, makeDefaultAccount, renameAccount, sameName, SAME_NAME, type AgentAccount } from "../../lib/agentAccounts";
+  import { accountEmail, closeRemovalNotice, renameAccount, sameName, SAME_NAME, type AgentAccount } from "../../lib/agentAccounts";
   import { addAccountIsShown } from "../../lib/settings/addAccountIsShown";
   import { errorMessage } from "../../lib/ui";
   import { mutateJson, withinScreenWait } from "../../lib/mutate";
@@ -61,8 +61,9 @@
   /** One row for each account. A program with one account has no name on its row. */
   type Row = { id: string; key: ConversationBackendKey; label: string; checksForUpdates: boolean; account: AgentAccount | null; first: boolean };
   const accountsOf = (key: string) => accounts.data?.accounts.filter(account => account.program === key) ?? [];
+  const offersAccounts = (key: string) => driverFor(key, drivers.data?.drivers)?.several_accounts === true;
   const rows = $derived(backends.flatMap((backend): Row[] => {
-    const own = accountsOf(backend.key);
+    const own = offersAccounts(backend.key) ? accountsOf(backend.key) : [];
     return own.length > 1
       ? own.map(account => ({ ...backend, id: account.account_id, account, first: account.account_id === backend.key }))
       : [{ ...backend, id: backend.key, account: null, first: true }];
@@ -184,7 +185,6 @@
     if (account === null) return [];
     return [
       { id: "rename_account", label: "Rename", field: { value: account.name, placeholder: "Work", save: name => void rename(row, name) } },
-      ...(account.is_default ? [] : [{ id: "make_default", label: "Make default", run: () => void changeAccount(row, () => makeDefaultAccount(row.id)) }])
     ];
   }
   const anyRowMenu = $derived(rows.some(row => rowActions(row).menu.length > 0));
@@ -384,7 +384,7 @@
         {@const left = backend.account === null ? null : leftText(snapshot)}
         {@const login = backend.account && snapshot?.readiness.login.state === "signed_in" ? snapshot.identity?.account_label : null}
         {@const email = backend.account ? accountEmail(login, [backend.account.name]) : undefined}
-        <SettingsRow label={backend.label} tagDetail={email} tag={backend.account === null ? undefined : `${backend.account.name}${backend.account.is_default ? ", default" : ""}`}
+        <SettingsRow label={backend.label} tagDetail={email} tag={backend.account === null ? undefined : backend.account.name}
           rowId={`backends:${backend.id}`} value={left === null ? undefined : { text: left }}
           error={failed ? `${backend.label} ${snapshot?.installed === false ? "install" : "update"} failed on ${machineName}. ${homeFailed ? home.step ?? "The reason was not saved." : result?.detail}` : accountErrors[backend.id] ?? null}>
           {#snippet lead()}{#if icon}<img class="backend-mark" src={icon.url} alt="" data-mono-mark={icon.monochrome || undefined} />{/if}{/snippet}

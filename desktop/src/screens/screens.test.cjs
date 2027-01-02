@@ -11,7 +11,7 @@ const { observeScreenStart } = require(join(process.env.REGULAR_STAFF_DESKTOP_TE
 const { SCREEN_START_TIMEOUT_MS, WORKSPACE_STABLE_MS, MAX_SCREEN_LOG_BYTES } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'screens/configuration.js'));
 const loadFailure = { event: 'did-fail-load', code: -20 };
 function payload(text) {
-  const bytes = Buffer.from(text);
+  const bytes = Buffer.from(text + ' regularStaffReady');
   const manifest = { version: 1, files: [{ path: 'web/dist/index.html', sha256: hash(bytes) }] };
   return { digest: hash(JSON.stringify(manifest)), value: { manifest, files: { 'web/dist/index.html': bytes.toString('base64') } } };
 }
@@ -73,8 +73,9 @@ function controller(t, overrides = {}) {
   let appSha = 'release-a';
   let currentDigest = copy.digest;
   let address = 'server-a';
+  let level = 3;
   const calls = [], presentations = [], reads = { meta: 0 };
-  const meta = () => ({ screens: { sha256: currentDigest }, waiting_screens: null, app_sha: appSha, compatibility: { desktop_shell: { minimum_bridge_version: 2 } } });
+  const meta = () => ({ ios_home_compatibility_level: level, screens: { sha256: currentDigest }, waiting_screens: null, app_sha: appSha, compatibility: { desktop_shell: { minimum_bridge_version: 2 } } });
   const dependencies = {
     address: () => address,
     scope: () => address,
@@ -85,7 +86,7 @@ function controller(t, overrides = {}) {
     ...overrides,
   };
   return { store, copy, calls, presentations, reads, controller: new ScreenController(store, dependencies),
-    allow: () => { allowed = true; }, close: () => { hasWindow = false; }, open: () => { hasWindow = true; }, sha: value => { appSha = value; }, address: value => { address = value; }, digest: value => { currentDigest = value; } };
+    allow: () => { allowed = true; }, close: () => { hasWindow = false; }, open: () => { hasWindow = true; }, sha: value => { appSha = value; }, address: value => { address = value; }, digest: value => { currentDigest = value; }, level: value => { level = value; } };
 }
 test('activation waits for the bridge and a window, binds the release, and never retries rollback', async t => {
   const host = controller(t);
@@ -155,7 +156,7 @@ test('an idle check reads no screen file, and a damaged copy is found before a s
   let downloads = 0;
   const host = controller(t, { request: async path => {
     if (path !== '/api/meta') { downloads++; return new Response(JSON.stringify(host.copy.value)); }
-    return new Response(JSON.stringify({ screens: { sha256: host.copy.digest }, app_sha: sha, compatibility: { desktop_shell: { minimum_bridge_version: 2 } } }));
+    return new Response(JSON.stringify({ ios_home_compatibility_level: 3, screens: { sha256: host.copy.digest }, app_sha: sha, compatibility: { desktop_shell: { minimum_bridge_version: 2 } } }));
   } });
   let sha = 'release-a';
   host.allow();
@@ -171,7 +172,7 @@ test('an idle check reads no screen file, and a damaged copy is found before a s
   sha = 'release-b';
   await host.controller.check();
   assert.equal(downloads, 2);
-  assert.equal(readFileSync(page, 'utf8'), 'new');
+  assert.equal(readFileSync(page, 'utf8'), 'new regularStaffReady');
   assert.equal(host.store.current.appSha, 'release-b');
   host.controller.ready();
 
@@ -189,6 +190,35 @@ test('an idle check reads no screen file, and a damaged copy is found before a s
   restarted.select('server-a');
   assert.equal(restarted.current, null);
   assert.equal(restarted.rejected, null, 'the first check can download it again');
+});
+test('a fresh download skips the duplicate pre-activate verify and still catches a copy damaged during the wait', async t => {
+  const host = controller(t);
+  let fullVerifies = 0;
+  const origVerify = host.store.verify.bind(host.store);
+  host.store.verify = digest => {
+    const ok = origVerify(digest);
+    if (ok) fullVerifies++;
+    return ok;
+  };
+  // Download while waiting (before host.allow()), then damage the copy on disk during the wait.
+  await host.controller.connect();
+  assert.equal(fullVerifies, 1);
+  assert.equal(host.store.current, null);
+  const page = join(host.store.folder, host.copy.digest, 'web/dist/index.html');
+  writeFileSync(page, 'damaged during wait');
+  assert.throws(
+    () => host.store.activate({ digest: host.copy.digest, appSha: 'release-a', server: 'server-a', installedAt: Date.now() }),
+    /not verified/,
+  );
+  assert.equal(host.store.current, null);
+  assert.equal(host.store.rejected, null, 'a copy damaged during the wait is not rejected for good');
+
+  // Fresh install + immediate activate runs verify twice (install + activate), not three times.
+  fullVerifies = 0;
+  host.allow();
+  await host.controller.check();
+  assert.equal(host.store.current.digest, host.copy.digest);
+  assert.equal(fullVerifies, 2);
 });
 test('a second crash soon after ready needs Try again, but a stable workspace can retry automatically', async t => {
   const host = controller(t);
@@ -306,7 +336,7 @@ test('startup rollback selects native recovery, and a failed handoff postpones a
   const presentations = [];
   const restarted = new ScreenController(first.store, {
     address: () => 'server-a', scope: () => 'server-a', canActivate: () => true,
-    request: async () => new Response(JSON.stringify({ screens: { sha256: first.copy.digest }, app_sha: 'release-a' })),
+    request: async () => new Response(JSON.stringify({ ios_home_compatibility_level: 3, screens: { sha256: first.copy.digest }, app_sha: 'release-a' })),
     requireBridgeVersion: async () => true,
     present: (value) => presentations.push(value),
   });
@@ -328,8 +358,30 @@ test('startup rollback selects native recovery, and a failed handoff postpones a
   assert.equal(canceled, 2);
 });
 // A late response after Change Server must not install or activate old-server code.
-test('a late network result cannot activate after a server change; offline first run uses baseline', async t => {
+test('a late network result cannot activate after a server change; offline first run uses baseline; an older home gets the update page', async t => {
   t.mock.method(console, 'warn', () => {});
+  // The app before this one kept the screens of a home that knows only the old names.
+  const older = controller(t);
+  older.allow();
+  const old = Buffer.from('panelsReady');
+  const manifest = { version: 1, files: [{ path: 'web/dist/index.html', sha256: hash(old) }] };
+  const digest = hash(JSON.stringify(manifest));
+  mkdirSync(join(older.store.folder, digest, 'web/dist'), { recursive: true });
+  writeFileSync(join(older.store.folder, digest, 'web/dist/index.html'), old);
+  writeFileSync(join(older.store.folder, digest, 'manifest.json'), JSON.stringify(manifest));
+  writeFileSync(join(older.store.folder, 'state.json'), JSON.stringify({ server: 'server-a',
+    current: { digest, appSha: 'old' }, previous: null, pending: false, rejected: null, waiting: null }));
+  const updated = new ScreenController(new ScreenStore(older.store.folder, older.store.baseline), older.controller.dependencies);
+  for (const level of [undefined, 2]) {
+    older.level(level);
+    await updated.connect();
+    assert.equal(updated.store.root, older.store.baseline);
+    assert.equal(older.presentations.at(-1).value.serverUpdate, true);
+  }
+  older.level(3);
+  await updated.check();
+  assert.equal(older.presentations.at(-1).value.serverUpdate, false);
+  assert.equal(updated.store.current.digest, older.copy.digest);
   let release, begin;
   const started = new Promise(resolve => { begin = resolve; });
   const response = new Promise(resolve => { release = resolve; });
@@ -337,7 +389,7 @@ test('a late network result cannot activate after a server change; offline first
   const connecting = host.controller.connect();
   await started;
   host.address('server-b');
-  release(new Response(JSON.stringify({ screens: { sha256: host.copy.digest } })));
+  release(new Response(JSON.stringify({ ios_home_compatibility_level: 3, screens: { sha256: host.copy.digest } })));
   await connecting;
   assert.equal(host.store.current, null);
   assert.equal(host.store.root, host.store.baseline);
@@ -385,13 +437,17 @@ test('the old-server page retries discovery and posts the server API update with
     fetch: async (path, options) => {
       calls.push({ path, options });
       if (options?.method === 'POST') return { ok: !refused, status: 409, json: async () => ({ detail: 'Release changed' }) };
-      return { ok: true, json: async () => ({ app_sha: 'running-server', available: available ? { app_sha: 'next-server' } : null, allowed_actions: failedAttempt ? ['retry'] : available ? ['update'] : [], attempt: failedAttempt ? { attempt_id: 'failed-attempt' } : null, card }) };
+      return { ok: true, json: async () => ({ app_sha: 'running-server', interruption: { agents: card ? ['Build'] : [] }, available: available ? { app_sha: 'next-server' } : null, allowed_actions: failedAttempt ? ['retry'] : available ? ['update'] : [], attempt: failedAttempt ? { attempt_id: 'failed-attempt' } : null, card }) };
     },
   });
   const settle = () => new Promise(resolve => setImmediate(resolve));
   await settle();
   assert.equal(find('update'), null);
+  assert.match(status.textContent, /No server update is ready yet.*each minute.*open https:\/\/panels\.example\.ts\.net in a browser/);
+  card = { title: 'Up to date', tone: 'done', detail: null, track: false, action: null };
+  await refreshPage();
   assert.match(status.textContent, /No server update is ready yet/);
+  card = undefined;
   assert.equal(address.textContent, 'https://panels.example.ts.net');
   available = true;
   find('retry').handlers.click(); await settle();
@@ -404,7 +460,7 @@ test('the old-server page retries discovery and posts the server API update with
   find('update').handlers.click(); await settle();
   const post = calls.find(call => call.options?.method === 'POST');
   assert.equal(post.path, '/api/updates/install');
-  for (const name of ['X-Regular-Staff-App-SHA', 'X-Panels-App-SHA']) assert.equal(post.options.headers[name], 'running-server');
+  assert.equal(post.options.headers['X-Regular-Staff-App-SHA'], 'running-server');
   assert.deepEqual(JSON.parse(post.options.body), { app_sha: 'next-server' });
   assert.match(status.textContent, /Updating the server…/);
   failedAttempt = true; available = false;
@@ -413,14 +469,15 @@ test('the old-server page retries discovery and posts the server API update with
   find('update').handlers.click(); await settle();
   const retry = calls.at(-1);
   assert.equal(retry.path, '/api/updates/attempts/failed-attempt/retry');
-  for (const name of ['X-Regular-Staff-App-SHA', 'X-Panels-App-SHA']) assert.equal(retry.options.headers[name], 'running-server');
+  assert.equal(retry.options.headers['X-Regular-Staff-App-SHA'], 'running-server');
   assert.deepEqual(JSON.parse(retry.options.body), {});
   failedAttempt = false; available = true;
   card = { title: 'Update available', tone: 'settled', detail: null, track: false, warnings: [], machines: [],
     action: { label: 'Update', does: 'install' }, impact: { sentence: 'Work continues', agents: [] } };
   await refreshPage();
   assert.match(status.textContent, /Update available/);
-  assert.match(status.textContent, /Work continues/);
+  assert.match(status.textContent, /You have 1 agent working\./);
+  assert.doesNotMatch(status.textContent, /Work continues|Build/);
   assert.equal(find('update').textContent, 'Update');
   find('update').handlers.click(); await settle();
   assert.equal(calls.at(-1).path, '/api/updates/install');

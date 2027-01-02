@@ -183,7 +183,12 @@ function worker_type(raw: unknown, official: boolean): PackageWorkerType {
         `In ${place}: the result of the stage "${stage.label}" has another label, "${field.label}". A person does not see it. Give both the same label.`,
       );
   }
-  return JSON.parse(definition_to_json(definition));
+  return JSON.parse(
+    definition_to_json({
+      ...definition,
+      worker_profile: { ...definition.worker_profile, default_account_id: undefined },
+    }),
+  );
 }
 function ticket_type(raw: unknown, index: number, official: boolean): PackageTicketType {
   const place = `Worker type ${index + 1}`;

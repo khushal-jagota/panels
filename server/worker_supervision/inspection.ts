@@ -97,8 +97,10 @@ export async function observe_unlocked(
   } else if (record.launchd) {
     // Job custody never falls through to PID or session discovery.
     if (!runtime.jobs) throw new Error('Worker launchd inspector is unavailable');
-    const expected = runtime.jobs.identity(dirname(path), basename(path, '.json'));
-    if (record.launchd.domain !== expected.domain || record.launchd.label !== expected.label)
+    const token = basename(path, '.json');
+    const { domain } = runtime.jobs.identity(dirname(path), token);
+    // The label also holds the folder of its start, and the folder of a machine can move.
+    if (record.launchd.domain !== domain || !record.launchd.label.endsWith('.' + token))
       throw new Error('Worker launchd custody does not match its record');
   } else if (record.state !== 'complete') {
     const observation =

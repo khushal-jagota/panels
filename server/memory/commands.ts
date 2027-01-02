@@ -33,6 +33,18 @@ export const READING_COMMANDS: readonly string[] = [
   ...['propose_jobs', 'task_context'],
 ];
 /**
+ * GBrain's `correct` makes a standing rule each time, and Regular Staff has no rules. No agent gets
+ * it, also not one of the memory. The User decided this difference from GBrain.
+ */
+export const NO_RULES = {
+  command: 'correct',
+  answer: {
+    is_error: true,
+    text: 'Regular Staff has no rules. File the correction as what the User said: `remember` with `replaces`, `forget`, or `edit_page` on the page where it belongs.',
+    notices: [],
+  },
+} as const;
+/**
  * Snapshot of the ordinary login with skill reading and advice enabled. The agents of the memory
  * itself use the same commands.
  */
@@ -47,7 +59,7 @@ export const AGENT_COMMANDS: readonly string[] = [
     ...['log_ingest', 'loops_close', 'loops_mute', 'loops_unmute', 'memory_propose'],
     ...['memory_write', 'mute_notice', 'onboarding_off', 'ontology_propose', 'policy_reserve'],
     ...['promote_guest_note', 'propose_decide', 'questions_pin', 'questions_refresh'],
-    ...['questions_unpin', 'rate_answer', 'correct', 'forget', 'memory_conversation_mode'],
+    ...['questions_unpin', 'rate_answer', 'forget', 'memory_conversation_mode'],
     ...['restore_page', 'capture', 'put_pages', 'begin_page_upload', 'upload_page_part'],
     ...['commit_page_upload', 'abort_page_upload', 'cancel_write_request', 'remove_tag'],
     ...['remove_link', 'think', 'takes_resolve', 'takes_supersede', 'request_tools'],

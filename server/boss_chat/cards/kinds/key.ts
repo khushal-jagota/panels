@@ -36,9 +36,8 @@ export function key_kind({
         const request = key_request(sql, id)!;
         return {
           text: paragraphs(
-            `**Needs a key** ${asker(sql, conversation_id, origin)}`,
-            `${visible(request.name)}, from ${visible(request.provider)}`,
-            visible(request.use),
+            `**Add a key from ${visible(request.provider)}**\n${visible(request.use)}\n${asker(sql, conversation_id, origin)}`,
+            visible(request.name),
             request.help && `How to get a key: ${visible(request.help)}`,
             request.help_url && visible(request.help_url),
             request.replacement && 'The new key replaces this key everywhere it is used.',
@@ -50,7 +49,7 @@ export function key_kind({
               label: request.replacement ? 'Replace the key' : 'Give the key',
               look: 'yes',
             },
-            DECLINE,
+            { ...DECLINE, label: 'No' },
           ],
           link: null,
         };

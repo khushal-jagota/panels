@@ -450,6 +450,33 @@ test('a durable trial keeps its exact offer across replacement and releases the 
   expect(restarted.check().target?.request_id).toBe(second.mac_attempt_id);
   expect(() => restarted.authorize(authorization, predecessor)).toThrow();
   await restarted.settled();
+
+  // A home that goes to its new folder waits for each trial, and then lets none begin.
+  let home_moves = false;
+  const moving = new MachineUpdateService({ ...f.context, home_moves: () => home_moves });
+  const home = { is_home: true, name: 'Home', platform: 'darwin', present: true } as const;
+  const other = { is_home: false, name: 'Two', platform: 'darwin', present: true } as const;
+  const old = { machine_id: ORIGINAL_MAC_MACHINE_ID, ...other, identity: f.identity };
+  f.set_machines([{ machine_id: other_id, ...home, identity: candidate }, old]);
+  expect(moving.home_may_stop()).toBe('now');
+  f.set_machines([{ machine_id: other_id, ...home, present: false, identity: candidate }, old]);
+  expect(moving.home_may_stop()).toBe('wait');
+  f.set_machines([{ machine_id: other_id, ...home, identity: f.identity }, old]);
+  expect(moving.home_may_stop()).toBe('wait');
+  f.set_machines([{ machine_id: other_id, ...home, identity: candidate }, old]);
+  const next = moving.check().target!;
+  home_moves = true;
+  expect(moving.check().target).toBeNull();
+  const begin = { ...next, identity: f.identity };
+  expect(() => moving.authorize(begin, predecessor)).toThrow('new folder');
+  home_moves = false;
+  moving.authorize(begin, predecessor);
+  expect(moving.home_may_stop()).toBe('wait');
+  home_moves = true;
+  // A trial that runs keeps its exact offer.
+  expect(moving.check().target).toEqual(next);
+  expect(moving.authorize(begin, predecessor)).toBeGreaterThan(0);
+  await moving.settled();
 });
 
 test.each(['reverted', 'expired'] as const)(

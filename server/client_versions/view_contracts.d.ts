@@ -14,6 +14,8 @@ export interface ClientIdentity {
   failure_records_version?: number;
   /** The app puts the page of an agent that asks first in the frame that closes it. */
   closed_pages?: number;
+  /** Request links to the saved copies of live pages in messages. */
+  page_links?: number;
 }
 export interface ClientCompatibility {
   ios: { minimum_build: number };

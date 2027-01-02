@@ -105,8 +105,8 @@ const sessionText = (page: Page) => () => page.evaluate(() => new Promise<string
 /** Ask the screens to keep their edits for a restart, as an update does. */
 async function keepForRestart(page: Page): Promise<boolean | undefined> {
   return page.evaluate(() =>
-    (window as unknown as { __panelsPrepareScreenReplacement?: (options: { restart: boolean }) => Promise<boolean> })
-      .__panelsPrepareScreenReplacement?.({ restart: true }));
+    (window as unknown as { __regularStaffPrepareScreenReplacement?: (options: { restart: boolean }) => Promise<boolean> })
+      .__regularStaffPrepareScreenReplacement?.({ restart: true }));
 }
 
 /** Record each message that the app forwards. The old server never answers one, so the next one waits. */
@@ -231,7 +231,7 @@ test('the screens reach the server through the app, and links leave it', async (
         // The foreign iframe below navigates to HTTP directly, without the native forward.
         if (details.resourceType === 'subFrame') { callback({ requestHeaders: details.requestHeaders }); return; }
         const headers = Object.fromEntries(Object.entries(details.requestHeaders).map(([name, value]) => [name.toLowerCase(), String(value)]));
-        observed.push({ path: new URL(details.url).pathname, method: details.method, identity: headers['x-panels-client'] ?? null, origin: headers.origin ?? null });
+        observed.push({ path: new URL(details.url).pathname, method: details.method, identity: headers['x-regular-staff-client'] ?? null, origin: headers.origin ?? null });
         callback({ requestHeaders: details.requestHeaders });
       });
     }, server.base);
@@ -310,13 +310,13 @@ test('the screens reach the server through the app, and links leave it', async (
         };
         return fetchDesktopCompatibility(address);
       }, server.base);
-      expect(compatibility).toEqual({ minimum_bridge_version: 3 });
+      expect(compatibility).toEqual({ minimum_bridge_version: 11 });
     }, { timeout: WAIT_MS * 3 });
 
     await test.step('the native forward identifies API reads and files', async () => {
       // The native identity replaces a renderer-supplied value on reads and files too.
       await page.evaluate(async () => {
-        await (await fetch('/api/meta', { headers: { 'X-Panels-Client': 'renderer override' } })).text();
+        await (await fetch('/api/meta', { headers: { 'X-Regular-Staff-Client': 'renderer override' } })).text();
         await (await fetch('/files/missing-client-identity-proof')).text();
       });
     }, { timeout: WAIT_MS * 3 });
@@ -497,8 +497,6 @@ test('the screens reach the server through the app, and links leave it', async (
       }, ticketId);
       const player = page.locator('[data-ticket-artifact]:not([data-artifact-waiting]) video');
       await expect(player).toBeVisible({ timeout: WAIT_MS });
-      // The viewer fades in over the window. Its controls take presses once it is in place.
-      await page.waitForFunction(() => !document.documentElement.hasAttribute('data-artifact-viewer-fade'), undefined, { timeout: WAIT_MS });
       // Give the shared 160px fixture enough room for the native timeline and controls.
       await player.evaluate((video: HTMLVideoElement) => { video.style.width = '640px'; });
       let box = (await player.boundingBox())!;
@@ -550,7 +548,7 @@ test('the screens reach the server through the app, and links leave it', async (
         return JSON.parse(request.identity!);
       });
       const nativeIdentity = identities[0];
-      expect(nativeIdentity).toMatchObject({ kind: 'desktop', version: expect.any(String), bridge_version: 11, address_scheme: 'regularstaff', device_id: expect.any(String) });
+      expect(nativeIdentity).toMatchObject({ kind: 'desktop', version: expect.any(String), bridge_version: 13, address_scheme: 'regularstaff', device_id: expect.any(String) });
       for (const identity of identities) expect(identity).toEqual(nativeIdentity);
       expect(await page.evaluate(() => (window as unknown as { regularStaff: { liveConnection(): Promise<unknown> } }).regularStaff.liveConnection()))
         .toEqual({ address: server.base, identity: nativeIdentity });
@@ -600,7 +598,7 @@ test('a link in a message opens in the browser, and a page of the connected serv
     await connectThisMac(page);
     await waitForScreens(page, WORKSPACE);
     expect(await answersRequests).toBe(true);
-    expect(await desktop.app.evaluate(() => (globalThis as { liveOrigin?: string }).liveOrigin)).toBe('panels://app');
+    expect(await desktop.app.evaluate(() => (globalThis as { liveOrigin?: string }).liveOrigin)).toBe('regularstaff://app');
     await page.evaluate((id) => (location.hash = `#/workspace/${id}`), ticketId);
     await page.locator('[data-conversation-expand]').dispatchEvent('click');
     const links = page.locator('.markdown-block a');

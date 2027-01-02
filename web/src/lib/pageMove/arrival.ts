@@ -1,7 +1,8 @@
+import { groupsOn, type GroupVisit } from "../groupsLeft";
 import { tick } from "svelte";
 import { ARRIVAL_WAIT_MS, PAGES_KEPT, PLACE_WAIT_MS } from "../pageSwipe/config";
 import { copyPage, type PageCopy } from "../pageSwipe/pageCopies";
-import { viewAt } from "../pageSwipe/pageAddress";
+import { pageAt, viewAt } from "../pageSwipe/pageAddress";
 import { pageScroll, placeOf, setReturningPlace, type PagePlace } from "../pageSwipe/pagePlace.svelte";
 import { pageLoads } from "../pageSwipe/pageState";
 import { listenForUserScroll } from "../workspaceRailInteraction";
@@ -11,40 +12,46 @@ export function originChanged(): void {
   window.dispatchEvent(new Event("page-swipe-origin"));
 }
 
-type Saved = { hash: string; place: PagePlace; copy: PageCopy | null };
+type Saved = { groups?: GroupVisit; hash: string; place: PagePlace; copy: PageCopy | null };
 const stores = new WeakMap<HTMLElement, Map<string | number, Saved>>();
 
-export function keptPages(page: HTMLElement, stands: (hash: string) => boolean) {
+/** The pages that the reader left. Each step of the window's history keeps its own, so Back to one of two
+ *  visits of the same page finds the right one. */
+export function keptPages(page: HTMLElement, stands: (hash: string, groups?: GroupVisit) => boolean) {
   const pages = stores.get(page) ?? new Map<string | number, Saved>();
   stores.set(page, pages);
   return {
-    save(hash: string, entry?: number) {
-      const key = entry ?? viewAt(hash);
-      const copy = copyPage(page, entry !== undefined);
-      pages.delete(key);
-      pages.set(key, { hash, copy, place: placeOf(page) });
+    save(hash: string, entry: string | number = viewAt(hash)) {
+      const copy = copyPage(page);
+      pages.delete(entry);
+      pages.set(entry, { hash, groups: groupsOn(pageAt(hash)), copy, place: placeOf(page) });
       if (pages.size > PAGES_KEPT) pages.delete(pages.keys().next().value!);
       return copy;
     },
-    get(hash: string, entry?: number): Saved | null {
+    get(hash: string, entry?: string | number): Saved | null {
       const key = viewAt(hash);
       const saved = entry === undefined ? [...pages.values()].reverse().find(item => viewAt(item.hash) === key) : pages.get(entry);
       if (!saved || entry !== undefined && saved.hash !== hash) return null;
-      if (saved.copy && !stands(hash)) saved.copy = null;
+      // A link can reuse the page scroll, but the copy shows another visit’s groups.
+      if (saved.groups && entry === undefined) return { hash, place: saved.place, copy: null };
+      if (saved.copy && !stands(hash, saved.groups)) saved.copy = null;
       return saved;
     },
     forget(entry: number) { pages.delete(entry); },
   };
 }
 
-/** A mounted target can replace a pending page position, never race it. */
+/** A mounted target can replace a pending page position, never race it. One that only waits for the page, and
+ *  scrolls nothing, leaves the others alone. */
 let stopPlacement: (() => void) | null = null;
-function place(root: HTMLElement, apply: (last: boolean) => boolean, finish: () => void) {
-  stopPlacement?.();
+function place(root: HTMLElement, apply: (last: boolean) => boolean, finish: () => void, scrolls = true) {
+  if (scrolls) stopPlacement?.();
   let frame = 0;
+  let ended = false;
   const stop = () => {
-    if (stopPlacement !== stop) return;
-    stopPlacement = null;
+    if (ended) return;
+    ended = true;
+    if (stopPlacement === stop) stopPlacement = null;
     observer.disconnect();
     cancelAnimationFrame(frame);
     clearTimeout(deadline);
@@ -52,14 +59,14 @@ function place(root: HTMLElement, apply: (last: boolean) => boolean, finish: () 
     root.removeEventListener("pointerdown", stop);
     finish();
   };
-  stopPlacement = stop;
+  if (scrolls) stopPlacement = stop;
   const check = () => {
     frame = 0;
-    if (stopPlacement === stop && apply(false)) stop();
+    if (!ended && apply(false)) stop();
   };
   const observer = new MutationObserver(() => { frame ||= requestAnimationFrame(check); });
   observer.observe(root, { subtree: true, childList: true, attributes: true,
-    attributeFilter: ["aria-busy", "data-page-body-waiting", "data-review-loaded", "data-conversation-dock-state", "data-rest-measured"] });
+    attributeFilter: ["aria-busy", "data-page-body-waiting", "data-review-loaded", "data-conversation-dock-state", "data-rest-measured", "data-artifact-waiting", "data-file-ready"] });
   const unlisten = listenForUserScroll(window, event => {
     if (event.type === "wheel") {
       const wheel = event as WheelEvent & { momentum?: boolean };
@@ -69,7 +76,7 @@ function place(root: HTMLElement, apply: (last: boolean) => boolean, finish: () 
   });
   root.addEventListener("pointerdown", stop);
   const deadline = setTimeout(() => {
-    if (stopPlacement !== stop) return;
+    if (ended) return;
     apply(true);
     stop();
   }, PLACE_WAIT_MS);
@@ -129,7 +136,7 @@ export function createArrival(page: HTMLElement, uncover: () => void) {
       stop = null;
       setReturningPlace(null);
       uncover();
-    });
+    }, pageAt(location.hash) !== "review"); // Review places its card itself.
   }
   return { start, cancel, get pending() { return !!stop; } };
 }

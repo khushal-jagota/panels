@@ -165,6 +165,7 @@ async function localize_ticket_folder(
         ...(options.defer_clone ? { defer_clone: options.defer_clone } : {}),
         staff_command: options.staff_command,
         memory_enabled: input.memory_enabled,
+        starting_home: input.starting_home,
         on_fresh_copy: options.on_fresh_copy,
         tell_worker: options.tell_worker,
         after_move: input.bring_ticket_files === true,
@@ -252,6 +253,7 @@ async function supervisor_home(
       undefined,
       options.staff_command,
       input.memory_enabled,
+      input.starting_home,
     );
     if (input.manager_frame !== undefined)
       // The home keeps the frame and sends it with the next start.
@@ -317,6 +319,9 @@ export async function localize_start(
   const folder = await child_folder(input, child_owner(resolved), identity, options);
   for (const name of removed_environment) identity.delete(name);
   let role_text = (resolved.role_materials?.role_text ?? '') + folder.role_text;
+  if (platform() === 'darwin')
+    role_text +=
+      '\nIf macOS refuses Desktop, Documents or Downloads, tell the person, and ask them to turn the folder on for Regular Staff Computer in System Settings, under Privacy & Security, Files and Folders. Go on with what you can do without it.';
   if (folder.managed_ticket_folder !== null && platform() === 'darwin') {
     role_text +=
       `\nFor a disposable simulator, use \`${options.staff_command ? 'staff' : 'panels'} simulator clone <SOURCE_UDID>\`. Record the exact UDID of every simulator you create, including direct simctl devices. ` +

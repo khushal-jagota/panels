@@ -45,7 +45,11 @@ import {
 import { push_refused_reply } from '../../notifications/refused_replies.ts';
 import { TURN_REFUSAL_TEXT, type TurnRefusal } from '../../tickets/logic/rules/turns.ts';
 import { MAX_PENDING_AGENT_MESSAGES, MAX_PENDING_AGENT_MESSAGE_BYTES } from '../configuration.ts';
-import { RecipientDeliveryStale, type MessageAttempt } from '../contracts.ts';
+import {
+  DELIVERY_RETRY_DELAYS_MS,
+  RecipientDeliveryStale,
+  type MessageAttempt,
+} from '../contracts.ts';
 import {
   recipient_keeps_notices,
   recipient_lifecycle,
@@ -154,7 +158,7 @@ export function conversation_awaits_steer_answer(sql: ReadSql, conversation_id: 
   return (
     sql.get(
       `SELECT 1 FROM messages m JOIN message_commands l ON l.message_order=m.message_order AND l.attempt_id=m.attempt_id
-        JOIN executor_commands c USING(command_id) WHERE m.conversation_id=? AND m.state='uncertain'
+        JOIN executor_commands c USING(command_id) WHERE m.conversation_id=? AND m.state IN ('sending','uncertain')
         AND c.operation='steer' AND c.state IN ('waiting','delivered') LIMIT 1`,
       [conversation_id],
     ) !== undefined
@@ -163,7 +167,7 @@ export function conversation_awaits_steer_answer(sql: ReadSql, conversation_id: 
 export function conversations_with_queues(sql: ReadSql): string[] {
   return sql
     .all<{ conversation_id: string }>(
-      "SELECT DISTINCT conversation_id FROM messages WHERE state='waiting' AND queue_order IS NOT NULL",
+      "SELECT DISTINCT conversation_id FROM messages WHERE state IN ('waiting','sending','uncertain') AND state='waiting' AND queue_order IS NOT NULL",
     )
     .map((row) => row.conversation_id);
 }
@@ -179,7 +183,7 @@ export function conversations_with_unsettled_messages(sql: ReadSql): string[] {
 export function conversations_with_messages_to_deliver(sql: ReadSql): string[] {
   return sql
     .all<{ conversation_id: string }>(
-      "SELECT DISTINCT conversation_id FROM messages WHERE conversation_id IS NOT NULL AND state='waiting' AND queue_order IS NOT NULL AND json_extract(payload,'$.stop_unconfirmed') IS NULL",
+      "SELECT DISTINCT conversation_id FROM messages WHERE conversation_id IS NOT NULL AND state IN ('waiting','sending','uncertain') AND state='waiting' AND queue_order IS NOT NULL AND json_extract(payload,'$.stop_unconfirmed') IS NULL",
     )
     .map((row) => row.conversation_id)
     .filter((id) => !waits_for_restore(sql, conversation_recipient(sql, id)));
@@ -273,7 +277,7 @@ function insert_message(
       message.sender?.kind ?? null,
       message.sender?.id ?? null,
       message_target(tx, conversation_id, recipient),
-      message_payload(message),
+      message_payload({ ...message, retry_lost_answer: true }),
       randomUUID(),
     ],
   );
@@ -307,8 +311,10 @@ export function queue_notice(
 ): boolean {
   const recipient = conversation_recipient(tx, conversation_id);
   if (!recipient_keeps_notices(tx, recipient)) return false;
-  if (message_row(tx, conversation_id, notice.sender_message_id) === undefined)
+  if (message_row(tx, conversation_id, notice.sender_message_id) === undefined) {
+    notice = { ...notice, retry_lost_answer: true };
     insert_message(tx, conversation_id, notice, recipient);
+  }
   queue_message(tx, conversation_id, notice, options);
   return true;
 }
@@ -670,6 +676,16 @@ export function settle_message(
   if (state === undefined || !('sender_message_id' in payload) || !payload.sender_message_id)
     return;
   const before = message_row(tx, conversation_id, payload.sender_message_id);
+  // Keep the command link until the machine answers. A retry is still the same submission.
+  if (
+    state === 'uncertain' &&
+    before?.payload &&
+    JSON.parse(before.payload).retry_lost_answer &&
+    (before.state === 'sending' || before.state === 'waiting')
+  ) {
+    tx.run("UPDATE messages SET state='sending' WHERE message_order=?", [before.message_order]);
+    return;
+  }
   const outcome: Record<string, unknown> = delivery_fate_json(outcome_fate(payload));
   if (payload.kind === 'prompt_delivery_refused' && payload.refusal_detail !== null)
     outcome.reason = payload.refusal_detail;
@@ -773,13 +789,31 @@ function tell_of_outcome(
   const now = Math.floor(Date.now() / 1000);
   const cause = outcome.refusal_reason ?? outcome.reason;
   const reason = typeof cause === 'string' ? cause : null;
-  settle_submission(tx, message_id, outcome.fate === 'injected' ? 'joined' : state, now, reason);
+  // A new notice or step opener would restart the same work with a fresh retry count.
+  const exhausted =
+    state === 'refused' &&
+    reason === 'write_to_backend_failed' &&
+    before?.payload &&
+    JSON.parse(before.payload).delivery_retry?.failures === DELIVERY_RETRY_DELAYS_MS.length;
+  settle_submission(
+    tx,
+    message_id,
+    outcome.fate === 'injected' ? 'joined' : state,
+    now,
+    exhausted ? 'delivery_attempts_exhausted' : reason,
+  );
   if (
     before !== undefined &&
     !FINAL.includes(before.state) &&
     (state === 'refused' || state === 'discarded')
   ) {
-    tell_the_sender_it_failed(tx, before, state, reason, now);
+    tell_the_sender_it_failed(
+      tx,
+      before,
+      state,
+      exhausted && typeof outcome.reason === 'string' ? outcome.reason.replace(/\.$/, '') : reason,
+      now,
+    );
     if (before.sender_kind === 'owner') {
       // The page is open again, and only the message can still say what it answered.
       const pages = state === 'refused' ? pages_answered_by(tx, message_id, before.outcome) : [];

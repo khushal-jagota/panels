@@ -1,5 +1,6 @@
 /** One question about a text, for an agent with no tools, no files and no history. */
 export interface SmallAgentQuestion {
+  account_id: string;
   model: string;
   reasoning: string;
   text: string;

@@ -16,7 +16,8 @@
   import { finalPageShown } from '../lib/reviewPage/shown.svelte';
   import { wideLayout } from '../lib/stage/frame.svelte';
 
-  let { element = $bindable(null), summary, pending = false, runningWorkerCount, returnError = null, reviewNew, reviewSkipped, cards, onOpenCard, onReviewStaff, messageBusy = $bindable(false) }: {
+  let { message, element = $bindable(null), summary, pending = false, runningWorkerCount, returnError = null, reviewNew, reviewSkipped, cards, onOpenCard, onReviewStaff, messageBusy = $bindable(false) }: {
+    message?: import("svelte").Snippet;
     element?: HTMLElement | null;
     summary: ReviewSummary | null;
     pending?: boolean;
@@ -55,7 +56,7 @@
     <div class="column">
       <h2 data-review-final-status role="status"><span class="lead">{status[0]}</span> <span class="detail">{status[1]}</span></h2>
       {#if count !== null && count > 0}
-        <div class="review-final-return" data-deck-still>
+        <div class="review-final-return">
           {#if reviewNew}
             <Button variant="primary" class="review-final-return-button" data-review-return="new"
               {...shortcutAttributes(reviewNew.shortcut, reviewNew.label)} disabled={reviewNew.disabled} onclick={reviewNew.run}>{reviewNew.label}<KeyMark glyph="↩" /></Button>
@@ -73,7 +74,7 @@
     {#if runningWorkerCount !== null && runningWorkerCount > 0}
       <p class="review-final-working">{runningWorkerCount} staff working</p>
     {/if}
-    <ReviewStaffMessage onBusy={value => messageBusy = value} />
+    {#if message}{@render message()}{:else}<ReviewStaffMessage onBusy={value => messageBusy = value} />{/if}
   </div>
 </div>
 {/if}

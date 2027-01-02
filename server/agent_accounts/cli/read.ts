@@ -10,27 +10,31 @@ export interface NamedAccount {
 export async function read_accounts(inv: Invocation): Promise<NamedAccount[]> {
   return (await send(inv, 'GET', '/api/agent-accounts')).accounts;
 }
-/** Also the removed ones, because a record can still name them. */
-async function names_by_id(inv: Invocation): Promise<Map<string, string>> {
-  const { accounts, removed_accounts = [] } = await send(inv, 'GET', '/api/agent-accounts');
-  return new Map(
-    [...accounts, ...removed_accounts].map((one: NamedAccount) => [one.account_id, one.name]),
-  );
-}
-/** The name of the account that a record holds. Null: nobody named one. */
+/** Only show names to distinguish accounts or identify a removed account. */
 export async function account_name(
   inv: Invocation,
   account_id: string | null | undefined,
 ): Promise<string | null> {
   if (account_id == null) return null;
-  return (await names_by_id(inv)).get(account_id) ?? account_id;
+  const { accounts, removed_accounts = [] } = await send(inv, 'GET', '/api/agent-accounts');
+  const current = accounts.find((one: NamedAccount) => one.account_id === account_id);
+  if (!current)
+    return (
+      removed_accounts.find((one: NamedAccount) => one.account_id === account_id)?.name ??
+      account_id
+    );
+  return accounts.some(
+    (one: NamedAccount) => one.program === current.program && one.account_id !== account_id,
+  )
+    ? current.name
+    : null;
 }
 /** A reviewing agent in words: `claude@<account ID>/model/` becomes `claude@Work/model/`. */
 export async function with_account_names(inv: Invocation, reviewer: string): Promise<string> {
   const id = /@([^\s/@]+)\//.exec(reviewer)?.[1];
-  return id === undefined
-    ? reviewer
-    : reviewer.replace(`@${id}/`, `@${await account_name(inv, id)}/`);
+  if (id === undefined) return reviewer;
+  const name = await account_name(inv, id);
+  return reviewer.replace(`@${id}/`, name === null ? '/' : `@${name}/`);
 }
 /** Only a certain "signed out" is one. The start of the agent checks each other case. */
 export async function signed_out_on(

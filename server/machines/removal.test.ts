@@ -1,9 +1,11 @@
 import { execFileSync, spawn } from 'node:child_process';
 import {
+  closeSync,
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   realpathSync,
   readdirSync,
@@ -22,6 +24,7 @@ import * as workspace from '../ticket_workspaces/filesystem/safety.ts';
 import { createApp } from '../app.ts';
 import { RealClock } from '../core/clock.ts';
 import { loadConfig } from '../core/config.ts';
+import { flock } from '../core/locks/flock.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { OWNER, type Principal } from '../core/contracts.ts';
 import { executor_link_socket_path, open_executor_link } from '../core/http/executor_link.ts';
@@ -840,7 +843,7 @@ exit 1
 // Risk: a wrong address erased an app before. A machine erases itself only for its own server.
 test('a machine erases itself only for its own server, not for a redirect, another server or an old one', async () => {
   await check_old_server_folders();
-  check_crontab_lines();
+  await check_crontab_lines();
   const root = folder();
   const servers: Server[] = [];
   cleanups.push(() => servers.forEach((server) => server.close()));
@@ -876,7 +879,7 @@ test('a machine erases itself only for its own server, not for a redirect, anoth
     expect((await server_confirms_removal(client)) === true, name).toBe(expected);
     await client.stop({ deadline: performance.now() / 1000 + 5 });
   }
-});
+}, 20_000);
 
 function save_message(
   tx: TransactionSql,
@@ -910,7 +913,7 @@ function write_server_link(database: DatabaseSync, id: string, number: number, s
     .run(id, number, state === 'moved' ? 'https://new.example' : null, state);
 }
 // Risk: a change of Regular Staff's own crontab line loses or breaks a line of the person.
-function check_crontab_lines() {
+async function check_crontab_lines() {
   const user = { username: 'ada', uid: 1000 };
   const units = ['com.panels.home.machine', '50%'].map((name) => `/home/ada/units/${name}.service`);
   const own = '# my jobs\nMAILTO=""\n\n0 7 * * * date +\\%F';
@@ -920,6 +923,39 @@ function check_crontab_lines() {
   expect(both).not.toMatch(/[^\\]%/);
   expect(crontab_with(both, units[0]!, null)).toBe([own, lines[1], ''].join('\n'));
   expect(crontab_with(own, units[0]!, null)).toBe(own);
+  // The home and a joined machine write at the same moment, and a slow crontab makes them meet.
+  const home = mkdtempSync(join(tmpdir(), 'crontab-'));
+  try {
+    const saved = join(home, 'crontab.txt');
+    writeFileSync(saved, both);
+    writeFileSync(
+      join(home, 'crontab'),
+      '#!/bin/sh\ncase $1 in -l) cat "$HOME/crontab.txt"; sleep 0.5;; -) cat > "$HOME/new.$$"; mv "$HOME/new.$$" "$HOME/crontab.txt";; esac\n',
+      { mode: 0o755 },
+    );
+    const module = new URL(
+      '../executor/machine/runtime/service_manager_comeback.ts',
+      import.meta.url,
+    ).href;
+    const remove = (unit: string) => {
+      const program = `import { remove_service_manager_comeback as remove } from ${JSON.stringify(module)}; process.exitCode = remove(${JSON.stringify(unit)}) ? 0 : 1;`;
+      const child = spawn(process.execPath, ['--input-type=module', '-e', program], {
+        env: { ...process.env, HOME: home, PATH: `${home}:/usr/bin:/bin` },
+        stdio: 'inherit',
+      });
+      return new Promise((resolve) => child.once('exit', resolve));
+    };
+    // Another program that never ends holds nobody up without end.
+    const held = openSync(home, 'r');
+    flock(held, 'exclusive');
+    expect(await remove(units[0]!)).toBe(1);
+    expect(readFileSync(saved, 'utf8')).toBe(both);
+    closeSync(held);
+    expect(await Promise.all(units.map(remove))).toEqual([0, 0]);
+    expect(readFileSync(saved, 'utf8')).toBe(own + '\n');
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 }
 // Risk: Remove deletes a server that did not move to the present home, or the only copy of a home.
 async function check_old_server_folders() {

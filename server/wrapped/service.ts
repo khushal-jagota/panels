@@ -3,7 +3,13 @@ import { PlannerError } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { read_answer, type DatabaseReaders } from '../database_readers/index.ts';
 import { AgentAnswerRefused } from '../drivers/core/question.ts';
-import type { WrappedMonth, WrappedPage, WrappedProblem, WrappedView } from './contracts.ts';
+import type {
+  WrappedChoice,
+  WrappedMonth,
+  WrappedPage,
+  WrappedProblem,
+  WrappedView,
+} from './contracts.ts';
 import type { MonthCount } from './data.ts';
 import { month_at, month_before, month_name } from './logic/months.ts';
 import {
@@ -12,6 +18,8 @@ import {
   read_page,
   read_types,
   read_unfinished,
+  read_writer,
+  save_writer,
   save_page,
   save_start,
 } from './pages.ts';
@@ -91,7 +99,7 @@ export class WrappedMonths {
       this.#wanted.set(month, zone);
     }
     void this.#count_wanted();
-    const found = with_enough.length > 0 ? await this.#options.find_writer() : null;
+    const found = with_shelf || with_enough.length > 0 ? await this.#options.find_writer() : null;
     const writer = found?.writer ?? null;
     for (const { month, question_lengths } of with_enough) {
       const tokens = writer?.tokens_for(question_lengths) ?? null;
@@ -102,10 +110,18 @@ export class WrappedMonths {
       unfinished && !this.#running ? { month: unfinished, problem: 'stopped', agent: null } : null;
     const failed = this.#failed ?? stopped;
     return {
+      ...(with_shelf &&
+        found && {
+          settings: {
+            choice: writer?.choice ?? found.unavailable_choice ?? null,
+            programs: found.able.map((item) => item.key),
+          },
+        }),
       agent: writer && { key: writer.key, label: writer.agent_label },
       missing:
         found && !writer
           ? {
+              problem: found.problem,
               looking: found.looking,
               agents: found.able.map(({ label }) => label),
               silent: [...found.silent],
@@ -117,6 +133,14 @@ export class WrappedMonths {
       running: this.#running && { ...this.#running, name: month_name(this.#running.month) },
       failed: failed && { ...failed, name: month_name(failed.month) },
     };
+  }
+
+  async choose(choice: WrappedChoice) {
+    const found = await this.#options.find_writer(choice);
+    if (!found.writer)
+      throw new PlannerError('validation', found.problem ?? 'The model is unavailable.');
+    const checked = found.writer.choice;
+    this.#options.database.write((tx) => save_writer(tx, checked));
   }
 
   page(month: string): WrappedPage {
@@ -202,6 +226,18 @@ export class WrappedMonths {
       const { writer, able } = await find_writer();
       label = able.find(({ key }) => key === agent)?.label ?? null;
       if (writer?.key !== agent) return fail('no_agent');
+      label = writer.agent_label;
+      const { choice } = writer;
+      database.write((tx) => {
+        const current = read_writer(tx);
+        if (!current) save_writer(tx, choice);
+        else if (
+          current.account_id !== choice.account_id ||
+          current.model_id !== choice.model_id ||
+          current.backend_key !== choice.backend_key
+        )
+          throw new PlannerError('revision_conflict', 'The Wrapped choice changed.');
+      });
       const count = await this.#count(month, zone);
       if (!count) return fail('little');
       this.#running = { month, step: 'writing' };

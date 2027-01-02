@@ -8,6 +8,9 @@ const cropAPI = () => (window as Window & { CropTarget?: CropAPI }).CropTarget;
 
 /** An older desktop app and some browsers cannot take a picture. */
 export function canPoint(): boolean {
+  // A sandboxed frame can expose the API even when the browser blocks capture.
+  const policy = (document as Document & { featurePolicy?: { allowsFeature(name: string): boolean } }).featurePolicy;
+  if (policy && !policy.allowsFeature("display-capture")) return false;
   return isAppProtocol(location.protocol) ? !!desktopBridge()?.capturePreview
     : !!(cropAPI() && navigator.mediaDevices?.getDisplayMedia);
 }

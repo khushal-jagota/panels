@@ -1,3 +1,4 @@
+import { start_script_identity } from '../agent_identity/scripts.ts';
 import { ChildProcesses, child_lifetime, signal_child } from '../lifecycle/owned_processes.ts';
 import type { ChildProcess } from 'node:child_process';
 import type { Duplex } from 'node:stream';
@@ -93,6 +94,7 @@ export class ScriptRunner {
     };
     this.active.set(job.id, stop);
     if (this.canceled.delete(job.id)) stop();
+    const identity = job.agent && start_script_identity(job.agent);
     try {
       if (stopped) {
         result = script_fault('interrupted');
@@ -133,6 +135,7 @@ export class ScriptRunner {
             PATH: [HOME_COMMANDS, globalThis.process.env.PATH].filter(Boolean).join(':'),
             // A script of a person can read the old name.
             ...with_both_setting_names({
+              ...identity?.environment,
               REGULAR_STAFF_SERVER_URL: home_address ?? UNKNOWN_HOME_ADDRESS,
             }),
           },
@@ -306,6 +309,7 @@ export class ScriptRunner {
       console.error('script run failed', job.id, error);
       result = script_fault('runtime_failure');
     } finally {
+      identity?.close();
       if (timer) clearTimeout(timer);
       kill();
       await childExited;

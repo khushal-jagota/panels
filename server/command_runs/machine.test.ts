@@ -300,7 +300,9 @@ test(
     expect(command_env).toContain('REGULAR_STAFF_EXECUTOR_CHILD_ID=command-run-a_one\n');
     expect(command_env).not.toContain('REGULAR_STAFF_DB_PATH');
     expect(command_env).toContain(`TMPDIR=${join(root, 'home', '.pw', `${ticket}_run-`)}`);
-    expect(command_env).not.toContain('PLAN_TICKET_ID');
+    expect(command_env).toContain(`PLAN_TICKET_ID=${ticket}\n`);
+    expect(command_env).toContain('REGULAR_STAFF_ACTOR=worker\n');
+    expect(command_env).not.toContain('PLAN_LAUNCH_TOKEN=');
 
     // The Worker's process and its record are untouched.
     expect(alive(worker_pid)).toBe(true);
@@ -589,7 +591,7 @@ test(
         'echo "log: $KEY" >&2',
         `echo "pass: $REGULAR_STAFF_EXECUTOR_CAPABILITY" >&2`,
         `echo '{}' | ${cli} service run notes list_notes`,
-        `${cli} ticket list`,
+        `${cli} recap --message "Nearly done"`,
         below('codex app-server --managed-daemon', `${cli} credential read below_codex`),
         below('claude daemon run --origin x', `${cli} credential read below_claude`),
         below(
@@ -613,7 +615,7 @@ test(
         ending: 'exited',
         exit_status: 0,
         output:
-          'the key arrived\nbody: [redacted:reviewer_api]\n"three notes"\n[redacted:reviewer_api][redacted:reviewer_api]',
+          'the key arrived\nbody: [redacted:reviewer_api]\n"three notes"\nrecap written\n[redacted:reviewer_api][redacted:reviewer_api]',
       });
       expect(service_calls).toMatchObject([
         {
@@ -622,6 +624,11 @@ test(
           path: '/api/connections/run',
           body: { account: 'notes', tool: 'list_notes' },
         },
+        {
+          child: null,
+          command_run: { attempt_id: 'a_key', ticket_id: ticket },
+          body: { method: 'PATCH', path: `/api/tickets/${ticket}`, body: { recap: 'Nearly done' } },
+        },
       ]);
       const record_folder = join(root, 'tickets', ticket, 'artifacts', 'command-runs', 'a_key');
       const log = readFileSync(join(record_folder, 'log.txt'), 'utf8');
@@ -629,10 +636,7 @@ test(
       expect(log).toContain('pass: [redacted:run pass]\n');
       for (const service of ['Codex', 'Claude'])
         expect(log).toContain(`This terminal runs in a shared ${service} server`);
-      // Any other Regular Staff request from the command is refused by name.
-      expect(log).toContain(
-        `A command run can only read its declared credentials and use connected services (Ticket ${ticket}, attempt a_key).`,
-      );
+
       for (const name of ['output.md', 'log.txt', 'run.json', 'context.json'])
         expect(readFileSync(join(record_folder, name), 'utf8')).not.toContain(value);
       expect(JSON.stringify(published)).not.toContain(value);

@@ -141,6 +141,10 @@ type Base64ImageSource = Extract<
   Extract<UserContentBlock, { type: 'image' }>['source'],
   { type: 'base64' }
 >;
+/** Claude Code found no login at all in the folder of the account. */
+const has_no_login = (message: Readonly<Record<string, unknown>>) =>
+  typeof message.result === 'string' && message.result.startsWith('Not logged in');
+
 export class ClaudeAgentSdkBackendChild implements B.BackendChild {
   private readonly launch: ClaudeAgentSdkChildLaunch;
   private resolved_start: ResolvedConversationStart;
@@ -1133,7 +1137,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     ) {
       await this.end_turn(turn, ConversationTurnEnding.interrupted, null);
     } else if (message.is_error) {
-      turn.sign_in_refused = message.api_error_status === 401;
+      turn.sign_in_refused = message.api_error_status === 401 || has_no_login(message);
       turn.history_refused =
         !!this.resolved_start.previous_account_id &&
         this.last_ended_turn === null &&
@@ -1165,6 +1169,8 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
   }
   private result_error_summary(message: Record<string, unknown>): string {
     const status = typeof message.api_error_status === 'number' ? message.api_error_status : null;
+    if (has_no_login(message))
+      return 'Claude is not signed in. Sign in to Claude from Regular Staff.';
     if (status === 401)
       return this.launch.home_sign_in === undefined
         ? normalized_failure_summary(null, status)

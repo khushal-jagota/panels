@@ -42,6 +42,13 @@ function render(line, { note = '', quiet = false, error = false, loading = false
   status.append(content);
 }
 
+/** The screens of the server itself still work in a browser, so a person is never locked out. */
+function nothingToPress(problem, detail) {
+  const browser = `Until then, open ${address.textContent || 'the address of this server'} in a browser to work.`;
+  render(problem || 'No server update is ready yet.', { error: !!problem, quiet: !problem, action: { label: 'Check again' },
+    note: `${detail ? detail + ' ' : ''}The server looks for an update each minute. ${browser}` });
+}
+
 async function refresh() {
   render('Checking for an update…', { quiet: true, loading: true });
   answer = undefined;
@@ -62,24 +69,26 @@ async function refresh() {
     render('No answer from the server.', { error: true, action: { label: 'Check again' } });
     return;
   }
+  const count = answer.interruption?.agents?.length;
+  const note = count ? `You have ${count} ${count === 1 ? 'agent' : 'agents'} working.` : '';
   macAvailable = await window.regularStaff.macUpdateAvailable?.() ?? false;
   if (macAvailable && (!answer.available || answer.allowed_actions?.includes('update')) &&
     !answer.allowed_actions?.includes('retry') && answer.state !== 'updating') {
-    render('Update available', { action: { label: 'Update', press: true } });
+    render('Update available', { note, action: { label: 'Update', press: true } });
     return;
   }
   // The server builds the card's words. A server older than the card gets the three lines below.
   const card = answer.card;
   if (card) {
-    const note = card.detail ?? card.impact?.sentence ?? '';
-    const action = card.action ? { label: card.action.label, press: true } : { label: 'Check again' };
-    render(card.title, { note, error: card.tone === 'wrong', quiet: card.tone === 'done', action, updating: card.track });
+    if (card.action) render(card.title, { note, error: card.tone === 'wrong', action: { label: card.action.label, press: true } });
+    else if (card.track) render(card.title, { note: card.detail, updating: true, action: { label: 'Check again' } });
+    else nothingToPress(card.tone === 'wrong' && card.title, card.detail);
   } else if (answer.attempt && answer.allowed_actions?.includes('retry')) {
-    render("The last update didn't install", { error: true, note: 'The server went back to its earlier version.', action: { label: 'Try again', press: true } });
+    render("The last update didn't install", { error: true, note, action: { label: 'Try again', press: true } });
   } else if (answer.available && answer.allowed_actions?.includes('update')) {
-    render('An update is ready', { note: answer.interruption?.stops_agents ? 'This update stops active work.' : 'Work continues.', action: { label: 'Update server', press: true } });
+    render('An update is ready', { note, action: { label: 'Update server', press: true } });
   } else {
-    render('No server update is ready yet.', { quiet: true, note: 'Check again later.', action: { label: 'Check again' } });
+    nothingToPress();
   }
 }
 
@@ -101,7 +110,7 @@ async function press(button) {
     const path = retry ? `/api/updates/attempts/${encodeURIComponent(answer.attempt.attempt_id)}/retry` : '/api/updates/install';
     const response = await fetch(path, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'X-Regular-Staff-App-SHA': answer.app_sha, 'X-Panels-App-SHA': answer.app_sha },
+      headers: { 'content-type': 'application/json', 'X-Regular-Staff-App-SHA': answer.app_sha },
       body: JSON.stringify(retry ? {} : { app_sha: answer.available.app_sha }),
     });
     if (!response.ok) {

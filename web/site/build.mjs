@@ -1,12 +1,14 @@
 /**
  * Writes the parts of `site/` that come from the app: the packages section, the packages page, the performance review page,
  * the docs, the sitemap, the characters and the light colours of the app on the landing page. It also writes the content security policy, which names each inline script. With `--check` it writes nothing and fails if one of them is old.
+ * `--publish FOLDER` builds the upload including the sample workspace, without held pages.
  * `--preview FOLDER` writes a copy of the whole website there, with the held pages of the docs.
  */
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { workspace } from "./workspace/build.mjs";
 import { build } from "vite";
 import { docs, slug } from "./docs.mjs";
 import { HELD, MOVED } from "./docs/list.mjs";
@@ -14,8 +16,10 @@ import { docs_page, docs_text, sitemap } from "./docs_page.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), site = resolve(here, "../../site");
 const read = (/** @type {string} */ path) => readFileSync(resolve(here, path), "utf8");
-const preview = process.argv.includes("--preview") ? process.argv[process.argv.indexOf("--preview") + 1] : undefined;
-if (process.argv.includes("--preview") && !preview) throw new Error("Give --preview a folder");
+const preview = process.argv.includes("--preview");
+const destination = preview ? "--preview" : "--publish";
+const folder = process.argv.includes(destination) ? process.argv[process.argv.indexOf(destination) + 1] : undefined;
+if (process.argv.includes(destination) && !folder) throw new Error(`Give ${destination} a folder`);
 /** @type {Map<string, string | Uint8Array>} */
 const files = new Map([["pictures/grain.png", readFileSync(resolve(here, "../src/lib/storybook/grain.png"))]]);
 
@@ -116,7 +120,7 @@ const review_parts = { ...parts, style: piece(landing, /(?<=<style>)[^]*?(?=<\/s
 files.set("review.html", read("review.html").replace(/{{(\w+)}}/g, (_, name) => review_parts[name]));
 
 /** Every page of the docs uses these files, so a visitor loads them one time. */
-const pages = docs(!!preview), font = /url\(data:font\/woff2;base64,([^)]+)\)/, logo = /src="data:image\/webp;base64,([^"]+)"/;
+const pages = docs(preview), font = /url\(data:font\/woff2;base64,([^)]+)\)/, logo = /src="data:image\/webp;base64,([^"]+)"/;
 const part_of = (/** @type {RegExp} */ pattern, text = landing) => Buffer.from(piece(text, pattern).replace(pattern, "$1"), "base64");
 files.set("docs/inter.woff2", part_of(font));
 files.set("docs/logo.webp", part_of(logo, parts.brand));
@@ -137,22 +141,28 @@ const inline_scripts = [...files.keys()].filter((name) => name.endsWith(".html")
 const POLICY = /^  Content-Security-Policy: .*$/m, headers = readFileSync(resolve(site, "_headers"), "utf8");
 if (!POLICY.test(headers)) throw new Error("site/_headers has no Content-Security-Policy");
 files.set("_headers", headers.replace(POLICY, () => `  Content-Security-Policy: ${[
-  "default-src 'none'",
+  "default-src 'none'", "frame-src 'self'",
   `script-src 'self' ${[...new Set(inline_scripts)].join(" ")}`,
-  "connect-src 'self' https://packages.regularstaff.com https://api.github.com",
+  "connect-src 'self' data: https://packages.regularstaff.com https://api.github.com",
   "style-src 'self' 'unsafe-inline'", "img-src 'self' data:", "font-src 'self' data:", "manifest-src 'self'",
   "base-uri 'none'", "form-action 'none'",
 ].join("; ")}`));
 
-const out = preview ? resolve(preview) : site;
-if (preview) cpSync(site, out, { recursive: true });
+// App screens change independently of the website. Build the sample from this
+// revision for every output, but only compare tracked files in --check.
+const sample = await workspace(files.get("docs/inter.woff2"));
+const out = folder ? resolve(folder) : site;
+if (folder) cpSync(site, out, {
+  recursive: true,
+  filter: path => path !== resolve(site, "README.md") && path !== resolve(site, ".gitignore"),
+});
 const gone = (existsSync(resolve(out, "docs")) ? readdirSync(resolve(out, "docs")) : []).map((name) => `docs/${name}`).filter((name) => !files.has(name));
 const old = [...files].filter(([name, content]) => {
   try { return !readFileSync(resolve(out, name)).equals(Buffer.from(content)); } catch { return true; }
 });
 if (!process.argv.includes("--check")) {
   for (const name of gone) rmSync(resolve(out, name));
-  for (const [name, content] of old) {
+  for (const [name, content] of [...old, ...sample]) {
     mkdirSync(dirname(resolve(out, name)), { recursive: true });
     writeFileSync(resolve(out, name), content);
   }
