@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ServiceIcon from "./ServiceIcon.svelte";
+  import KeyIcon from "./KeyIcon.svelte";
   import type { ConnectionCardPart } from "../../../../server/shared/conversationView";
   import { visible } from "../../lib/conversation/connectionCard";
 
@@ -26,16 +28,19 @@
     {:else if part.code !== undefined}<pre data-command-text={card.type === "command" || undefined}>{part.code}</pre>
     {:else if part.row !== undefined}
       {@const branch = card.type === "action" && card.done_by !== "connector" && (part.v === "Deleted" || part.v === "New commits")}
-      {@const [name, ...hashes] = branch ? part.row.split("\n") : [part.row]}
       <div class="row" class:item={branch || card.type === "command" || card.type === "permission_change"}>
         {#if branch}
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
             <circle cx="4" cy="3" r="1.5"/><circle cx="4" cy="13" r="1.5"/><circle cx="12" cy="4" r="1.5"/><path d="M4 5v6M12 6q0 3-4 3t-4 2"/>
           </svg>
+        {:else if card.type === "command"}
+          <div class="mark">
+            {#if part.service_id}<ServiceIcon service={part.service_id} name={part.row} />
+            {:else}<KeyIcon />{/if}
+          </div>
         {/if}
-        <span>{name}</span><span class:deleted={branch && part.v === "Deleted"}>{part.v}</span>
+        <span>{part.row}</span><span class:deleted={branch && part.v === "Deleted"}>{part.v}</span>
       </div>
-      {#if hashes.length}<pre class="hashes">{hashes.join("\n")}</pre>{/if}
     {:else}
       <div class="text">{#if part.label}<span class="label">{part.label}</span>{/if}{#if part.mono}<pre>{part.text}</pre>{:else}{part.text}{/if}</div>
     {/if}
@@ -51,7 +56,7 @@
   .row.item { display:flex; justify-content:space-between; align-items:center; min-height:26px; }
   .row.item span:first-of-type { min-width:0; flex:1; font-size:inherit; color:var(--tone-primary); }
   .row.item span:last-child { max-width:68%; font-size:12.5px; }
-  .parts pre.hashes { color:var(--tone-secondary); font-size:11px; line-height:16px; }
+  .mark { display:flex; margin-right:-8px; }
   .deleted { color:var(--cv-danger); }
   strong { font-weight:500; color:var(--tone-strong); }
   .label { display:block; }

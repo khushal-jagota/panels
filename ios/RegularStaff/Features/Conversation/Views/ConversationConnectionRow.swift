@@ -96,13 +96,17 @@ struct PermissionCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 if let reply { bubbles(reply) }
                 else {
-                    ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                    let parts = parts
+                    ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
                         if let row = part.row {
                             field(row, part)
                         } else if let strong = part.strong { Text(strong).fontWeight(.medium) }
                         else {
-                            if let label = part.label, !label.isEmpty { Text(label).font(.footnote).foregroundStyle(RegularStaffTheme.Web.secondary) }
-                            Text(part.code ?? part.text ?? "").font(part.code != nil || part.mono == true ? .system(.footnote, design: .monospaced) : .subheadline)
+                            VStack(alignment: .leading, spacing: 2) {
+                                if let label = part.label, !label.isEmpty { Text(label).font(.footnote).foregroundStyle(RegularStaffTheme.Web.secondary) }
+                                Text(part.code ?? part.text ?? "").font(part.code != nil || part.mono == true ? .system(.footnote, design: .monospaced) : .subheadline)
+                            }
+                            .padding(.top, index > 0 && (parts[index - 1].row != nil || parts[index - 1].text != nil) ? 6 : 0)
                         }
                     }
                 }
@@ -117,9 +121,8 @@ struct PermissionCard: View {
                 else { Color.black }
             }
             if cut {
-                let count = parts.first { $0.code != nil }?.code?.components(separatedBy: "\n").count ?? 0
                 Button { rowTap?.hold(); withAnimation(animation) { all = true } } label: {
-                    Text(count > 1 ? "Show all \(count) lines" : "Show all").font(.footnote)
+                    Text("Show all").font(.footnote)
                         .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain).foregroundStyle(RegularStaffTheme.Web.secondary)
             }
@@ -132,29 +135,24 @@ struct PermissionCard: View {
         let file = title == "Change files" && (card == nil || card?.type == "subagent_ask")
         let branch = title.hasPrefix("Push to ") && (part.v == "New commits" || part.v == "Deleted")
         let item = file || branch || card?.type == "permission_change" || card?.isCommand == true
-        let lines = row.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
-        return VStack(alignment: .leading, spacing: 4) {
-            layout {
-                if item {
-                    HStack(spacing: 6) {
-                        if file { Image(systemName: "doc").accessibilityHidden(true) }
-                        if branch { Image(systemName: "arrow.triangle.branch").accessibilityHidden(true) }
-                        if card?.isCommand == true, part.v == "Key" { ConversationItemIcon(mark: .icon(.key), size: 16) }
-                        Text(branch ? String(lines[0]) : row)
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    Text(row).font(.footnote).foregroundStyle(RegularStaffTheme.Web.secondary)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { labelWidth = max(labelWidth, min($0, 110)) }
-                        .frame(minWidth: typeSize.isAccessibilitySize ? nil : labelWidth, alignment: .leading)
-                }
-                Text(part.value()).font(item ? .footnote : .subheadline)
-                    .foregroundStyle((file || branch) && part.v == "Deleted" ? RegularStaffTheme.Web.error : RegularStaffTheme.Web.text)
-                    .frame(maxWidth: item ? nil : .infinity, alignment: .leading)
+        return layout {
+            if item {
+                HStack(spacing: 6) {
+                    if file { Image(systemName: "doc").accessibilityHidden(true) }
+                    if branch { Image(systemName: "arrow.triangle.branch").accessibilityHidden(true) }
+                    if let service = part.serviceId { ConnectionIcon(service: service, name: row, size: 16) }
+                    else if card?.isCommand == true, part.v == "Key" { ConversationItemIcon(mark: .icon(.key), size: 16) }
+                    Text(row)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text(row).font(.footnote).foregroundStyle(RegularStaffTheme.Web.secondary)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { labelWidth = max(labelWidth, min($0, 110)) }
+                    .frame(minWidth: typeSize.isAccessibilitySize ? nil : labelWidth, alignment: .leading)
             }
-            if branch, lines.count == 2, !lines[1].isEmpty {
-                Text(String(lines[1])).font(.system(.footnote, design: .monospaced)).foregroundStyle(RegularStaffTheme.Web.secondary)
-            }
+            Text(part.value()).font(item ? .footnote : .subheadline)
+                .foregroundStyle((file || branch) && part.v == "Deleted" ? RegularStaffTheme.Web.error : RegularStaffTheme.Web.text)
+                .frame(maxWidth: item ? nil : .infinity, alignment: .leading)
         }.accessibilityElement(children: .combine)
     }
 

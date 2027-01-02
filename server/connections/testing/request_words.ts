@@ -82,8 +82,8 @@ export function check_request_words(): void {
   );
   expect(push.title).toBe('Push to oak/shop');
   expect(push.parts).toMatchObject([
-    { row: 'main\na1 → b2', v: 'New commits' },
-    { row: 'old\nc3', v: 'Deleted' },
+    { row: 'main', v: 'New commits' },
+    { row: 'old', v: 'Deleted' },
   ]);
   // Older apps still read the summary of a closed card.
   const words = (input: object, direct = false) => {

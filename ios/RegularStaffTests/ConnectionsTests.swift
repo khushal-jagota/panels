@@ -308,6 +308,15 @@ final class ConnectionsTests: XCTestCase {
                                .init(row: "old", v: "Deleted"), .init(code: "From now on, every file in shop")])
     }
 
+    func testScriptAccountCarriesItsServiceIconThroughTheSavedCard() throws {
+        let wire = #"{"title":"Run the script","parts":[{"row":"Shopify","v":"shop@example.com","service_id":"shopify"},{"row":"SHOP_TOKEN","v":"Key"}]}"#
+        let words = try APIClient.decoder().decode(ConnectionCardWords.self, from: Data(wire.utf8))
+        XCTAssertEqual(words.parts?.compactMap(\.serviceId), ["shopify"])
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        XCTAssertEqual(try APIClient.decoder().decode(ConnectionCardWords.self, from: encoder.encode(words)), words)
+    }
+
     func testACommandCardShowsItsTextAndAllowsOnlyThatCommand() throws {
         func card(_ runs: String, _ state: String) throws -> ConversationBody {
             let json = #"{"kind":"connection_card","card_id":"cc2","state":"\#(state)","words":{"title":"Let Regular Staff run the command “Check”","line":"If the command changes, it asks again.","detail":"It runs with full access.","settled":null},"delivery":null,"card":{"type":"command","approval_id":"a1","runs":"\#(runs)","name":"Check","text":"echo \u202Ehi","secret_names":[],"place":null,"counts_later":false,"accounts":[]}}"#

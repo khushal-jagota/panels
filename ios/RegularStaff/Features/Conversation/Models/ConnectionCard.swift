@@ -93,7 +93,7 @@ struct ConnectionCardWords: Equatable, Codable, Sendable {
 }
 
 struct PermissionPart: Equatable, Codable, Sendable {
-    var row, v, strong, text, label, code, date: String?
+    var row, v, strong, text, label, code, date, serviceId: String?
     var mono: Bool?
 
     static func agentRequest(title: String, detail: String?) -> [Self] {

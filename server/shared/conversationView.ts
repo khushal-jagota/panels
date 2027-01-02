@@ -478,6 +478,7 @@ export interface CardSubagent {
 }
 
 export interface ConnectionCardPart {
+  service_id?: string;
   row?: string;
   v?: string;
   strong?: string;

@@ -213,11 +213,8 @@ export function actionRequest(card: Extract<ConnectionCard, { type: 'action' }>)
     input.changes.every((c) => record(c) && typeof c.ref === 'string')
   ) {
     const { repository, changes, ...rest } = input;
-    const parts: ConnectionCardPart[] = changes.map(({ ref, before, after }) => ({
-      row:
-        visible(ref.replace(/^refs\/heads\//, '')) +
-        '\n' +
-        visible([before, after].filter(Boolean).join(' → ')),
+    const parts: ConnectionCardPart[] = changes.map(({ ref, after }) => ({
+      row: visible(ref.replace(/^refs\/heads\//, '')),
       v: after === null ? 'Deleted' : 'New commits',
     }));
     return {
@@ -244,14 +241,13 @@ export function cardParts(card: ConnectionCard): ConnectionCardPart[] {
     case 'command':
       return [
         ...card.accounts.map((account) => ({
+          service_id: account.service,
           row: visible(account.service_name),
           v: visible(account.account_name ?? account.account_id),
         })),
         ...card.secret_names.map((name) => ({ row: visible(name), v: 'Key' })),
         { code: visible(card.text) },
       ];
-    case 'script':
-      return [{ code: visible(card.script_id) }];
     case 'subagent_ask':
       return card.detail ? [{ code: visible(card.detail) }] : [];
     case 'permission_change':
