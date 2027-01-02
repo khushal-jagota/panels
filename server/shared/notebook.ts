@@ -99,9 +99,15 @@ export type FieldType =
     }
   /**
    * The other side of a field that links: the same links, stored once. A value of it changes like
-   * any other. A person can name, move or hide the field, and not change or delete it.
+   * any other. A person can name, move or hide the field, and not change or delete it. Without a
+   * name of its own, it has the live name of `list_id`.
    */
-  | { readonly is: 'link_back'; readonly field_id: string; readonly list_id: string };
+  | {
+      readonly is: 'link_back';
+      readonly field_id: string;
+      /** The list of the field that links. Only its pages stand here. Null: that field is a fact. */
+      readonly list_id: string | null;
+    };
 export interface ChoiceSettings {
   /** No two choices of a field have the same one. */
   readonly name: string;
@@ -132,6 +138,18 @@ export interface Field extends FieldSettings {
   /** It keeps its values and can come back. */
   readonly deleted: boolean;
 }
+/** The labels that a new home has. No code treats them in another way than one of a person. */
+export const FIRST_LABELS = {
+  person: 'c80ce780-a5f7-4510-adb6-f4fdedf46912',
+  company: '597cac47-ec7e-4bee-b1c8-654561ca199f',
+} as const;
+/** The facts that a new home has. */
+export const FIRST_FACTS = {
+  mail: 'cff1e712-41cc-4465-8d70-6cfdeb553c06',
+  phone: 'd1500a0e-d70c-4cda-9b03-8787e318b7ce',
+  birthday: 'a89a8007-87ef-4774-856f-e2d26928d120',
+  city: '189bda2a-0389-4759-9200-443601cfed7e',
+} as const;
 /** What a new field of the type money starts with. */
 export const FIRST_CURRENCY = 'EUR';
 /** Stands in place of a field id in a filter and a sort. */
@@ -238,7 +256,10 @@ export interface NewList extends ListSettings {
   readonly copy_of?: string;
 }
 
-/** What makes a thing of each kind. */
+/**
+ * What makes a thing of each kind. A deleted label keeps its pages, and they show none. They have it
+ * again when it comes back, but not a page that got another one since.
+ */
 interface Made {
   readonly page: NewPage;
   readonly list: NewList;
@@ -329,7 +350,10 @@ export interface PageInTree extends Ordered {
   readonly has_pages_inside: boolean;
 }
 export interface TreeAnswer {
-  /** A page at the top that stands in a list and has none inside is left out. */
+  /**
+   * A page at the top that stands in a list or has a label, and has none inside, is left out. It
+   * stands in that list, or in the one of its label.
+   */
   readonly pages: readonly PageInTree[];
 }
 

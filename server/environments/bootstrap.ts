@@ -2,6 +2,7 @@ import type { TransactionSql } from '../core/database/contracts.ts';
 import { randomUUID } from 'node:crypto';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { seed_the_boss, seed_shared_skills } from '../worker_types/shipped.ts';
+import { seed_first_labels } from '../notebook/index.ts';
 import { seed_starting_files } from '../starting_files/data.ts';
 import {
   initialize_notifications,
@@ -51,6 +52,7 @@ export function bootstrap_application(
   navigation.rebuild(tx);
   seed_shared_skills(tx);
   seed_starting_files(tx);
+  seed_first_labels(tx);
   seed_the_boss(tx);
   initialize_notifications(tx, 0);
   navigation.finalize(tx);

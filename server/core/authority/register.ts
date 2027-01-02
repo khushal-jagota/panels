@@ -26,6 +26,7 @@ import type { NavigationAuthority } from '../../navigation/contracts.ts';
 import type { ChatPreviews } from '../../files/chat_previews.ts';
 import type { HomeGitHubAccess } from '../../github/access.ts';
 import type { LiveSubscriptions } from '../../live_updates/registry.ts';
+import type { Things } from '../../things/index.ts';
 export interface AreaServices {
   /** Shared by the reads enabled in the server configuration. */
   readers?: DatabaseReaders;
@@ -36,6 +37,7 @@ export interface AreaServices {
   chatPreviews?: ChatPreviews;
   signalAuthority?: NavigationAuthority;
   live_subscriptions?: LiveSubscriptions;
+  things?: Things;
   allowsResourceKey?: (key: string) => boolean;
   github?: Pick<HomeGitHubAccess, 'pull_requests'>;
   database: Database;
