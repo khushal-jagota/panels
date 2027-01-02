@@ -2565,6 +2565,41 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270319_connection_cards_and_stall_indexes() {
+    const plan = (sql: ReadSql, query: string, params: readonly (string | number)[] = []) =>
+      sql.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`, [...params]).map((r) => r.detail);
+    return {
+      read: (sql) => ({
+        connection_cards_pending: plan(
+          sql,
+          "SELECT card_id,updated_at,body FROM connection_cards WHERE json_extract(body,'$.state')='pending' ORDER BY card_id",
+        ),
+        connection_cards_conversation_pending: plan(
+          sql,
+          "SELECT * FROM connection_cards WHERE conversation_id=? AND json_extract(body,'$.state')='pending' ORDER BY created_at,rowid",
+          ['conv_1'],
+        ),
+        connection_cards_running_outcome: plan(
+          sql,
+          "SELECT * FROM connection_cards WHERE json_extract(body,'$.card.outcome')='running'",
+        ),
+        stall_findings_open: plan(
+          sql,
+          'SELECT * FROM stall_findings WHERE cleared_at_ms IS NULL ORDER BY finding_key',
+        ),
+      }),
+      expected: {
+        connection_cards_pending: ['SCAN connection_cards USING INDEX connection_cards_pending'],
+        connection_cards_conversation_pending: [
+          'SEARCH connection_cards USING INDEX connection_cards_conversation_pending (conversation_id=?)',
+        ],
+        connection_cards_running_outcome: [
+          'SCAN connection_cards USING INDEX connection_cards_running_outcome',
+        ],
+        stall_findings_open: ['SCAN stall_findings USING INDEX stall_findings_open'],
+      },
+    };
+  },
   ts_20270306_chief_changes(tx) {
     // A script that the User turned off stays off by the User.
     if (tx.get("SELECT 1 FROM sqlite_schema WHERE name='watch_scripts'"))

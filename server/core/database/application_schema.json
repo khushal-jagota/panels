@@ -202,6 +202,9 @@
     "CREATE INDEX command_runs_ticket ON command_runs(ticket_id)",
     "CREATE INDEX command_runs_unfinished ON command_runs(attempt_id) WHERE ended_at_ms IS NULL",
     "CREATE INDEX connection_cards_conversation ON connection_cards(conversation_id)",
+    "CREATE INDEX connection_cards_conversation_pending ON connection_cards(conversation_id, created_at) WHERE json_extract(body,'$.state')='pending'",
+    "CREATE INDEX connection_cards_pending ON connection_cards(card_id, created_at) WHERE json_extract(body,'$.state')='pending'",
+    "CREATE INDEX connection_cards_running_outcome ON connection_cards(card_id) WHERE json_extract(body,'$.card.outcome')='running'",
     "CREATE INDEX connection_keys_name ON connection_keys(name)",
     "CREATE INDEX conversation_ask_latest ON conversation_events(conversation_id,sequence) WHERE kind IN ('permission_asked','user_input_requested')",
     "CREATE INDEX conversation_event_boundary ON conversation_events(conversation_id,kind,sequence,\n      json_extract(payload,'$.sender.kind'),json_extract(payload,'$.sender_label'),json_extract(payload,'$.ending'))\n      WHERE kind IN ('prompt','turn_ended')",
@@ -295,6 +298,7 @@
     "CREATE UNIQUE INDEX preview_one_live_ticket ON ticket_application_previews(ticket_id) WHERE state != 'ended'",
     "CREATE UNIQUE INDEX project_main_repository ON project_repositories(project_id) WHERE ticket_use='main'",
     "CREATE INDEX schedules_due ON manager_schedules(next_at) WHERE next_at IS NOT NULL",
+    "CREATE INDEX stall_findings_open ON stall_findings(finding_key) WHERE cleared_at_ms IS NULL",
     "CREATE UNIQUE INDEX ticket_step_attempts_open ON ticket_step_attempts(ticket_id) WHERE state!='closed'",
     "CREATE INDEX ticket_step_attempts_ticket ON ticket_step_attempts(ticket_id, attempt_id)",
     "CREATE INDEX ticket_step_attempts_working ON ticket_step_attempts(state) WHERE state IN ('queued','active')",
@@ -413,5 +417,5 @@
     "CREATE TRIGGER ticket_search_update_recap AFTER UPDATE OF recap ON tickets\n        WHEN old.recap IS NOT new.recap BEGIN\n        DELETE FROM ticket_search WHERE rowid=(SELECT id*4+1 FROM ticket_search_documents WHERE ticket_id=new.id);\n        INSERT INTO ticket_search(rowid,body) SELECT d.id*4+1,new.recap FROM ticket_search_documents d WHERE d.ticket_id=new.id;\n      END",
     "CREATE TRIGGER ticket_search_update_title AFTER UPDATE OF title ON tickets\n        WHEN old.title IS NOT new.title BEGIN\n        DELETE FROM ticket_search WHERE rowid=(SELECT id*4+0 FROM ticket_search_documents WHERE ticket_id=new.id);\n        INSERT INTO ticket_search(rowid,body) SELECT d.id*4+0,new.title FROM ticket_search_documents d WHERE d.ticket_id=new.id;\n      END"
   ],
-  "alembicRevision": "ts_20270318_hot_partial_indexes"
+  "alembicRevision": "ts_20270319_connection_cards_and_stall_indexes"
 }
