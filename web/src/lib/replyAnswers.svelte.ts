@@ -1,3 +1,4 @@
+import { submittedFields } from "./htmlAnswers";
 import { SvelteMap } from "svelte/reactivity";
 import { answersIn, answersSent, linkedAnswers, pageAnswers } from "./htmlAnswersKept.svelte";
 import type { ComposerSendContext } from "./conversation/attachmentUploads/contracts";
@@ -32,7 +33,7 @@ export function replyAnswers(conversationId: string | null, only?: readonly numb
     const answers = answersIn(scope, page);
     const kept = pageAnswers(scope, page);
     if (!kept || !answers.text || answers.sent === answers.text) return [];
-    return [{ ...source, ...answers, fields: kept.fields }];
+    return [{ ...source, ...answers, fields: submittedFields(kept) }];
   });
   const pages = tiles.flatMap(({ sequence, place, fields }) =>
     sequence === undefined || place === undefined ? [] : [{ sequence, place, fields }],

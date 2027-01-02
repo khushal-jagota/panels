@@ -137,7 +137,7 @@
       if (field.isContentEditable) field.append(words);
       else field.value += words;
       sayPressed({ edited: true });
-      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.dispatchEvent(new CustomEvent("input", { bubbles: true, detail: "regularStaffDictation" }));
       field.dispatchEvent(new Event("change", { bubbles: true }));
       break;
     }
