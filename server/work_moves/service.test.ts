@@ -1,3 +1,4 @@
+import { FIRST_PERSON } from '../core/authority/person.ts';
 import { record_commands, workflow_commands } from '../command_approvals/data.ts';
 import { registerArea } from '../core/authority/register.ts';
 import { IN_PROCESS_REQUEST_CONTEXT } from '../core/authority/identity.ts';
@@ -906,7 +907,12 @@ test('browser operation returns before the move, survives reread, rejects duplic
     config,
     clock: buildClock(config),
     conversationSystem: services.system,
-    identity: () => ({ principal: OWNER, conversationId: null }),
+    identity: () => ({
+      principal: OWNER,
+      conversationId: null,
+      who: FIRST_PERSON,
+      for_whom: null,
+    }),
   });
   try {
     const payload = {

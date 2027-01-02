@@ -90,6 +90,17 @@ function passes_permissions(path: string, text: string, imported: boolean): bool
   );
 }
 
+/** Each of these folders of `server/` has one door, its `index.ts`. */
+const modules_with_one_door = ['things'];
+function goes_around_a_door(path: string, text: string): boolean {
+  const [, name, file] = /['"`](?:\.{1,2}\/)+(\w+)\/([\w/.-]+\.ts)['"`]/.exec(text) ?? [];
+  return (
+    modules_with_one_door.includes(name!) &&
+    file !== 'index.ts' &&
+    !path.startsWith(`server/${name}/`)
+  );
+}
+
 /** A read for a page in the main line. While it runs, every screen and agent waits. */
 function reads_page_in_main_line(path: string, text: string): boolean {
   if (/\.test\.ts$|\/testing\//.test(path)) return false;
@@ -161,6 +172,8 @@ export function native_style_findings(diff: string): Finding[] {
       add(
         'Go through Connections: run or use in service.ts, SavedKeys in keys/index.ts, waiting.ts, connected.ts or home_files.ts.',
       );
+    if ((imported || /^\s*[^'"`+]*\bimport\(/.test(text)) && goes_around_a_door(path, text))
+      add('Import this module through its index.ts. That file is its one door.');
     if (fake_python_error_name.test(text))
       add('Use native error classes instead of Python error-name assignments or branches.');
     if (imported && /['"]koffi(?:\/[^'"]*)?['"]/.test(text) && path !== flock_owner)
