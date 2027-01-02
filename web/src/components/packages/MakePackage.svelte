@@ -11,7 +11,7 @@
   /* The card that makes a package. The person chooses a Manager, and the chat of that Manager opens
      with the request in the composer. The person sends it. */
   let { managers }: { managers: readonly { id: string; title: string }[] } = $props();
-  const REQUEST = "Turn yourself into a package.";
+  const REQUEST = "Write a draft so other people can hire a Manager that works like you.";
   const id = $props.id();
   let open = $state(false);
   let card = $state<HTMLButtonElement | null>(null);
@@ -39,7 +39,7 @@
 <svelte:window onpointerdown={outside} />
 
 <button type="button" class="make make-package" bind:this={card} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} data-make-package data-avatar-gaze onclick={() => { open = !open; }}>
-  <span class="text"><span class="name">Make your own package</span><span class="line">Ask a Manager to turn itself into one.</span></span>
+  <span class="text"><span class="name">Share a Manager</span><span class="line">Choose one of your Managers to prepare a draft for others to hire.</span></span>
   <span class="crew">{#each managers.slice(0, 3) as manager (manager.id)}<FeltAvatar owner={{ kind: "manager", id: manager.id }} size={84} role="hero" />{/each}</span>
 </button>
 {#if open}
