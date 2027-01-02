@@ -496,7 +496,9 @@ export class Selection {
           condition =
             "AND kind IN ('prompt','turn_ended') AND " +
             (kind === 'prompt'
-              ? "(json_extract(payload,'$.sender.kind') IS NOT NULL OR json_extract(payload,'$.sender_label')='owner' OR json_extract(payload,'$.step_decisions') IS NOT NULL)"
+              ? "(json_extract(payload,'$.sender.kind') IS NOT NULL OR json_extract(payload,'$.sender_label')='owner' OR json_extract(payload,'$.step_decisions') IS NOT NULL" +
+                (lens === 'team' ? " OR json_extract(payload,'$.memory_pages') IS NOT NULL" : '') +
+                ')'
               : "json_extract(payload,'$.ending')<>'completed'");
       }
       const parameters = [this.id, kind, sequence];

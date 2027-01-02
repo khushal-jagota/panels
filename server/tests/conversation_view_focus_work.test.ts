@@ -291,6 +291,19 @@ test('Focus and Team seeks in both directions match a full walk of the visibilit
       false,
       true,
     ],
+    ...[0, 1, 2].map((memory_pages): (typeof cases)[number] => [
+      'prompt',
+      {
+        sender_label: 'Regular Staff',
+        system_generated: true,
+        memory_pages,
+        content: [{ piece: 'text', text: 'From the memory' }],
+        mode: 'queue',
+      },
+      false,
+      false,
+      true,
+    ]),
     // Worker step openers: Focus shows the owner's decisions with a note, and no brief.
     ['prompt', opener([decision(owner, 'Make it one line.')]), false, true],
     ['prompt', opener([decision(chief, 'Make it one line.')]), false, false],

@@ -170,11 +170,12 @@ function from_agent(payload: { sender: Principal | null }) {
 }
 /**
  * Whether Team shows this event. Team is Focus with the messages between this agent and other
- * agents, and the decisions this agent made. Decisions it received keep Focus's rule.
+ * agents, memory updates, and the decisions this agent made. Decisions it received keep Focus's rule.
  */
 export function in_team(payload: ConversationEventPayload, subagent = false): boolean {
   switch (payload.kind) {
     case 'prompt':
+      if (payload.memory_pages !== null) return true;
       if (is_worker_step_opener(payload)) return in_focus(payload);
       return from_owner(payload) || from_agent(payload);
     case 'prompt_delivery_refused':

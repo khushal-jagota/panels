@@ -103,7 +103,7 @@ Regular Staff asks GBrain when a message goes to an agent. The same place does t
 
 GBrain chooses by names and titles, without a model. It sees the last 4 turns, and after a compaction the last 20. For a Worker step it sees the title, the Brief and the decision notes, but not the guide, whose capital letters hide the names of the work. A notice from Regular Staff and a slash command bring nothing with them.
 
-The text goes beside the message with the mark "From the memory" and says that it is data and that nobody says it. Its row in the chat is from Regular Staff, never from the User, so the notes can leave it out: `memory_pages` in the row holds the number of pages. Full shows the line "The memory added 2 pages", which opens. Focus and Team do not show it.
+The text goes beside the message with the mark "From the memory" and says that it is data and that nobody says it. Its row in the chat is from Regular Staff, never from the User, so the notes can leave it out: `memory_pages` in the row holds the number of pages. Team and Full show a closed line that opens. It says "The memory added how to work with you" for zero pages, "The memory added 1 page" for one page, or the page count for more. Focus hides it.
 
 **Text from outside does not come by itself.** Any person can write a mail or a message. GBrain keeps each account, link and Mac source apart from the memory's own notes. It chooses pages only from the own notes, and what it reads in a mail stays with that mail. So mail, Slack, calls, events, posts, messages and contacts come only with a search. An agent that found such a page can save a note from it, and that note can come. `package_proof.ts` checks this with each GBrain version.
 
