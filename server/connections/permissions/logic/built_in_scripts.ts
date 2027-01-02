@@ -7,6 +7,7 @@
  * so a person who knows the service must add each one here. A `*` stands for one part of the path,
  * and a `#` for one part with only digits.
  */
+import { google_calendar_reads } from '../../../calendar/services/google/reads.ts';
 import { mutations } from '../../../core/graphql.ts';
 import { is_record } from '../../../core/records.ts';
 
@@ -98,7 +99,10 @@ const BUILT_IN_SCRIPTS: Readonly<
     reads: { imessage: { direct: ['/v1/contacts/changes'] } },
   },
   // The copy of the calendars at home. Each folder in `server/calendar/services` names its reads.
-  calendar: { own_switch: false, reads: { googlecalendar: {}, outlook_calendar: {} } },
+  calendar: {
+    own_switch: false,
+    reads: { googlecalendar: google_calendar_reads, outlook_calendar: {} },
+  },
 };
 
 /** Has a switch of its own on the page of the account, so the list of scripts leaves it out. */

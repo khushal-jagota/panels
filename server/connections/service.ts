@@ -262,7 +262,8 @@ export class ConnectionOperations {
         if (answer.signed_out) return failed(SIGNED_OUT, answer.reason);
         throw new PlannerError('agent_forbidden', answer.reason);
       }
-      if (!('principal' in ctx)) return await this.perform(answer.permit);
+      if (!('principal' in ctx))
+        return await this.perform(answer.permit, null, undefined, ctx.built_in === 'calendar');
       const result = await this.perform_for_agent(answer.permit, ctx);
       return await this.files.hand_over(ctx.principal, result, !messaging);
     });
@@ -372,6 +373,7 @@ export class ConnectionOperations {
     permit: Permit,
     late: RequestContext | null = null,
     owner = late?.principal,
+    home_calendar = false,
   ): Promise<ActionResult> {
     const { client } = this.runtime;
     const { actions, input } = permit;
@@ -389,6 +391,7 @@ export class ConnectionOperations {
       name,
       name === null ? input : this.files.without_shown_name(input),
       () => this.only_reads({ account: row.account_id, tool: name, input }),
+      home_calendar,
     );
     if (!outcome) return result;
     // The service already answered, so a fault here must not hide that.
