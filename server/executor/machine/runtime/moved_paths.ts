@@ -16,7 +16,6 @@ import {
 } from '../../../installation/saved_paths.ts';
 import { plist_environment, unit_environment } from '../../../installation/service_definition.ts';
 import { account_folders, LOGIN_FOLDERS, SAVED_SESSIONS } from '../login_folders/index.ts';
-import { with_new_names } from './installation_move.ts';
 
 const HOMES = BUILT_IN_DRIVERS.flatMap(({ manifest: { home }, ...driver }) =>
   home ? [{ kind: String(driver.driver_kind), home, saved_paths: driver.saved_paths }] : [],
@@ -125,8 +124,11 @@ export function change_machine_paths(
 function entry_changes(root: string, move: NameChange): NameChange[] {
   return account_folders(join(root, LOGIN_FOLDERS)).flatMap(({ program, folder }) => {
     const names = PROGRAMS.find(({ kind }) => kind === program)?.saved.keychain_entries;
-    const now = names?.(with_new_names(folder, [move])) ?? [];
-    return (names?.(folder) ?? []).map((from, index) => ({ from, to: now[index]! }));
+    const now = names?.(with_exact_paths(folder, [move])) ?? [];
+    // A machine beside the home keeps its folder. An entry with one name would be its own copy, and go.
+    return (names?.(folder) ?? [])
+      .map((from, index) => ({ from, to: now[index]! }))
+      .filter(({ from, to }) => from !== to);
   });
 }
 type KeychainWay = 'stay' | 'copy';
