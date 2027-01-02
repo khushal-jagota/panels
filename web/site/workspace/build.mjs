@@ -9,6 +9,10 @@ const root = fileURLToPath(new URL(".", import.meta.url));
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 
 export async function workspace(files) {
+  // Office chooses the picture at runtime. Add iPhone shows the Boss in both themes.
+  for (const name of ["boss-day.webp", "boss-night.webp"]) {
+    files.set(`pictures/${name}`, readFileSync(new URL(`../../../assets/setup-office/${name}`, import.meta.url)));
+  }
   const sidebar = "../../../server/sidebar/";
   for (const dir of readdirSync(new URL(sidebar, import.meta.url), { withFileTypes: true })) {
     if (!dir.isDirectory()) continue;

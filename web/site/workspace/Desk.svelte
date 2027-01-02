@@ -489,7 +489,7 @@
 
 <svelte:window onclick={intercept} />
 <QueryClientProvider {client}>
-  {#if addIPhone.phase !== "closed"}<AddIPhone />{/if}
+  {#if addIPhone.phase !== "closed"}<AddIPhone pictureRoot="./pictures" />{/if}
   <div class="shell">
     <main class="shell-content">
       <BoardRoute
