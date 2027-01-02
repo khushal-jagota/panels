@@ -23,16 +23,14 @@ let current: Visit | undefined;
 
 export const groupVisitId = writable<string>();
 
-export function changedGroupVisit(): boolean {
-  const stamp = history.state?.groupVisit;
-  return !!current && stamp !== current.id && visits.get(stamp)?.page === current.page;
+export function changedGroupVisit(stamp: string | undefined): boolean {
+  return !!current && !!stamp && stamp !== current.id && visits.get(stamp)?.page === current.page;
 }
 
-export function visitGroups(page: string): void {
+export function visitGroups(page: string, stamp?: string): string | undefined {
   if (page !== "chief" && !page.startsWith("manager:")) { current = undefined; return; }
-  const stamp = history.state?.groupVisit;
-  const saved = visits.get(stamp);
-  if (saved?.page === page) current = saved;
+  const saved = stamp && visits.get(stamp);
+  if (saved && saved.page === page) current = saved;
   else if (current?.page !== page) {
     // History survives a reload, but choices live only in this document.
     const id = `${performance.timeOrigin}:${visits.size}`;
@@ -40,7 +38,7 @@ export function visitGroups(page: string): void {
     visits.set(id, current);
   }
   groupVisitId.set(current.id);
-  if (stamp !== current.id) history.replaceState({ ...history.state, groupVisit: current.id }, "");
+  return current.id;
 }
 
 export function groupsOn(page: string): GroupVisit | undefined {
