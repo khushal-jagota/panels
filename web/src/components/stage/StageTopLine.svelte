@@ -26,6 +26,21 @@
     return found.filter(element => !found.some(other => other !== element && other.contains(element)));
   }
 
+  function visibleTitleText(node: Node): string {
+    if (node.nodeType === Node.TEXT_NODE) return node.nodeValue ?? "";
+    if (!(node instanceof Element)) return "";
+    const tag = node.tagName;
+    if (tag === "BR") return " ";
+    if (tag === "SCRIPT" || tag === "STYLE" || tag === "TEMPLATE" || tag === "INPUT" || tag === "TEXTAREA") return "";
+    if (node instanceof HTMLElement && (node.hidden || node.style.display === "none" || node.style.visibility === "hidden")) return "";
+    let out = "";
+    for (const child of node.childNodes) {
+      const part = visibleTitleText(child);
+      if (part) out += out && (child instanceof Element && (child.tagName === "DIV" || child.tagName === "P" || child.tagName === "LI")) ? ` ${part}` : part;
+    }
+    return out;
+  }
+
   function label(control: HTMLElement): string {
     return control.getAttribute("aria-label") || control.textContent?.trim() || "Action";
   }
@@ -85,7 +100,7 @@
     let sight: IntersectionObserver | null = null;
     let frame = 0;
     const readText = () => {
-      const text = title?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+      const text = title ? visibleTitleText(title).replace(/\s+/g, " ").trim() : "";
       if (stageTopLineName.text !== text) stageTopLineName.text = text;
     };
     const follow = () => {
