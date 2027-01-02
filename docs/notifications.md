@@ -15,6 +15,11 @@ A push provider accepting a message does not count. After the five-minute Web Pu
 the next pass tries again. A desktop stream also gets outstanding reminders on reconnect.
 The iPhone gets the words once and sends no display receipt.
 
+Every browser that receives the push shows it before contacting the home. A display receipt
+stops retries at the home. Other browsers still show pushes already in transit. If the home
+reports withdrawal in its reply, the browser closes the alert immediately. It can flash briefly.
+If the receipt fails, the alert stays visible and a waiting reminder can arrive again.
+
 Each send of a new reminder gets a unique tag. Replacement and `withdraw_reminder(tx, name)`
 retire the previous tag, so late receipts cannot clear a replacement. Desktop streams get the
 active tags. An open browser checks visible reminders on the existing change signal and closes

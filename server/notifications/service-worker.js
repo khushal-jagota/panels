@@ -81,13 +81,7 @@ function buttonUrl(value) {
 
 async function show(payload) {
   const reminder = isReminder(payload);
-  const endpoint = '/api/notifications/desktop/reminders/' + encodeURIComponent(payload.tag);
-  if (reminder) {
-    const response = await fetch(endpoint);
-    if (!response.ok) return;
-    const { active, shown } = await response.json();
-    if (!active || shown) return;
-  }
+  // Every push must display, even if another device already acknowledged it.
   const button = reminder && buttonUrl(payload.button?.url);
   await self.registration.showNotification(payload.title, {
     body: payload.body,
@@ -104,8 +98,9 @@ async function show(payload) {
   for (const client of await self.clients.matchAll({ type: 'window', includeUncontrolled: true })) {
     client.postMessage('reminder-shown');
   }
-  const receipt = await fetch(endpoint + '/shown', { method: 'PUT' });
-  if (receipt.ok && !(await receipt.json()).active) {
+  const endpoint = '/api/notifications/desktop/reminders/' + encodeURIComponent(payload.tag);
+  const receipt = await fetch(endpoint + '/shown', { method: 'PUT' }).catch(() => null);
+  if (receipt?.ok && (await receipt.json()).active === false) {
     // Withdrawal can race the display, after the last open tab checked its notifications.
     for (const item of await self.registration.getNotifications({ tag: payload.tag })) item.close();
   }

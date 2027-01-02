@@ -101,8 +101,36 @@ test('the browser reports display after success, closes a concurrent withdrawal 
     ok: true,
     json: async () => ({ active: !options }),
   }));
+  const dispatch = browser(
+    await service_worker_script(),
+    fetch,
+    showNotification,
+    openWindow,
+    close,
+  );
+  const push = () => dispatch('push', { data: { json: () => payload } });
+  await expect(push()).rejects.toThrow('no permission');
+  expect(fetch).not.toHaveBeenCalled();
+  await push();
+  expect(fetch).toHaveBeenLastCalledWith(expect.stringMatching(/\/shown$/), { method: 'PUT' });
+  expect(close).toHaveBeenCalledOnce();
+  const options = showNotification.mock.lastCall![1];
+  expect(options.actions).toEqual([{ action: 'open', title: 'Join' }]);
+  const notification = { ...options, close };
+  await dispatch('notificationclick', { notification, action: 'open' });
+  await dispatch('notificationclick', { notification, action: '' });
+  expect(openWindow.mock.calls).toEqual([[reminder.button.url], ['/' + reminder.route]]);
+});
+
+function browser(
+  script: string,
+  fetch: unknown,
+  showNotification: unknown,
+  openWindow = vi.fn(),
+  close = vi.fn(),
+) {
   const handlers: Record<string, (event: unknown) => void> = {};
-  runInNewContext(await service_worker_script(), {
+  runInNewContext(script, {
     URL,
     fetch,
     Notification: { maxActions: 1 },
@@ -118,16 +146,37 @@ test('the browser reports display after success, closes a concurrent withdrawal 
   function dispatch(type: string, event: object) {
     return new Promise<void>((resolve) => handlers[type]({ ...event, waitUntil: resolve }));
   }
-  const push = () => dispatch('push', { data: { json: () => payload } });
-  await expect(push()).rejects.toThrow('no permission');
-  expect(fetch).toHaveBeenCalledTimes(1);
-  await push();
-  expect(fetch).toHaveBeenLastCalledWith(expect.stringMatching(/\/shown$/), { method: 'PUT' });
-  expect(close).toHaveBeenCalledOnce();
-  const options = showNotification.mock.lastCall![1];
-  expect(options.actions).toEqual([{ action: 'open', title: 'Join' }]);
-  const notification = { ...options, close };
-  await dispatch('notificationclick', { notification, action: 'open' });
-  await dispatch('notificationclick', { notification, action: '' });
-  expect(openWindow.mock.calls).toEqual([[reminder.button.url], ['/' + reminder.route]]);
+
+  return dispatch;
+}
+
+test('each browser displays the same push before contacting the home, even when receipts fail', async () => {
+  const script = await service_worker_script();
+  const payload = { ...reminder, route: '/' + reminder.route, tag: 'reminder:call' };
+  const data = { json: () => payload };
+  let shown = false;
+  const home = vi.fn(async (_url: string, options?: { method: string }) => {
+    if (options?.method === 'PUT') shown = true;
+    return { ok: true, json: async () => ({ active: true, shown }) };
+  });
+  const first = vi.fn();
+  const second = vi.fn();
+  await browser(script, home, first)('push', { data });
+  expect(shown).toBe(true);
+  await browser(script, home, second)('push', { data });
+  expect(first).toHaveBeenCalledOnce();
+  expect(second).toHaveBeenCalledOnce();
+  expect(first).toHaveBeenCalledBefore(home);
+  for (const failure of [
+    async () => {
+      throw new Error('offline');
+    },
+    async () => ({ ok: false, status: 502 }),
+  ]) {
+    const display = vi.fn();
+    const request = vi.fn(failure);
+    await browser(script, request, display)('push', { data });
+    expect(display).toHaveBeenCalledOnce();
+    expect(display).toHaveBeenCalledBefore(request);
+  }
 });
