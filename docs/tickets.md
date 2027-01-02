@@ -119,7 +119,7 @@ Only a pending proposal requests review. The User sees it in [Review](review.md)
 
 ## An agent as Reviewer
 
-An agent that did not do the work can review a stage. The choice names a backend, an account, a model and a reasoning level. At upgrade, a review in progress keeps its conversation account. Other saved reviews, including repair stages and Worker types, keep the account they used at upgrade. Everyone who can choose a Reviewer can choose an agent, and there is no default one. A [Worker type](worker-types.md) can also name one for a stage.
+An agent that did not do the work can review a stage. The choice names a backend, an account, a model and a reasoning level. A new review or repair stage without the account cannot start. At upgrade, a review in progress keeps its conversation account. Other saved reviews, including repair stages and Worker types, keep the account they used at upgrade. Everyone who can choose a Reviewer can choose an agent, and there is no default one. A [Worker type](worker-types.md) can also name one for a stage.
 
 When the proposal waits, the mover starts the agent in its own conversation, on the Ticket's machine and in the Ticket's folder. The first message holds the instructions of the stage, the proposal, the review questions and the note. The agent can read what it wants. It must change nothing, but only the message says so. Each proposal gets a new agent, so an agent never judges its own earlier advice. There is no limit on the rounds.
 

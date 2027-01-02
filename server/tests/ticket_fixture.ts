@@ -198,7 +198,7 @@ export function manager(db: Database, title: string): string {
   const id = `si_test_${serial++}`;
   db.write((tx) =>
     tx.run(
-      "INSERT INTO managers(id,title,project_id,manager_backend,manager_model,created_at,updated_at) VALUES (?,?,'project_vylo','codex','sample-primary',?,?)",
+      "INSERT INTO managers(id,title,project_id,manager_backend,manager_model,manager_account_id,created_at,updated_at) VALUES (?,?,'project_vylo','codex','sample-primary','codex',?,?)",
       [id, title, now, now],
     ),
   );

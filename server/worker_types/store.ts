@@ -190,7 +190,10 @@ export function stage_from_author(raw: unknown): StageDefinition {
   const repairs = parsed.after_fail && parsed.after_fail !== 'repair' ? parsed.after_fail : [];
   for (const { reviewer } of [parsed, ...repairs]) {
     const agent = reviewer && agentReviewerChoice(reviewer);
-    if (agent) require_non_worker_backend(agent.backend_key);
+    if (agent) {
+      require_non_worker_backend(agent.backend_key);
+      if (!agent.account_id) fail('Choose an account for the agent Reviewer.');
+    }
   }
   if (structure === undefined && design === undefined) return parsed;
   if (parsed.gating_field === null)

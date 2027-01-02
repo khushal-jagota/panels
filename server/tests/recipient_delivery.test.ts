@@ -1410,7 +1410,7 @@ test('owner read-through applies when an accepted reply lands or is refused late
     });
     const manager = f.database.write((tx) => {
       tx.run(
-        "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-manager','high')",
+        "INSERT INTO manager_launch_defaults(singleton,employee_account_id,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','codex','sample-manager','high')",
       );
       return create_manager(tx, { title: 'Garden', project_id: null, clock });
     });
@@ -1602,7 +1602,7 @@ test('the Chief door makes each app body whole against what runs', async () => {
     sign_in(saved.employee_backend);
     const gardener = f.database.write((tx) => {
       tx.run(
-        "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-manager','high')",
+        "INSERT INTO manager_launch_defaults(singleton,employee_account_id,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','codex','sample-manager','high')",
       );
       return create_manager(tx, { title: 'Garden', project_id: null, clock });
     });
