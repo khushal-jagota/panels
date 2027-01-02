@@ -54,6 +54,7 @@ import { original_lines } from './guidance.ts';
 import { LearningQueue } from './queue.ts';
 import { json_answer } from './json_question.ts';
 import { filesRoot } from '../../files/logic/paths.ts';
+import { static_page } from './html.ts';
 import { proposal_text } from './files.ts';
 import { Learning } from './learning.ts';
 import { home_with_two_accounts } from './testing/two_accounts.ts';
@@ -2630,3 +2631,74 @@ async function filer_has_web_tools() {
   expect(seen_web.filter((entry) => entry.kind === 'other').every((e) => !e.web)).toBe(true);
   expect(pages.get('concepts/slideshow-ads')).toContain('Short captions.');
 }
+
+test('the offline fallback reads HTML text without script, style or attribute contents', () => {
+  expect(
+    static_page(
+      '<head><title>Tab</title></head><style>body{color:red}</style><p onclick="go()">Oak &amp; ash</p><script>hidden()</script><div hidden>Secret</div><p>Elm</p>',
+    ),
+  ).toBe('Oak & ash\nElm');
+});
+
+// A checkpoint can leave only the middle of a page and an unrelated remark.
+test('filing keeps long page text and replaces old HTML parts before a retry', async () => {
+  const trial = learning_with(() => READING);
+  const id = add_invented_ticket(
+    trial.database,
+    ticket({ proposals: { what_changes: '[Garden](artifacts/garden.html)' } }),
+  );
+  const folder = join(filesRoot(fixture_path(trial.database), 'ticket'), id, 'artifacts');
+  mkdirSync(folder, { recursive: true });
+  const html =
+    '<p>Plants &amp; trees</p><!--' +
+    'private implementation '.repeat(7000) +
+    '--><p>' +
+    'Apple tree. '.repeat(6000) +
+    'Last pear.</p>';
+  writeFileSync(join(folder, 'garden.html'), html);
+  const queue = new LearningQueue(trial.database);
+  const work = { kind: 'ticket' as const, subject_id: id, moment: String(START - 3600) };
+  queue.add(work, START);
+  const reading = await trial.learning.read_note(queue.next(START)[0]!, 'UTC');
+  await trial.learning.save_note(reading);
+  const stored = JSON.stringify([...trial.originals]);
+  const sent_parts = reading.points
+    .filter((point) => point.includes('"page_text":true'))
+    .map((point) => JSON.parse(point.split('\n')[2]!).text);
+  expect(sent_parts).toHaveLength(2);
+  for (const copy of [stored, sent_parts.join('')]) {
+    expect(copy).toContain('Plants & trees');
+    expect(copy).toContain('Last pear.');
+    expect(copy).not.toContain('private implementation');
+    expect(copy.match(/Apple tree\./g)).toHaveLength(6000);
+  }
+  const note = reading.draft!.slug;
+  const path = 'artifacts/garden.html';
+  const label = 'Garden';
+  const data = { path, label, text: html };
+  trial.originals.set('proposal-what_changes-2-1', data);
+  const part = { path, result: label, part: 2, total: 4, text: html.slice(64000, 128000) };
+  queue.file(
+    work,
+    START,
+    note,
+    [],
+    [
+      '### Thing 1\nKeep this remark.',
+      '### Thing 2\nFinished work. Attribute to the document.\n' + JSON.stringify(part),
+    ],
+    {},
+  );
+  trial.database.write((tx) =>
+    tx.run("UPDATE learning_work SET state='set_aside',attempts=5 WHERE subject_id=?", [id]),
+  );
+  await trial.work_after();
+  const sent = trial.asked
+    .filter((q) => q.use)
+    .map((q) => q.text)
+    .join(' ');
+  expect(sent).toContain('Keep this remark.');
+  expect(sent).toContain('Last pear.');
+  expect(sent).not.toContain('private implementation');
+  expect(trial.state(id)).toMatchObject({ state: 'done' });
+});
