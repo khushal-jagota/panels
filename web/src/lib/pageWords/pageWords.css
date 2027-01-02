@@ -1,0 +1,55 @@
+/* The text itself. ProseMirror draws it, so a component cannot scope these rules. */
+.page-words .tiptap { position:relative; min-height:28px; outline:0; color:var(--tone-primary); font:400 var(--type-body)/24px var(--font-ui); white-space:pre-wrap; white-space:break-spaces; overflow-wrap:break-word; font-variant-ligatures:none; }
+.page-words .tiptap > * { margin:0; }
+.page-words .tiptap > * + * { margin-top:2px; }
+.page-words .tiptap p { margin:0; }
+.page-words .tiptap > p { padding:3px 0; }
+.page-words .tiptap :is(h1, h2, h3) { margin-bottom:0; padding:3px 0; color:var(--tone-strong); font-weight:600; letter-spacing:-.01em; }
+.page-words .tiptap h1 { margin-top:28px; font-size:var(--page-reading); line-height:30px; }
+.page-words .tiptap h2 { margin-top:24px; font-size:18px; line-height:26px; }
+.page-words .tiptap h3 { margin-top:18px; font-size:var(--type-page-section); line-height:24px; }
+.page-words .tiptap > :first-child { margin-top:0; }
+.page-words .tiptap strong { color:var(--tone-strong); font-weight:600; }
+.page-words .tiptap code { padding:1px 4px; border:0; border-radius:var(--radius-sm); background:var(--surface-code); color:inherit; font-family:var(--font-mono); font-size:var(--type-small); }
+.page-words .tiptap pre { padding:12px 16px; border:0; border-radius:var(--radius-lg); background:var(--surface-recessed); overflow-x:auto; white-space:pre; }
+.page-words .tiptap pre code { padding:0; background:none; line-height:20px; white-space:inherit; }
+.page-words .tiptap blockquote { margin:4px 0; padding-left:14px; border-left:2px solid rgb(var(--lift-rgb) / 22%); color:var(--tone-secondary); }
+.page-words .tiptap hr { height:0; margin:18px 0; border:0; border-top:1px solid var(--border-color); }
+.page-words .tiptap a:not([data-thing]) { color:var(--link-ink); text-decoration:underline; text-decoration-color:var(--link-underline); text-underline-offset:.2em; cursor:pointer; }
+
+.page-words .tiptap :is(ul, ol) { padding-left:22px; }
+.page-words .tiptap li { margin:0; padding:0; }
+.page-words .tiptap li p { padding:2px 0; }
+.page-words .tiptap li::marker { color:var(--tone-tertiary); }
+.page-words .tiptap ul[data-type="taskList"] { padding-left:0; list-style:none; }
+.page-words .tiptap ul[data-type="taskList"] ul { padding-left:4px; }
+.page-words .tiptap ul[data-type="taskList"] > li { display:flex; gap:10px; }
+.page-words .tiptap ul[data-type="taskList"] > li > label { flex:none; display:grid; place-items:center; height:28px; user-select:none; }
+.page-words .tiptap ul[data-type="taskList"] > li > div { flex:1; min-width:0; }
+.page-words .tiptap li[data-checked="true"] > div { color:var(--tone-tertiary); }
+.page-words .tiptap input[type="checkbox"] { appearance:none; display:grid; place-items:center; width:16px; height:16px; margin:0; border:1.5px solid var(--tone-tertiary); border-radius:var(--radius-sm); background:none; cursor:pointer; }
+.page-words .tiptap input[type="checkbox"]:checked { border-color:transparent; background:var(--button-primary-fill); }
+.page-words .tiptap input[type="checkbox"]:checked::after { content:""; width:8px; height:4px; margin-top:-2px; border:solid var(--button-primary-ink); border-width:0 0 1.5px 1.5px; rotate:-45deg; }
+
+.page-words .tiptap .table-scroller { margin:8px 0; overflow-x:auto; }
+.page-words .tiptap table { width:100%; margin:0; border-collapse:collapse; }
+.page-words .tiptap :is(td, th) { position:relative; min-width:60px; padding:6px 12px 6px 0; border:0; border-bottom:1px solid var(--border-color); background:none; text-align:start; vertical-align:top; }
+.page-words .tiptap th { color:var(--tone-secondary); font-weight:500; font-size:var(--type-small); }
+.page-words .tiptap .selectedCell::after { content:""; position:absolute; inset:0; background:color-mix(in srgb, var(--accent-bright) 16%, transparent); pointer-events:none; }
+
+.page-words .tiptap .thing-block { margin:10px 0; }
+.page-words .tiptap .thing-link { white-space:normal; }
+.page-words .tiptap .thing-block.ProseMirror-selectednode { border-radius:var(--radius-md); outline:2px solid var(--accent-bright); outline-offset:3px; }
+.page-words .tiptap .thing-link.ProseMirror-selectednode { border-radius:3px; outline:2px solid var(--accent-bright); outline-offset:1px; }
+.page-words .tiptap .file-arrival { display:flex; align-items:center; gap:var(--space-3); margin:10px 0; padding:10px var(--space-3); border-radius:var(--radius-md); background:var(--surface-2); color:var(--tone-secondary); font-size:var(--type-small); line-height:20px; white-space:normal; }
+.page-words .tiptap .file-arrival b { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--tone-strong); font-weight:500; }
+.page-words .tiptap .file-arrival button { flex:none; margin-left:auto; padding:0; border:0; background:none; color:var(--tone-tertiary); font:450 var(--type-small)/20px var(--font-ui); cursor:pointer; }
+.page-words .tiptap .file-arrival button:hover { color:var(--tone-strong); }
+
+.page-words .tiptap :is(.is-empty, .is-editor-empty)::before { content:attr(data-placeholder); float:left; height:0; color:var(--tone-faint-words); pointer-events:none; }
+.page-words .tiptap .ProseMirror-gapcursor { position:relative; display:none; pointer-events:none; }
+.page-words .tiptap.ProseMirror-focused .ProseMirror-gapcursor { display:block; }
+.page-words .tiptap .ProseMirror-gapcursor::after { content:""; position:absolute; top:-2px; width:20px; border-top:1.5px solid var(--tone-strong); }
+.page-words .tiptap .ProseMirror-separator { display:inline; width:0; height:0; margin:0; border:0; }
+.page-words .tiptap .ProseMirror-hideselection { caret-color:transparent; }
+.page-words .tiptap .ProseMirror-hideselection *::selection { background:transparent; }
