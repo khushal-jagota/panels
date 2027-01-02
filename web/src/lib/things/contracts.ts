@@ -24,7 +24,7 @@ export interface ThingViewProps {
   id: string;
   /** The place to open, such as one day of a repeating event. If it is gone, show the whole thing. */
   part: string | null;
-  /** It is in the Bin. */
+  /** Takes no changes: it is in the Bin, or `version` shows an older state. */
   readOnly: boolean;
   /** An older state to show, as it was after the line of the record with this number. Null is now. */
   version: number | null;
