@@ -2,7 +2,7 @@
 
 An agent can give a part of its work to a sub-agent of any program and model that its computer has. The sub-agents of the programs stay as they are, and an agent can use both.
 
-A Worker, a Manager or The Boss runs `staff subagent start` with a program, a title and a task. It can also choose the model, the reasoning effort and the [account](conversations.md#several-accounts-of-one-agent). The command answers at once. The report comes later as a message and wakes the agent.
+A Worker, a Manager or The Boss runs `staff subagent start` with a program, a title and a task. With several accounts, it must name one with `--account`. With one, the command sends that account. The server refuses an order without an account or with an account of another program. The model and reasoning effort are optional. The command answers at once. The report comes later as a message and wakes the agent.
 
 ## What it is
 

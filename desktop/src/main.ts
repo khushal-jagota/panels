@@ -4,7 +4,7 @@
 // their requests to that server. It also shows the server's notifications through macOS.
 // The pages run in the sandbox with context isolation and no Node. They reach the native
 // side only through the bridge in bridge.ts.
-import { moveSavedData, noteSavedData } from './saved_data_move';
+import { moveSavedData, noteSavedData } from './old_app_data/saved_data';
 import { APP_PROTOCOL } from './app_address';
 import { linuxDesktop as linux } from './this_computer/platform';
 import { TAILSCALE_APP } from './this_computer/mac';
@@ -64,13 +64,12 @@ import { isLoopbackAddress, loadStoredServerAddress, localServerAddress, offersS
 import { BLOCKED_RETRY_MS, DESKTOP_UPDATE_URL } from './updates/configuration';
 import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady, withOpeningPage, type EarlyWindow } from './window_activation';
 import { neverHadAddress, noteFirstStart } from './first_start';
-import { moveDataFolder } from './data_folder';
-import { askForNotificationsAgain, explainMicrophone, insideEarlierApp, removeEarlierApp } from './earlier_app';
+import { moveDataFolder } from './old_app_data/data_folder';
+import { askForNotificationsAgain, explainMicrophone } from './permissions_before_move';
 import { claimLinuxDataFolder } from './single_instance';
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
 import { holdOfficePicture, showScreensAppearanceInSetup } from './held_picture';
 import { ConfirmedSave } from './updates/failures';
-import { enclosedPackage } from './updates/enclosed_package';
 import { LinuxVersions } from './updates/linux_versions';
 import { linuxPackage, linuxWindowShown } from './updates/linux_package';
 import { SETUP_RUNNING, startShellUpdates } from './updates';
@@ -146,10 +145,9 @@ function setupRunning(): boolean {
   return thisMacRun !== null || serverSetup.busy || sharingRun !== null;
 }
 
-const packages = packagedLinux ? linuxPackage() : insideEarlierApp ? enclosedPackage() : undefined;
+const packages = packagedLinux ? linuxPackage() : undefined;
 
 const updateRun = desktopUpdateRun({
-  needs: packages?.needs,
   wasRefused: packagedLinux ? LinuxVersions.wasRefused : undefined,
   computer: words.computer, updateApp: words.updateApp,
   address: serverAddress,
@@ -469,7 +467,7 @@ async function prepareScreenReplacement(update?: { mac: boolean }): Promise<bool
   if (!window || !isScreensDocument(window.webContents.getURL())) return !modal;
   try {
     const options = update ? '{ restart: true }' : '';
-    const save = () => window.webContents.executeJavaScript(`(window.__regularStaffPrepareScreenReplacement ?? window.__panelsPrepareScreenReplacement)?.(${options})`);
+    const save = () => window.webContents.executeJavaScript(`window.__regularStaffPrepareScreenReplacement?.(${options})`);
     if (!update) return (await save()) !== false;
     const page = workspace;
     return await confirmedSave.protect(save, reporter(), update.mac, () =>
@@ -499,7 +497,7 @@ async function cancelScreenReplacement(): Promise<void> {
   const window = mainWindow;
   if (!window || !isScreensDocument(window.webContents.getURL())) return;
   try {
-    await window.webContents.executeJavaScript('(window.__regularStaffCancelScreenReplacement ?? window.__panelsCancelScreenReplacement)?.()');
+    await window.webContents.executeJavaScript('window.__regularStaffCancelScreenReplacement?.()');
   } catch (error) { console.warn('Desktop screen handoff cancellation:', error); }
 }
 
@@ -797,7 +795,7 @@ function answerBridgeCalls(): void {
     fromAppOrAddressPage(event) && shellUpdates !== undefined);
   ipcMain.handle(bridgeChannel('updateForHome'), async (event, install: unknown) => {
     if (!fromAppOrAddressPage(event)) throw new Error('Only the app can ask for its update.');
-    return { needs: packages?.needs ?? null, problem: install === true ? await updateForHome() : null };
+    return { needs: null, problem: install === true ? await updateForHome() : null };
   });
   ipcMain.handle(bridgeChannel('desktopUpdateResult'), (event) =>
     fromAppOrAddressPage(event) ? updateRun.result() : null);
@@ -1241,11 +1239,7 @@ const started = app.whenReady().then(async () => {
   onDeviceRemoved(() => void eraseIfRemoved());
   holdNotificationStream(openRoute);
   followActivation?.();
-  if (packagedMac) {
-    if (mainWindow) void askForNotificationsAgain(mainWindow);
-    // The installer of macOS can still hold its cache when it opens the app.
-    setTimeout(() => void removeEarlierApp().catch(error => console.warn('Could not remove the earlier app', error)), 60_000).unref();
-  }
+  if (packagedMac && mainWindow) void askForNotificationsAgain(mainWindow);
 });
 started.catch(sayStartFailed);
 

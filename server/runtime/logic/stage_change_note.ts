@@ -26,7 +26,7 @@ export function stage_change_note(
     if (isDeepStrictEqual(old.get(ahead[0]!.id), ahead[0])) return null;
     return [
       '[Stages changed]',
-      'The guidance changed, so follow the text below and not the one for the same stage in your guide.',
+      'The guidance changed, so follow the text below and not an older one for the same stage.',
       ...texts,
       '[/Stages changed]',
     ].join('\n');
@@ -41,7 +41,7 @@ export function stage_change_note(
           `Removed: ${removed.map((s) => `${s.label} (${s.id})`).join(', ')}. Do not do this work or file it.`,
         ]
       : []),
-    'This line replaces the one in your guide. For each new stage, wait until the Ticket reaches it.',
+    'This line replaces the older one. For each new stage, wait until the Ticket reaches it.',
     ...texts,
     '[/Stages changed]',
   ].join('\n');

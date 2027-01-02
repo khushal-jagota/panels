@@ -1,5 +1,3 @@
-import { APP_PROTOCOL } from './app_address';
-
 export const USER_ACTION_WINDOW_MS = 1000;
 
 export const USER_ACTION_INPUTS = new Set(['mouseDown', 'mouseUp', 'rawKeyDown', 'keyDown']);
@@ -39,8 +37,7 @@ export function routeLink(
   },
 ): LinkRoute {
   let url: URL;
-  // An old message can hold a link with the earlier scheme.
-  try { url = new URL(link.replace(/^panels:(?=\/\/)/i, APP_PROTOCOL)); } catch { return { kind: 'refuse', reason: 'It is not a valid address.' }; }
+  try { url = new URL(link); } catch { return { kind: 'refuse', reason: 'It is not a valid address.' }; }
   const screens = new URL(context.screensUrl);
   const address = context.serverAddress;
   const ownServer = address !== null && url.protocol !== 'mailto:' && url.origin === new URL(address).origin;

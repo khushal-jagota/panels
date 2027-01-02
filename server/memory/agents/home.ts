@@ -1,5 +1,5 @@
 /** The agents on the home machine, for one question outside a conversation. */
-import { account_for_start, list_accounts } from '../../agent_accounts/index.ts';
+import { list_accounts } from '../../agent_accounts/index.ts';
 import { read_account } from '../../conversation/account_readings/index.ts';
 import { disabled_models } from '../../conversation/backend_state.ts';
 import { backend_executable_path } from '../../conversation/snapshot/environment.ts';
@@ -33,10 +33,8 @@ export interface HomeAgents {
   machine(): Promise<MachineAdapterHost>;
   /** The agent with the models that the person left on, as this account has them. */
   snapshot(key: BackendInstanceId, account_id: string): Promise<BackendSnapshot | null>;
-  /** The accounts of an agent. There is always one. */
+  /** The accounts of an agent. A missing account cannot run a question. */
   accounts(key: string): readonly HomeAccount[];
-  /** The named account, or the default one if nobody named one or it was removed. */
-  account_of(key: string, named: string | null | undefined): string;
 }
 export function home_agents(context: HomeAgentsContext): HomeAgents {
   const { backends, database, one_shot_children } = context;
@@ -56,16 +54,8 @@ export function home_agents(context: HomeAgentsContext): HomeAgents {
         }),
       )),
     accounts(key) {
-      const accounts = database.read((sql) => list_accounts(sql, key));
-      return accounts.length ? accounts : [{ account_id: key, name: key, is_default: true }];
+      return database.read((sql) => list_accounts(sql, key));
     },
-    account_of: (key, named) =>
-      database.read((sql) => {
-        const is_there = list_accounts(sql, key).some(({ account_id }) => account_id === named);
-        const account_id = is_there ? named! : null;
-        const start = account_for_start(sql, { program: key, account_id });
-        return 'refusal' in start ? key : start.account_id;
-      }),
     async snapshot(key, account_id) {
       let found: BackendSnapshot;
       if (account_id !== key) {

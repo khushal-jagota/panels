@@ -7,6 +7,7 @@ import { ExecutorValidationError } from '../../executor/protocol_errors.ts';
 import { personal_source } from '../../skills/personal.ts';
 import { read_all_skill_sources } from '../../skills/data.ts';
 import { WORKER_ONLY_SKILL_NAMES } from '../../skills/native_publication.ts';
+import { read_stages_in_files } from '../../starting_files/homes.ts';
 import { workflow_from_row } from '../../worker_types/store.ts';
 import { ROLE_SKILL_NAMES, validate_skill_snapshot } from '../skills.ts';
 import type { CanonicalSkillSnapshot } from '../wire.generated.ts';
@@ -20,6 +21,7 @@ export function read_canonical_skill_snapshot(
   try {
     const sources = read_all_skill_sources(sql);
     let required_skill_names: string[];
+    const in_files = new Set<string>();
     if (owner.kind === 'ticket') {
       const row = sql.get<{ workflow_json: string }>(
         'SELECT workflow_json FROM tickets WHERE id = ?',
@@ -27,16 +29,16 @@ export function read_canonical_skill_snapshot(
       );
       if (row === undefined) throw new ExecutorValidationError('assigned Ticket does not exist');
       const definition = workflow_from_row(row);
-      required_skill_names = [
-        ...new Set([
-          'panels',
-          ROLE_SKILL_NAMES.ticket,
-          ...(definition.specialist_skill !== null &&
-          Object.hasOwn(sources, definition.specialist_skill)
-            ? [definition.specialist_skill]
-            : []),
-        ]),
-      ];
+      const of_job = new Set([
+        'panels',
+        ROLE_SKILL_NAMES.ticket,
+        ...(definition.specialist_skill !== null &&
+        Object.hasOwn(sources, definition.specialist_skill)
+          ? [definition.specialist_skill]
+          : []),
+      ]);
+      required_skill_names = read_stages_in_files(sql, owner.id) ? [] : [...of_job];
+      if (!required_skill_names.length) for (const name of of_job) in_files.add(name);
     } else {
       const role = ROLE_SKILL_NAMES[owner.kind];
       required_skill_names = role === null ? ['panels'] : ['panels', role];
@@ -44,7 +46,9 @@ export function read_canonical_skill_snapshot(
     const snapshot: CanonicalSkillSnapshot = {
       sources: Object.entries(sources)
         .filter(
-          ([name]) => !WORKER_ONLY_SKILL_NAMES.has(name) || required_skill_names.includes(name),
+          ([name]) =>
+            !in_files.has(name) &&
+            (!WORKER_ONLY_SKILL_NAMES.has(name) || required_skill_names.includes(name)),
         )
         .map(([skill_name, source_text]) => ({ skill_name, source_text })),
       required_skill_names,

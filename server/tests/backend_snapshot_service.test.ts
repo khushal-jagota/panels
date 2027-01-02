@@ -1,3 +1,4 @@
+import { import_records } from '../core/testing/records.ts';
 import { bind_cloud_computers } from '../cloud/bound.ts';
 import { insert_cloud_computer } from '../cloud/data.ts';
 import type { BackendUpdateResult, InstallProgress } from '../conversation/snapshot/contracts.ts';
@@ -1809,9 +1810,9 @@ async function cut_off_agent_read(...[kind, executor, banner]: (typeof CUT_OFF_A
   const agent = join(root, 'agent.mjs');
   writeFileSync(
     agent,
-    `import { createInterface } from 'node:readline';
+    `${import_records}
 const model = { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: 'm1', options: [{ value: 'm1', name: 'M1' }] };
-for await (const line of createInterface({ input: process.stdin })) {
+for await (const line of read_records(process.stdin)) {
   const { id, method } = JSON.parse(line);
   const result = method === 'initialize' ? { protocolVersion: 1 } : { sessionId: 's', configOptions: [model] };
   console.log(JSON.stringify({ jsonrpc: '2.0', id, result }));

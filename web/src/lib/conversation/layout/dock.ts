@@ -1,6 +1,6 @@
 import { conversationMotion } from '../surfaceMotion';
 import { observeVisibleViewport, visibleViewport } from '../../keyboardViewport';
-import { visibleHostBounds } from './geometry';
+import { restingHostRect, visibleHostBounds } from './geometry';
 import { phonePlace } from '../../pageMove/travel.svelte';
 import { layoutChangesJump } from '../../pageMove/artifactViewer.svelte';
 
@@ -78,7 +78,7 @@ export function conversationDock(host: HTMLElement): { destroy(): void } {
     reader = host.querySelector<HTMLElement>('.ticket-reading, .manager-reading');
     layer = pane?.closest<HTMLElement>('.conversation-layer') ?? null;
     const menuOpen = !!pane?.querySelector('.chat-menu, .chat-add-menu, .listbox-picker-panel, .chat-overflow-menu');
-    let rect = host.getBoundingClientRect();
+    let rect = restingHostRect(host);
     let bounds = visibleHostBounds(rect, visibleViewport(menuOpen));
     const publish = (): void => {
       set('--conversation-visible-top', bounds.top);
@@ -104,7 +104,7 @@ export function conversationDock(host: HTMLElement): { destroy(): void } {
         host.dataset.conversationDockState = nextState ?? 'rest';
         // The state can change the host's own size, so the dock destination must be read after
         // the state changes.
-        rect = host.getBoundingClientRect();
+        rect = restingHostRect(host);
         bounds = visibleHostBounds(rect, visibleViewport(menuOpen));
         publish();
         if (reader) {
@@ -170,11 +170,12 @@ export function conversationDock(host: HTMLElement): { destroy(): void } {
       composer.toggleAttribute('data-conversation-composer-constrained', composer.scrollHeight > composer.clientHeight + 1 || (menuOpen && popupRoom < targetHeight + gap));
     }
   }
+  function measureNow(): void { cancelAnimationFrame(frame); measure(); }
   function schedule(): void { if (!frame) frame = requestAnimationFrame(measure); }
   const sizes = new ResizeObserver(schedule);
   const children = new MutationObserver(records => {
     if (records.some(record => record.type === 'attributes' && record.attributeName === 'data-conversation-state')) {
-      cancelAnimationFrame(frame); measure();
+      measureNow();
     } else schedule();
   });
   sizes.observe(host);
@@ -187,7 +188,7 @@ export function conversationDock(host: HTMLElement): { destroy(): void } {
   host.addEventListener('pointerover', pointer);
   host.addEventListener('pointermove', pointer);
   host.addEventListener('pointerleave', pointer);
-  const stopViewport = observeVisibleViewport(schedule);
+  const stopViewport = observeVisibleViewport(measureNow);
   window.addEventListener('scroll', schedule, true);
   schedule();
   return { destroy() {

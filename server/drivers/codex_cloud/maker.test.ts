@@ -30,7 +30,7 @@ process.stdin.on('data', (part) => (text += part)).on('end', () => {
   if (text === 'cut') return process.kill(process.pid, 'SIGKILL');
   if (text === 'limit') { say({ type: 'turn.failed', error: { message: 'No plan left.' } }); process.exit(1); }
   if (text === 'long') return setInterval(() => {}, 1000);
-  answer(process.argv.slice(2).join(' '), 'final_answer');
+  answer(process.argv.slice(2).join(' ') + '\u2028\u2029', 'final_answer');
   say({ type: 'turn.completed', usage: {} });
 });
 `;
@@ -56,7 +56,7 @@ test('a start gives the task, and each message gives its own answer', async () =
   expect(await codex.send('task', 1, 'words')).toEqual({ state: 'sent' });
   expect(await codex.read('task', 1)).toEqual({
     state: 'ended',
-    answer: 'exec resume --cloud --json --skip-git-repo-check task -',
+    answer: 'exec resume --cloud --json --skip-git-repo-check task -\u2028\u2029',
   });
   // A new program did not hear the answer.
   expect(await maker().read('task', 1)).toEqual({ state: 'lost' });

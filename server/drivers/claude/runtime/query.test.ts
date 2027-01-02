@@ -777,3 +777,43 @@ it('disconnect during SDK import prevents late Query construction and retains th
     await client.disconnect();
   }
 });
+
+it('delivers Unicode events and results through the installed SDK without splitting records', async () => {
+  const sdk = await vi.importActual<typeof import('@anthropic-ai/claude-agent-sdk')>(
+    '@anthropic-ai/claude-agent-sdk',
+  );
+  const { client, child, writes, received } = setup();
+  query.mockImplementationOnce(sdk.query);
+  const connected = client.connect();
+  await vi.waitFor(() => expect(writes).toHaveLength(1));
+  const { request_id } = JSON.parse(received[0]!);
+  writes.shift()!();
+  child.stdout.write(
+    JSON.stringify({
+      type: 'control_response',
+      response: { subtype: 'success', request_id, response: {} },
+    }) + '\n',
+  );
+  await connected;
+  const text = 'a\u2028b\u2029c\\u2028\\u2029';
+  const event = {
+    type: 'stream_event',
+    event: { type: 'content_block_delta', delta: { type: 'text_delta', text } },
+  };
+  const result = { type: 'result', subtype: 'success', result: text };
+  const reader = client.receive_messages()[Symbol.asyncIterator]();
+  const wire =
+    '{"type":"result","result":"\\\u2028"}\n' +
+    JSON.stringify(event) +
+    '\r\n' +
+    JSON.stringify(result) +
+    '\n';
+  for (const byte of Buffer.from(wire)) child.stdout.write(Buffer.from([byte]));
+  expect((await reader.next()).value).toMatchObject(event);
+  expect((await reader.next()).value).toMatchObject(result);
+  child.stdout.end();
+  child.stderr.end();
+  child.exitCode = 0;
+  child.emit('close', 0, null);
+  await client.disconnect();
+});

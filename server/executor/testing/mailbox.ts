@@ -1,4 +1,4 @@
-import { createInterface } from 'node:readline';
+import { read_records } from '../../core/record_stream.ts';
 import { getEventListeners } from 'node:events';
 import type { Database, SqlValue, ReadSql } from '../../core/database/contracts.ts';
 import { createDatabase, createReadAccess } from '../../core/database/index.ts';
@@ -739,7 +739,7 @@ async function execute(action: Action): Promise<unknown> {
       throw new Error('Unknown mailbox control: ' + action.op);
   }
 }
-for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
+for await (const line of read_records(process.stdin)) {
   const action = JSON.parse(line) as unknown as Action;
   const result = await outcome(() => execute(action));
   process.stdout.write(JSON.stringify(result) + '\n');

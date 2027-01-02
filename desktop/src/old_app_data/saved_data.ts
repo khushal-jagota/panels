@@ -4,11 +4,12 @@ import { app, BrowserWindow, dialog, session } from 'electron';
 import { existsSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { join } from 'node:path';
-import { APP_SCHEME, EARLIER_APP_SCHEME } from './app_address';
-import { SCREENS_HOST } from './screens/configuration';
-import { readJson, writeJson } from './stored_json';
+import { APP_SCHEME } from '../app_address';
+import { SCREENS_HOST } from '../screens/configuration';
+import { readJson, writeJson } from '../stored_json';
+import { OLD_APP_SCHEME } from './names';
 
-const FROM = `${EARLIER_APP_SCHEME}://${SCREENS_HOST}`;
+const FROM = `${OLD_APP_SCHEME}://${SCREENS_HOST}`;
 const TO = `${APP_SCHEME}://${SCREENS_HOST}`;
 /** `copied`: the new address has everything, and the storage of the old one can go. */
 const STATE = 'saved-data-move.json';
@@ -76,7 +77,7 @@ opener.postMessage('ready', '${FROM}');`;
 
 /** The page of each address. Only the two hidden windows below open them. */
 export function savedDataPage(protocol: string): Response {
-  const script = protocol === `${EARLIER_APP_SCHEME}:` ? READ : WRITE;
+  const script = protocol === `${OLD_APP_SCHEME}:` ? READ : WRITE;
   return new Response(`<!doctype html><script>${script}</script>`, {
     headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "frame-ancestors 'none'" },
   });

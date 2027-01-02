@@ -137,7 +137,7 @@ A person can use several of their own accounts of one agent. `server/agent_accou
 
 - **The first account** of each agent is the login that the machine has already. The server adds it at startup with the name "Personal" and makes it the default. Its ID is the key of the agent.
 - **More accounts** get an ID that starts with `acc_`. An agent whose manifest says `accounts: 'one'` refuses a second account.
-- **A choice** can name an account or none: the settings of a Ticket, a Manager, The Boss, or an agent that reviews. None means the default account at the moment when a conversation starts.
+- **Saved choices** for Workers, Managers and The Boss include the account. The update fills old blanks with the account each choice used at the time of the update. A new choice starts with an account filled in. Every conversation start request must name an account.
 - **Within one program**, a chat keeps its account until the User chooses another signed-in account in the model menu. Only Codex and Claude support this. Changing the default affects later conversations only. A limit never changes accounts. "Restart and retry" can name another account, because it starts a new conversation.
 - **An app that does not know accounts** sends none, and then the saved account stays while the agent stays the same. An explicit `null` goes back to the default.
 - **Names** show only while an agent has two or more accounts. Only the User or The Boss can add or change an account.

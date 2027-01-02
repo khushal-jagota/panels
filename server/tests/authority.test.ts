@@ -248,6 +248,17 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
               {
                 backend_key: parse_backend_instance_id('claude'),
                 label: 'Claude',
+                accounts: [
+                  {
+                    account_id: 'claude',
+                    name: 'Personal',
+                    is_default: true,
+                    models: [],
+                    signed_out: false,
+                    newest_small_model: 'small',
+                    newest_middle_model: 'middle',
+                  },
+                ],
                 signed_out: false,
                 models: [],
                 keeps_the_memory: true,
@@ -270,7 +281,9 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       check: async () => null,
       did_not_answer: () => ({ kind: 'did_not_answer', agent_label: 'First' }),
       in_use: () => '',
-      without_removed_accounts: (choices) => choices,
+      accounts: () => [{ account_id: 'claude', name: 'Personal', is_default: true }],
+      times_used_up: 0,
+      waits_for_room: async () => false,
       start: async () => ({ address: '', key: '' }),
       stop: async () => {},
       run: async (_, work) => {

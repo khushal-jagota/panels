@@ -3,7 +3,7 @@ import { is_setting } from '../../../core/setting_names.ts';
 import { spawn } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { createInterface } from 'node:readline';
+import { read_records } from '../../../core/record_stream.ts';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { is_record } from '../../../core/records.ts';
@@ -37,7 +37,7 @@ function tee(log: string): void {
   if (!version) record({ kind: 'launch', argv: process.argv.slice(2) });
   const target = spawn(command!, argv, { env: environment, stdio: ['pipe', 'pipe', 'inherit'] });
   const lines = (stream: NodeJS.ReadableStream, take: (line: string) => void) =>
-    createInterface({ input: stream, crlfDelay: Infinity }).on('line', take);
+    read_records(stream).on('data', take);
   if (version) {
     let output = '';
     target.stdout.on('data', (chunk: Buffer) => {

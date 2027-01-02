@@ -577,6 +577,9 @@ export class MachinePresenceService {
   brings_homes(): boolean {
     return this.get_record()?.lease?.brings_homes === true;
   }
+  writes_starting_files(): boolean {
+    return this.get_record()?.lease?.writes_starting_files === true;
+  }
   agent_access(): boolean {
     return this.get_record()?.lease?.agent_access === true;
   }

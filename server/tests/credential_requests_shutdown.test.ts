@@ -58,7 +58,7 @@ async function credential_routes(conversation_id: string) {
   const ticket = create(f.database);
   await f.core.start_conversation(
     new ConversationStartRequest({
-      account_id: null,
+      account_id: 'codex',
       conversation_id,
       model: 'model',
       workspace_folder: '/workspace',

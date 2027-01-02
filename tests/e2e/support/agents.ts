@@ -133,6 +133,7 @@ export async function agentHeaders(
     const answer = await post(server, "/api/conversation/conversations", {
       conversation_id: conversation,
       backend_key: "codex",
+      account_id: "codex",
       model: "sample-primary",
     });
     expect(answer.status).toBe(201);
@@ -177,6 +178,7 @@ export async function startConversation(
     conversation_id: conversationId,
     model: "sample-primary",
     backend_key: "codex",
+    account_id: "codex",
   });
 }
 
