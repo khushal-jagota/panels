@@ -17,7 +17,7 @@ body { margin:0; background:var(--paper); color:var(--text); font:17px/1.53 Text
 main { width:min(90%,696px); margin:auto; padding:32px 0 64px }
 header { display:flex; justify-content:space-between; border-bottom:1px solid var(--ink); padding-bottom:12px; font-size:14px; color:var(--ink) }
 h1,h2,blockquote { font:400 2.1rem/1.07 Book,Georgia,serif; color:var(--ink); margin:0; text-wrap:balance }
-h1 { font-size:clamp(43px,8.5vw,75px); letter-spacing:-.035em; margin:34px 0 14px }
+h1 { font-size:clamp(39px,8vw,66px); letter-spacing:-.035em; margin:34px 0 22px }
 p { margin:10px 0 0; text-wrap:pretty }
 strong { color:var(--ink) }
 figure { margin:24px 0; border-radius:20px; overflow:hidden; background:var(--tint) }
@@ -25,16 +25,61 @@ svg { display:block; width:100% }
 blockquote { font-size:clamp(23px,4.6vw,34px); text-align:center; padding:18px 12px 21px }
 section { margin-top:32px; border-top:1px solid var(--rule); padding-top:29px }
 h2 { font-size:clamp(30px,5vw,40px); letter-spacing:-.02em }
-aside { background:var(--tint); padding:22px; border-radius:18px; margin:30px 0 }
-aside p:first-child { margin:0 }
-@media(max-width:480px) { main { padding-top:20px } header { font-size:13px } aside { padding:17px } }
+
+
+@media(max-width:480px) { main { padding-top:20px } header { font-size:13px }  }
+.sample { margin-top:20px; border-radius:20px; padding:clamp(16px,5vw,42px); font-size:15px; line-height:1.4; color:#1e302d }
+.sample button { font:inherit; font-weight:700; color:inherit; background:none; border:none; padding:10px 14px; cursor:pointer; border-radius:24px }
+.sample button:focus-visible { outline:3px solid #2362df; outline-offset:3px }
+.sample button:hover { filter:brightness(.93) }
+.sample .go { color:white; background:#174c3e }
+.sample small { display:block; font-size:13px }
+.voice { background:radial-gradient(ellipse at 82% 32%,#ffce98,transparent 58%),#f8dfcd }
+.slip { max-width:440px; margin:auto; padding:22px; background:#fffdf6; border-radius:12px; box-shadow:0 12px 25px #80390b1c,0 4px #f4ede0 }
+.slip b { font:24px/1.1 Book,serif }
+.field { margin:14px 0; border:1px solid #bbbab1; border-radius:10px; padding:14px; min-height:94px; background:white }
+.field.empty { color:#746d66 }
+.play { display:flex; align-items:center; gap:12px }
+.play .go { background:#a43e1d; display:flex; align-items:center; gap:7px; padding:11px 16px }
+.play svg { width:16px; height:20px }
+.wave { flex:1; height:46px; color:#bc4923 }
+.wave svg { width:100%; height:100% }
+.playing .wave { animation:pulse .5s alternate infinite }
+@keyframes pulse { to { transform:scaleY(.5) } }
+.accounts { background:#203b35; color:white; padding:clamp(16px,4vw,36px) }
+.notice { display:flex; align-items:center; gap:13px; margin-bottom:20px }
+.ring { width:34px; height:34px; border:4px solid #ffbc87; border-radius:50%; display:grid; place-items:center; flex:none; color:#ffbc87 }
+.notice small { color:#d5e7db }
+.picker { background:#f6f7ed; border-radius:14px; padding:6px; color:#183a2d }
+.picker button { display:flex; align-items:center; justify-content:space-between; text-align:left; width:100%; border-radius:10px; min-height:54px }
+.picker button[aria-pressed=true] { background:#d2edbf }
+.picker button[aria-pressed=true]::after { content:'✓'; font-size:20px }
+.picker small { font-weight:400 }
+.retry { display:flex; justify-content:space-between; gap:10px; align-items:center; margin-top:18px }
+.retry button { background:#ebffcf; color:#14372b; flex:none }
+.travel { background:repeating-linear-gradient(130deg,#d9e3fa 0 15px,#dde7fc 15px 30px) }
+.window { max-width:440px; margin:auto; background:white; border-radius:16px; overflow:hidden; box-shadow:0 10px 24px #2c43672b }
+.tabs { padding:8px; background:#edf0fa; display:flex; gap:4px }
+.tabs button { flex:1; color:#354164; padding:10px 2px }
+.tabs [aria-pressed=true] { background:#fff; box-shadow:0 2px 6px #18305219 }
+.track { display:flex; transition:transform .48s cubic-bezier(.22,.75,.22,1) }
+.sheet { flex:0 0 100%; padding:20px; display:flex; flex-direction:column; gap:16px; min-width:0 }
+.sheet b { font:25px/1.1 Book,serif }
+.sheet:nth-child(2) { background:#fff9eb }
+.bubble { padding:11px 14px; border-radius:14px 14px 14px 0; background:#e9eefb; margin:0 8% 12px 0 }
+.sheet:nth-child(2) .bubble { background:#f8eaca }
+.draft { margin-top:auto; padding:12px 14px; border:1px solid #c0c6d6; border-radius:16px; background:white }
+.draft small { color:#535e77; margin-bottom:3px }
+.travel>small { margin:16px auto 0; text-align:center; color:#344568 }
+ul { padding-left:20px }
+li { margin:10px 0 }
+@media(prefers-reduced-motion:reduce) { .track { transition:none } .playing .wave { animation:none } }
 </style>
 </head>
 <body>
 <main>
 <header><strong>What has changed</strong><time datetime="2027-01-02">2 January 2027</time></header>
-<h1>“The one in the middle.”</h1>
-<p>If the box misses the leaf, drag it up a little. You can now adjust a mark without drawing it again.</p>
+<h1>Point at a detail. Move the mark if you miss.</h1>
 <figure>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 696 284" role="img" aria-label="Three fruit labels. A selection surrounds the orange in the middle.">
   <defs>
@@ -73,42 +118,102 @@ aside p:first-child { margin:0 }
 </svg>
 <blockquote>“Keep this orange. Make the leaf bigger.”</blockquote>
 </figure>
-<p>In the desktop app, open <strong>+ → Point at something</strong> in a chat. Click a detail or draw a box. Drag inside the box to move it, or drag a corner to resize it.</p>
-<p>Choose <strong>Selection only</strong> to leave the rest out. Press the little picture to see exactly what you will send.</p>
+<p>In the desktop app, choose <strong>+ → Point at something</strong> and click a detail. Drag inside the box to move it or pull a corner to resize it.</p>
 <section>
-<h2>Say it in the box.</h2>
-<p>When a page in chat or Review asks for feedback, you can dictate straight into a text box. If dictation is set up, press the microphone beside the box, speak, then press stop. Your words appear there for you to edit before you send.</p>
-<p>New forms start blank. If you already started an answer, you see your draft. An agent can recommend an answer without selecting it for you.</p>
+<h2>Dictate an answer right on the page.</h2>
+<p>When dictation is set up, press the microphone beside a text box in chat or Review, speak and press stop. You can edit the words before you send.</p>
+<div class="sample voice">
+  <div class="slip">
+    <b>What needs to change?</b>
+    <div class="field empty" aria-live="polite">Your answer</div>
+    <div class="play">
+      <button class="go" id="speak"><svg viewBox="0 0 16 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="1" width="6" height="11" rx="3"/><path d="M1 8a7 7 0 0 0 14 0M8 15v4M5 19h6"/></svg><span>Play example</span></button>
+      <div class="wave"><svg viewBox="0 0 136 46" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" aria-hidden="true"><path d="M3 21v4m7-8v12m7-17v22m7-28v34m7-25v16m7-12v8m7-17v26m7-32v38m7-27v16m7-12v8m7-10v12m7-17v22m7-29v36m7-29v22m7-15v8m7-11v14m7-22v30m7-24v18m7-12v6"/></svg></div>
+    </div>
+    <small style="margin-top:12px">This example does not use your microphone.</small>
+  </div>
+</div>
 </section>
 <section>
-<h2>Pick a model and its account together.</h2>
-<p>Open the model menu and choose an account to see its models. You can look through several accounts without closing the menu. A Worker keeps that choice when it moves to another computer.</p>
-<p>When you reach a limit, the chat shows which account ran out and when it resets, if known. On your computer, look for <strong>Stuck</strong> beside a Manager or The Boss in the sidebar.</p>
-<p>In a Claude or Codex chat, you can pick another signed-in account or wait for the limit to reset. Press <strong>Try again</strong> to continue in the same chat.</p>
+<h2>Choose the account with the model.</h2>
+<p>Open an account in the model menu to see its models. If you hit a limit in a Claude or Codex chat, switch accounts and press <strong>Try again</strong> to keep going in the same chat.</p>
+<div class="sample accounts">
+  <div class="notice"><span class="ring">0</span><div><b>Studio ran out. It resets at 4 pm.</b><small>Example · Choose a model on another account.</small></div></div>
+  <div class="picker" role="group" aria-label="Example models and accounts">
+    <button aria-pressed="true"><span>Finch<small>Studio · 0% left</small></span></button>
+    <button aria-pressed="false"><span>Finch<small>Orchard · 68% left</small></span></button>
+    <button aria-pressed="false"><span>Lark<small>Orchard · 68% left</small></span></button>
+  </div>
+  <div class="retry"><span aria-live="polite">Finch · Studio</span><button>Try again</button></div>
+</div>
 </section>
 <section>
-<h2>A shorter trip to Usage.</h2>
-<p>Open <strong>More</strong> at the bottom of the sidebar. Settled and Usage come first, above Settings. When you switch chats, the message box travels with its page. In Review, the note and buttons move with their card.</p>
+<h2>Keep each draft with its chat.</h2>
+<p>The message box now slides with the page when you switch chats. In Review, the note and buttons travel with their card.</p>
+<div class="sample travel">
+  <div class="window">
+    <div class="tabs" role="group" aria-label="Example chats"><button aria-pressed="true">Labels</button><button aria-pressed="false">Market day</button></div>
+    <div class="track">
+      <div class="sheet"><b>Fruit labels</b><div class="bubble">The leaf is bigger. How does it look?</div><div class="draft"><small>Draft</small>Try a darker green.</div></div>
+      <div class="sheet" aria-hidden="true"><b>Market day</b><div class="bubble">The stall opens at nine. Who needs a reminder?</div><div class="draft"><small>Draft</small>Remind the bakers at eight.</div></div>
+    </div>
+  </div>
+  <small>Switch between Labels and Market day to see the drafts move.</small>
+</div>
 </section>
 <section>
-<h2>Instructions for new Workers</h2>
-<p>In Settings, use <strong>Starting files</strong> to give every new Worker the same instructions. You can also add files for one Worker type. Edits apply only to new Workers.</p>
-<p>When a Worker starts another Worker, it can now choose an agent to review the new Brief.</p>
-</section>
-<section>
-<h2>On your devices</h2>
-<aside>
-<p><strong>iPhone first.</strong> Before you press Update on your home, install build 43 or later from TestFlight. Open a live page on your current home to check it. Build 42 and earlier cannot connect after the update.</p>
-</aside>
-<p><strong>Mac app.</strong> If you have an app older than 0.0.11466, update it to connect to the new home.</p>
-<p><strong>Folders and services.</strong> Regular Staff now uses its own name for folders and background services on Mac and Linux. When a folder moves, a link at the old location takes you to the new one.</p>
+<h2>Also new</h2>
+<ul>
+<li>Open <strong>More</strong> at the bottom of the sidebar for Settled, Usage and Settings.</li>
+<li>Forms start blank unless you have a saved draft.</li>
+<li>Use <strong>Starting files</strong> in Settings to give new Workers written instructions.</li>
+<li>A Worker can choose an agent to review a new Worker’s Brief.</li>
+<li>The iPhone app needs build 43 or later.</li>
+</ul>
+<p>Folders and background services on Mac and Linux move to the Regular Staff name, with links left at the old folder locations.</p>
 <p>Your Mac can ask for folder access again. If it refuses access to Desktop, Documents or Downloads, open <strong>System Settings → Privacy &amp; Security → Files and Folders</strong>. Turn on the folder for <strong>Regular Staff Computer</strong>.</p>
-</section>
-<section>
-<h2>When a reply gets lost</h2>
-<p>If a computer loses its connection while a message is on the way, your home checks whether the message arrived. If it cannot confirm delivery, it tries again a limited number of times. If the first copy arrived without leaving a record, the agent can get the message twice.</p>
-<p>Old delivery warnings clear. Those messages stay in your history and the update does not send them again.</p>
+<p>If delivery cannot be confirmed, Regular Staff tries again automatically, so an agent can get the same message more than once. Old delivery warnings disappear without sending those messages again.</p>
 </section>
 </main>
+<script>
+const speak = document.querySelector('#speak');
+const answer = document.querySelector('.field');
+const demo = 'Keep this orange. Make the leaf bigger.';
+speak.onclick = () => {
+  speak.disabled = true;
+  speak.closest('.voice').classList.add('playing');
+  speak.querySelector('span').textContent = 'Dictating…';
+  answer.classList.remove('empty');
+  answer.textContent = 'Listening…';
+  setTimeout(() => {
+    answer.textContent = demo;
+    speak.closest('.voice').classList.remove('playing');
+    speak.querySelector('span').textContent = 'Play again';
+    speak.disabled = false;
+  }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1300);
+};
+function choices(selector, change) {
+  const buttons = [...document.querySelectorAll(selector + ' button')];
+  buttons.forEach((button, index) => {
+    button.onclick = () => {
+      buttons.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+      change(index);
+    };
+  });
+}
+let selected = 0;
+const result = document.querySelector('.retry span');
+choices('.picker', index => {
+  selected = index;
+  result.textContent = ['Finch · Studio', 'Finch · Orchard', 'Lark · Orchard'][index];
+});
+document.querySelector('.retry button').onclick = () => {
+  result.textContent = selected ? 'Continuing with ' + (selected === 1 ? 'Finch' : 'Lark') + ' on Orchard.' : 'Studio is still at its limit.';
+};
+choices('.tabs', index => {
+  document.querySelector('.track').style.transform = 'translateX(-' + index * 100 + '%)';
+  document.querySelectorAll('.sheet').forEach((sheet, i) => sheet.setAttribute('aria-hidden', String(i !== index)));
+});
+</script>
 </body>
 </html>
