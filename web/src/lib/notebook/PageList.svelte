@@ -55,11 +55,12 @@
     }, all);
   });
   const labels = $derived(overview.data?.labels ?? []);
+  const people = $derived({ labels: labels.filter(({ id }) => isForPeople(id)), lists: lists.filter((list) => isForPeople(list.new_pages_get)) });
   const groups = $derived([
-    { name: "People", add: "New list of people", gets: FIRST_LABELS.person as string | null,
-      labels: labels.filter(({ id }) => isForPeople(id)), lists: lists.filter((list) => isForPeople(list.new_pages_get)) },
-    { name: "Lists", add: "New list", gets: null,
-      labels: labels.filter(({ id }) => !isForPeople(id)), lists: lists.filter((list) => !isForPeople(list.new_pages_get)) },
+    // A person can delete the label of people, and a list can outlive it. No new list gets a label that is gone.
+    ...overview.data === undefined || people.labels.length || people.lists.length
+      ? [{ ...people, name: "People", add: people.labels.length ? "New list of people" : null, gets: FIRST_LABELS.person as string | null }] : [],
+    { name: "Lists", add: "New list", gets: null, labels: labels.filter(({ id }) => !isForPeople(id)), lists: lists.filter((list) => !isForPeople(list.new_pages_get)) },
   ]);
   const iconOf = (labelId: string | null, none: string): string => labels.find(({ id }) => id === labelId)?.icon ?? none;
   const nothingYet = $derived(overview.data !== undefined && answer.data !== undefined && !lists.length && tree.inside(null).length < 2);
@@ -153,8 +154,8 @@
   const wayOf = (id: string) => target?.id === id ? target.way : null;
 </script>
 
-{#snippet head(name: string, add: string, run: () => void)}
-  <h2>{name}<button type="button" class="notebook-key" aria-label={add} title={add} onclick={run}><Icon name="plus" size={14} /></button></h2>
+{#snippet head(name: string, add: string | null, run: () => void)}
+  <h2>{name}{#if add}<button type="button" class="notebook-key" aria-label={add} title={add} onclick={run}><Icon name="plus" size={14} /></button>{/if}</h2>
 {/snippet}
 {#snippet stopped(id: string)}{#if stoppedAt.id === id}<p class="stopped" role="status">{stoppedAt.why}</p>{/if}{/snippet}
 {#snippet pageRow(page: ShownPage, depth: number)}

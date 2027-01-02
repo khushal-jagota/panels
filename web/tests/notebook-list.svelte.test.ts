@@ -1,6 +1,9 @@
 // @vitest-environment happy-dom
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { moveToBin, NOTEBOOK_QUERIES } from "../src/lib/notebook/changes.svelte";
+import { home } from "../src/lib/notebook/home";
+import { queryClient } from "../src/lib/queryClient";
 import NotebookDock from "./fixtures/notebook/Dock.svelte";
 
 const entry = { key: "1" };
@@ -56,4 +59,19 @@ it("marks a refused page, and saves it as a page of its own", async () => {
   entries[0]!.click();
   await expect.poll(() => refused()?.querySelector("[role=img]")).toBeNull();
   expect(refused()).toBeTruthy();
+});
+
+// Risk: a new list gets the label of people after a person deleted it. Last here, because the label stays away.
+it("offers no list of people without their label, and shows People only while something stands there", async () => {
+  const heads = () => [...document.querySelectorAll("h2")].map((one) => one.textContent);
+  const add = () => find('[aria-label="New list of people"]');
+  const { labels, lists } = await home.read("overview", null);
+  const label = labels.find(({ name }) => name === "Person")!;
+  expect(add()).toBeTruthy();
+  await home.send({ id: "delete the label" }, [{ number: 0, writer: "notebook", about: [{ kind: "label", id: label.id, field: null }], saw: { name: label.name, icon: label.icon }, wants: null }]);
+  await queryClient.invalidateQueries({ queryKey: [NOTEBOOK_QUERIES] });
+  await expect.poll(add).toBeNull();
+  expect([heads(), Boolean(row("Creators"))]).toEqual([["People", "Lists", "Pages"], true]);
+  for (const { id, new_pages_get } of lists) if (new_pages_get === label.id) moveToBin({ kind: "list", id });
+  await expect.poll(heads).toEqual(["Lists", "Pages"]);
 });

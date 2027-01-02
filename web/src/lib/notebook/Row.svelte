@@ -25,6 +25,15 @@
   } = $props();
 
   let link = $state<HTMLAnchorElement>();
+  /* The page that opened shows in the list. Only the list scrolls: scrollIntoView can also move the drawer. */
+  const EDGE = 24;
+  $effect(() => {
+    const list = here ? link!.closest(".stage-drawer-scroll") : null;
+    if (!list) return;
+    const row = link!.parentElement!.getBoundingClientRect(), view = list.getBoundingClientRect();
+    if (row.top < view.top + EDGE) list.scrollTop += row.top - view.top - EDGE;
+    else if (row.bottom > view.bottom - EDGE) list.scrollTop += row.bottom - view.bottom + EDGE;
+  });
   function rightClick(event: MouseEvent): void {
     event.preventDefault();
     const box = link!.getBoundingClientRect();

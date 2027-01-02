@@ -43,7 +43,9 @@ export function inventedHome(): NotebookHome {
   const page = (id: string) => pages.find((one) => one.id === id && !one.in_bin);
   const inside = (parent: string | null) => pages.filter((one) => one.parent_id === parent && !one.in_bin);
   const order = (one: Page) => String(pages.indexOf(one)).padStart(6, "0");
-  const shown = (one: Page): PageInTree => ({ id: one.id, name: one.name, label_id: one.label_id, parent_id: one.parent_id, order: order(one), has_pages_inside: inside(one.id).length > 0 });
+  /** A page of a deleted label has none. */
+  const labelOf = (one: Page) => labels.some(({ id }) => id === one.label_id) ? one.label_id : null;
+  const shown = (one: Page): PageInTree => ({ id: one.id, name: one.name, label_id: labelOf(one), parent_id: one.parent_id, order: order(one), has_pages_inside: inside(one.id).length > 0 });
   const pathTo = (id: string): string[] => { const up = page(id)?.parent_id; return up ? [...pathTo(up), up] : []; };
   function put(one: Page, place: PlaceInTree): void {
     pages = pages.filter((other) => other !== one);
@@ -55,6 +57,10 @@ export function inventedHome(): NotebookHome {
   function write({ about, wants }: Change): ReturnType<ActAnswer["get"]> {
     const { kind, id, field } = about[0]! as { kind: string; id: string; field: string | null };
     const saved = { is: "saved", things: [{ kind, id }] } as const;
+    if (kind === "label") {
+      if (field === null && wants === null) labels = labels.filter((one) => one.id !== id);
+      return saved;
+    }
     if (kind === "list") {
       if (field === null) lists = [...lists, { id, name: (wants as NewList).name, new_pages_get: (wants as NewList).new_pages_get, columns: [], in_bin: false }];
       else if (field === "bin") lists = lists.filter((one) => one.id !== id);
@@ -89,7 +95,7 @@ export function inventedHome(): NotebookHome {
     },
     pages: ({ page_ids }) => ({ fields: [], lists: [], pages: page_ids.map((id) => {
       const one = pages.find((other) => other.id === id);
-      return one ? { id, name: one.name, label_id: one.label_id, order: order(one), made_at: "2027-01-02T10:00:00Z", facts: [], values: {}, in_bin: one.in_bin,
+      return one ? { id, name: one.name, label_id: labelOf(one), order: order(one), made_at: "2027-01-02T10:00:00Z", facts: [], values: {}, in_bin: one.in_bin,
         inside: pathTo(id).map((up) => ({ id: up, name: page(up)!.name })), in_lists: one.in_lists.map((list_id) => ({ list_id, order: "0" })) } : null;
     }) }),
   };

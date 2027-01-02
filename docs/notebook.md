@@ -58,6 +58,8 @@ Some values move on when nobody changes anything, such as the next day of a seri
 - **Each act shows at once.** `tree.ts` puts the changes that the home does not have yet on top of its last answer. So a new, a moved and a deleted page need no state of their own.
 - **A page that the home refused stays** in the list with a mark and the reason. A right click saves it as a page of its own, with a new id and its words, or throws it away. A refused move goes back, and the line under the row says why.
 - **Folded pages are asked for one level ahead,** so a page opens at once.
+- **People** stands there while its label or a list with that label is there. A person can delete the label. Then no new list of people is offered, because it would get a label that is gone.
+- The list scrolls to the page that opens.
 - `home.ts` holds all that the notebook asks of the home. The real calls take the place of the invented ones there.
 
 _Last verified: 2027-01-02._
