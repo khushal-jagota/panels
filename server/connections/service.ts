@@ -261,6 +261,7 @@ export class ConnectionOperations {
         answer.permit,
         null,
         'principal' in ctx ? ctx.principal : undefined,
+        !('principal' in ctx) && ctx.built_in === 'calendar',
       );
       return 'principal' in ctx
         ? await this.files.hand_over(ctx.principal, result, !messaging)
@@ -359,6 +360,7 @@ export class ConnectionOperations {
     permit: Permit,
     late: RequestContext | null = null,
     owner = late?.principal,
+    home_calendar = false,
   ): Promise<ActionResult> {
     const { client } = this.runtime;
     const { actions, input } = permit;
@@ -376,6 +378,7 @@ export class ConnectionOperations {
       name,
       name === null ? input : this.files.without_shown_name(input),
       () => this.only_reads({ account: row.account_id, tool: name, input }),
+      home_calendar,
     );
     if (!outcome) return result;
     // The service already answered, so a fault here must not hide that.
