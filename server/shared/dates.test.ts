@@ -9,8 +9,9 @@ function read(
   words: string,
   wanted: Wanted,
   first_day: 'monday' | 'sunday' = 'monday',
+  now = NOW,
 ): string | null {
-  const found = readDate(words, NOW, wanted, first_day);
+  const found = readDate(words, now, wanted, first_day);
   if (!found) return null;
   const say = (moment: { day: string; time: string | null }) =>
     `${moment.day}${moment.time === null ? '' : ` ${moment.time}`}`;
@@ -32,11 +33,13 @@ test.each([
   ['3/5', '2027-05-03'],
   ['3.5.28', '2028-05-03'],
   ['2027-03-04', '2027-03-04'],
-  ['20 december', '2027-12-20'],
+  ['20 december', '2026-12-20'],
   ['the 14th', '2027-01-14'],
   ['friday the 13th', '2027-08-13'],
   ['29 feb', '2028-02-29'],
-  ['31 june', null],
+  ['29 february 2028', '2028-02-29'],
+  ['3 may 28', '2028-05-03'],
+  ['3 may to 5 may', '2027-05-03 | to 5 may'],
   ['may', '2027-05-01'],
   ['I may call', null],
   ['Buy sun cream', null],
@@ -68,6 +71,39 @@ test.each([
   ['trade fair monday to wednesday', '2027-01-18 to 2027-01-20 | trade fair'],
   ['out until friday', '2027-01-12 to 2027-01-15 | out'],
 ])('with an end: %s', (words, expected) => expect(read(words, 'span')).toBe(expected));
+
+test.each([
+  '31 April 2027',
+  '29 February 2027',
+  'April 31, 2027',
+  '31 june',
+  'friday 31 june',
+  '31/4/2027',
+  '2027-02-29',
+  '31/4 at 3',
+  '31 april at 3',
+  '29-31 april',
+  '30 april to 31 april',
+  '3 may 2',
+])('no part of an impossible date counts: %s', (words) => {
+  for (const wanted of ['day', 'moment', 'span'] as const) expect(read(words, wanted)).toBe(null);
+});
+
+test.each([
+  ['2027-01-03', '31/12', '2026-12-31'],
+  ['2027-01-03', '4 november', '2026-11-04'],
+  ['2027-01-03', '3 november', '2027-11-03'],
+  ['2027-12-31', '1 january', '2028-01-01'],
+  ['2027-03-02', '1 january', '2027-01-01'],
+  ['2027-03-03', '1 january', '2028-01-01'],
+])('without a year, on %s: %s', (day, words, expected) => {
+  expect(read(words, 'day', 'monday', { day, time: '10:20' })).toBe(expected);
+});
+
+test('an end without a year comes after its start', () => {
+  const now = { day: '2027-03-01', time: '10:20' };
+  expect(read('28 dec to 3 jan', 'span', 'monday', now)).toBe('2027-12-28 to 2028-01-03');
+});
 
 test('the next week starts on the day that the person chose', () => {
   expect(read('next sunday', 'day')).toBe('2027-01-24');

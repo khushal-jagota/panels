@@ -59,7 +59,7 @@ function parts(number: number): { y: number; m: number; d: number; w: number } {
 function real(y: number, m: number, d: number): number | null {
   const number = Date.UTC(y, m - 1, d) / DAY_MS;
   const made = parts(number);
-  return made.m === m && made.d === d ? number : null;
+  return made.y === y && made.m === m && made.d === d ? number : null;
 }
 function add_months(number: number, by: number): number {
   const { y, m, d } = parts(number);
@@ -131,7 +131,8 @@ const COUNTS = [
   ...['eleven', 'twelve'],
 ];
 const COUNT = `(\\d{1,3}|an?|${any(COUNTS.slice(1))})`;
-const YEAR = '((?:19|20)\\d{2})';
+/** "3 may 2" is a year that is not finished, so it must not become 3 May of this year. */
+const YEAR = '(\\d{4}|\\d{1,3}(?=\\s*(?:$|[,;!?])))';
 const TH = '(?:st|nd|rd|th)';
 const PART = '(morning|afternoon|evening|night)';
 const PART_TIMES: Readonly<Record<string, number>> = {
@@ -166,10 +167,10 @@ function shifted(today: number, count: number, unit: string): number {
 function in_week(today: number, weeks: number, w: number, first: number): number {
   return today - ((parts(today).w - first + 7) % 7) + 7 * weeks + ((w - first + 7) % 7);
 }
-/** Without a year it is the next one that comes, and a day of the last 60 days stays in the past. */
+/** Without a year it is the next one that comes, or the past one if it was in the last 60 days. */
 function without_year(today: number, m: number, d: number): number | null {
   const { y } = parts(today);
-  for (let year = y; year <= y + 8; year += 1) {
+  for (let year = y - 1; year <= y + 8; year += 1) {
     const day = real(year, m, d);
     if (day !== null && day >= today - 60) return day;
   }
@@ -177,7 +178,8 @@ function without_year(today: number, m: number, d: number): number | null {
 }
 function in_year(today: number, m: number, d: number, year: string | undefined): number | null {
   if (!year) return without_year(today, m, d);
-  return real(year.length === 2 ? 2000 + Number(year) : Number(year), m, d);
+  if (year.length === 2) return real(2000 + Number(year), m, d);
+  return year.length === 4 ? real(Number(year), m, d) : null;
 }
 function next_day_of_month(today: number, d: number, w?: number): number | null {
   const { y, m } = parts(today);
@@ -240,7 +242,7 @@ const FORMS: readonly Form[] = [
     `(?:${WEEKDAY},? )?${MONTH}\\.? (?:the )?(\\d{1,2})${TH}?(?!\\s?[ap]\\.?m\\b)(?:,? ${YEAR})?`,
     ([, , month, d, year], today) => in_year(today, month_of(month!), Number(d), year),
   ),
-  form(`${MONTH} ${YEAR}`, ([, month, year]) => real(Number(year), month_of(month!), 1)),
+  form(`${MONTH} (\\d{4})`, ([, month, year]) => real(Number(year), month_of(month!), 1)),
   form(MONTH, ([, month], today) => in_year(today, month_of(month!), 1, undefined), {
     alone: true,
   }),
@@ -295,8 +297,8 @@ interface Said {
   readonly weekly: boolean;
   readonly part: string | undefined;
 }
-/** Each date in the words, in their order. */
-function days_in(words: string, today: number, first: number): Said[] {
+/** Each date in the words, in their order. Null if one is no real day, such as 31 April. */
+function days_in(words: string, today: number, first: number): Said[] | null {
   const all: Said[] = [];
   for (const { words: pattern, day, weekly, part } of FORMS)
     for (const found of words.matchAll(pattern)) {
@@ -304,7 +306,8 @@ function days_in(words: string, today: number, first: number): Said[] {
       const to = from + found[0].length;
       if (all.some((other) => from < other.to && other.from < to)) continue;
       const number = day(found, today, first);
-      if (number === null) continue;
+      // A shorter form must not read a part of it: "31 April 2027" holds "April 2027".
+      if (number === null) return null;
       all.push({ from, to, day: number, weekly: weekly ?? false, part: part?.(found) });
     }
   return all.sort((a, b) => a.from - b.from);
@@ -452,6 +455,7 @@ export function readDate(
   ): ReadDate => ({ ...start, until, rest: others(text, read), guessed });
 
   const spoken = read_days(text, today, first_weekday(first_day), wanted === 'span');
+  if (spoken === 'impossible') return null;
   // Dates become blank before the times are read: "3-5 may" is no time.
   const blank = spoken
     ? text.slice(0, spoken.from) + ' '.repeat(spoken.to - spoken.from) + text.slice(spoken.to)
@@ -512,34 +516,42 @@ interface SpokenDays extends Said {
   /** Where "morning" in "friday morning" ends. */
   readonly part_to: number;
 }
-function read_days(text: string, today: number, first: number, span: boolean): SpokenDays | null {
-  if (span) {
-    const short = new RegExp(
-      `(?<![\\w/.:-])(?:from )?(\\d{1,2})${TH}?\\.?\\s?(?:-|–|—|to|until)\\s?(\\d{1,2})${TH}?\\.?(?: of)? ?(${MONTH}\\.?(?:,? ${YEAR})?)${NO_MORE}`,
-      'i',
-    ).exec(text);
-    if (short) {
-      const month = month_of(short[4]!);
-      const day = in_year(today, month, Number(short[1]), short[5]);
-      const last = day === null ? null : real(parts(day).y, month, Number(short[2]));
-      if (day !== null && last !== null && last > day) {
-        const from = short.index;
-        const to = from + short[0].length;
-        return { from, to, part_to: to, day, last, weekly: false, part: undefined };
-      }
-    }
+/** "Impossible" for a date that cannot be taken. Then no part of the words counts, also not a time. */
+function read_days(
+  text: string,
+  today: number,
+  first: number,
+  span: boolean,
+): SpokenDays | 'impossible' | null {
+  const short = new RegExp(
+    `(?<![\\w/.:-])(?:from )?(\\d{1,2})${TH}?\\.?\\s?(?:-|–|—|to|until)\\s?(\\d{1,2})${TH}?\\.?(?: of)? ?(${MONTH}\\.?(?:,? ${YEAR})?)${NO_MORE}`,
+    'i',
+  ).exec(text);
+  if (short) {
+    const month = month_of(short[4]!);
+    const day = in_year(today, month, Number(short[1]), short[5]);
+    const last = day === null ? null : real(parts(day).y, month, Number(short[2]));
+    if (!span || day === null || last === null || last <= day) return 'impossible';
+    const from = short.index;
+    const to = from + short[0].length;
+    return { from, to, part_to: to, day, last, weekly: false, part: undefined };
   }
   const all = days_in(text, today, first);
-  if (span)
-    for (const [index, first] of all.entries()) {
-      const second = all[index + 1];
-      if (second && /^\s*(?:-|–|—|to|until|till)\s*$/i.test(text.slice(first.to, second.from))) {
-        let last = second.day;
-        while (second.weekly && last <= first.day) last += 7;
-        if (last > first.day)
-          return { ...first, to: second.to, part_to: second.to, last, part: undefined };
-      }
+  if (!all) return 'impossible';
+  for (const [index, first] of all.entries()) {
+    const second = all[index + 1];
+    if (second && /^\s*(?:-|–|—|to|until|till)\s*$/i.test(text.slice(first.to, second.from))) {
+      let last = second.day;
+      while (second.weekly && last <= first.day) last += 7;
+      // 60 days can end between the two, such as on 1 March for "28 dec to 3 jan".
+      const year_later = add_months(last, 12);
+      if (last <= first.day && year_later - first.day < 60) last = year_later;
+      // A place that takes one day gets the first one.
+      if (!span) return { ...first, last: null, part: undefined, part_to: first.to };
+      if (last > first.day)
+        return { ...first, to: second.to, part_to: second.to, last, part: undefined };
     }
+  }
   const timely = new RegExp(`^\\s*(?:,\\s*)?(?:at |@|from |${CLEAR_CLOCK})`, 'i');
   const chosen = all.findLast((one) => timely.test(text.slice(one.to))) ?? all.at(-1);
   if (!chosen) return null;

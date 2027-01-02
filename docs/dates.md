@@ -12,7 +12,7 @@ Every part that needs a date uses the same small month, the same reader of typed
 
 `readDate` finds one date in a text, such as "lunch with Sam Friday at 1", and gives back the day, the time and the other words. Its place says what it can take: a day, a moment or a span with an end. What it cannot take stays in the other words. `guessed` says that the words left the day or the time open. Show `sayDate` of the answer before you take it.
 
-It reads English, and dates are European: 3/5 is 3 May. A date without a year is the next one, but a day of the last 60 days stays in the past. "friday" is the coming Friday, and "next friday" is the one in the next week of this person. "at 1" is 13:00 and "at 7" is 07:00.
+It reads English, and dates are European: 3/5 is 3 May. A date without a year is the next one that comes. But if that date was in the last 60 days, it is that past one, also over New Year: on 3 January, 31/12 is three days ago. A date that no calendar has, such as 31 April, gives no answer, and no part of it counts. "friday" is the coming Friday, and "next friday" is the one in the next week of this person. "at 1" is 13:00 and "at 7" is 07:00.
 
 Days are text such as `2027-01-15` and times are text such as `13:00`. They are the clock on the wall, with no time zone.
 
