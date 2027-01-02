@@ -87,7 +87,10 @@ test('a failed series write retries after restart and a skipped occurrence still
   let db = fixture();
   const time = clock(),
     now = time.nowUnix();
-  db.write((tx) => due(tx, 'first', event, person, now));
+  db.write((tx) => {
+    due(tx, 'first', event, person, now);
+    due(tx, 'late', event, person, now + 600);
+  });
   const seen: string[] = [];
   let fail = true;
   const calendar: ReminderPart = {
@@ -99,7 +102,7 @@ test('a failed series write retries after restart and a skipped occurrence still
       if (fail) throw new Error('series write failed');
       if (entry.name === 'first') return { name: 'late', at: now + 60 };
       if (entry.name === 'late') return { name: 'last', at: now + 180 };
-      return null;
+      return { name: entry.name, at: now + 240 };
     },
   };
   async function restart() {
@@ -118,6 +121,10 @@ test('a failed series write retries after restart and a skipped occurrence still
   expect(notices(db)).toEqual([]);
   fail = false;
   await restart();
+  expect(notices(db).map((n) => n.name)).toEqual(['first']);
+  expect(db.read((sql) => sql.all('SELECT name, at FROM due_entries'))).toEqual([
+    { name: 'late', at: now + 60 },
+  ]);
   await restart();
   time.set('2027-01-03T10:02:00Z');
   await restart();

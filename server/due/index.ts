@@ -33,19 +33,17 @@ export function due(
   person: Person,
   at: number,
 ): void {
-  over(tx, name);
-  insert(tx, { name, thing, person, at });
+  withdraw_reminder(tx, name);
+  save_entry(tx, { name, thing, person, at });
 }
 
-function insert(tx: TransactionSql, { name, thing, person, at }: Entry) {
-  tx.run('INSERT INTO due_entries(name,kind,thing_id,person_id,at,revision) VALUES(?,?,?,?,?,?)', [
-    name,
-    thing.kind,
-    thing.id,
-    person.id,
-    at,
-    randomUUID(),
-  ]);
+function save_entry(tx: TransactionSql, { name, thing, person, at }: Entry) {
+  tx.run(
+    `INSERT INTO due_entries(name,kind,thing_id,person_id,at,revision) VALUES(?,?,?,?,?,?)
+     ON CONFLICT(name) DO UPDATE SET kind=excluded.kind, thing_id=excluded.thing_id,
+       person_id=excluded.person_id, at=excluded.at, revision=excluded.revision`,
+    [name, thing.kind, thing.id, person.id, at, randomUUID()],
+  );
 }
 
 export function over(tx: TransactionSql, name: string): void {
@@ -90,7 +88,7 @@ export function reminder_clock(
           return;
         if (notice) enqueue_reminder(tx, row.person_id, row.name, notice, clock.nowUnix());
         const next = part.went_out(tx, entry);
-        if (next) insert(tx, { ...entry, name: next.name, at: next.at });
+        if (next) save_entry(tx, { ...entry, name: next.name, at: next.at });
       });
     } finally {
       lease?.release();
