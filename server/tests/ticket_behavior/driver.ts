@@ -1032,8 +1032,7 @@ export async function open_world(): Promise<World> {
       expect(body.startup).toMatchObject({ fate: 'started' });
       return body.id as string;
     },
-    // An iPhone app that is not updated still sends this body.
-    archive_manager: (id) => call('POST', `/managers/${id}/archive`, { tickets_to: 'chief' }, null),
+    archive_manager: (id) => call('POST', `/managers/${id}/archive`, {}, null),
     restore_manager: (id) => call('POST', `/managers/${id}/restore`, {}, null),
     async create(options = {}) {
       const body = ok(

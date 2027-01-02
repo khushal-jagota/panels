@@ -303,8 +303,8 @@ import UIKit
     }
 
     func testABlockThatThisBuildCannotDrawTakesNoSpace() throws {
-        let blocks = try json(#"[{"type":"later","id":"a"},{"type":"grid","id":"b","blocks":[{"type":"later","id":"c"}]},{"type":"buttons","id":"d","actions":[]}]"#).array
-        XCTAssertEqual(PagePresentation.drawn(blocks).map(\.id), ["d"])
+        let blocks = try json(#"[{"type":"later","id":"a"},{"type":"grid","id":"b","blocks":[{"type":"later","id":"c"}]},{"type":"buttons","id":"d","actions":[]},{"type":"html","id":"live","file":"/files/chief/filed/f_1/a.html"}]"#).array
+        XCTAssertEqual(PagePresentation.drawn(blocks).map(\.id), ["d", "live"])
     }
 
     func testManyBarsKeepAWidthAndWeekKeepsItsGaps() {

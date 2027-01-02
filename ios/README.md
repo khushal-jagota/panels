@@ -383,8 +383,7 @@ Once external TestFlight is open, add every uploaded build to the external
 group after Apple processes it. Enter the build's **What to Test** notes.
 If App Store Connect asks for review, submit the build and wait for approval.
 Confirm that the external group lists the build as available for testing.
-Follow the [iOS compatibility review](../ops/ios/compatibility.md) for the
-server's iPhone version floor and the required TestFlight evidence. See
+Follow the [iPhone release order](../ops/ios/compatibility.md). See
 [Apple's external testing instructions](https://developer.apple.com/help/app-store-connect/test-a-beta-version/invite-external-testers/).
 
 ## Small verification target

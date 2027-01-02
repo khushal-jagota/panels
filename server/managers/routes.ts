@@ -55,11 +55,6 @@ import { add_work_attention } from '../work_attention.ts';
 import { list_artifact_entries } from '../files/manager_files.ts';
 import { current_manager_id } from './id_replacements.ts';
 import { declared_client } from '../client_versions/identity.ts';
-import { readable_managers } from '../ios_compatibility/manager_projects.ts';
-import {
-  html_blocks_as_links,
-  links_as_html_blocks,
-} from '../ios_compatibility/page_html_blocks.ts';
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { check_page_actions } from '../action_buttons/check.ts';
 import { keep_page_html } from './page_html.ts';
@@ -110,9 +105,6 @@ function ticket_fate(query: {
 }
 const FIRST_MESSAGE = `You are new here. What the User wants is in your ${instruction_files()}, under "The frame". Start now.`;
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
-  app.addHook('preSerialization', async (request, _reply, payload) =>
-    readable_managers(declared_client(request.headers['x-regular-staff-client']), payload),
-  );
   const { database, clock } = services;
   app.get('/managers/launch-defaults', async (request) => {
     return database.read((sql) => launch_configuration_json(data.read_launch_defaults(sql)));
@@ -509,9 +501,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     '/managers/:item_id/archive',
     async (request, reply) => {
       if (!dictionaryBody(request.body, reply)) return;
-      // An older iPhone app still names who takes the Tickets. They stay with the Manager.
-      const { tickets_to: _ignored, ...rest } = request.body;
-      if (Object.keys(rest).length)
+      if (Object.keys(request.body).length)
         throw new PlannerError('validation', 'An archive takes no options');
       const manager = await archive_manager(
         conversations(services),
@@ -696,10 +686,8 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     });
     for (const path of ['/managers/:item_id/page', '/managers/chief/page']) {
       pageApp.get<{ Params: { item_id?: string } }>(path, async (request) =>
-        html_blocks_as_links(
-          declared_client(request.headers['x-regular-staff-client']),
-          database.read((sql) => read_page(sql, request.params.item_id ?? CHIEF_ID)),
-        ),
+        // Short read: one Manager by primary key, with HTML and readings stored separately.
+        database.read((sql) => read_page(sql, request.params.item_id ?? CHIEF_ID)),
       );
       pageApp.patch<{ Params: { item_id?: string } }>(path, async (request, reply) => {
         if (request.body instanceof JsonNumber) {
@@ -715,30 +703,25 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           });
         }
         if (!dictionaryBody(request.body, reply)) return;
-        const client = declared_client(request.headers['x-regular-staff-client']);
         const manager_id = request.params.item_id ?? CHIEF_ID;
         const { files, ...body } = request.body as Record<string, unknown>;
         const uploads = () => new AttachmentUploadService(database, services.config.db_path);
-        return html_blocks_as_links(
-          client,
-          database.write((tx) => {
-            const before = read_page(tx, manager_id).page;
-            if (client?.kind === 'ios') body.page = links_as_html_blocks(client, body.page, before);
-            const saved = write_page(tx, manager_id, body, (page) =>
-              keep_page_html(tx, uploads, manager_id, page, files),
-            );
-            check_page_actions(
-              tx,
-              request.params.item_id === undefined
-                ? { kind: 'chief', id: CHIEF_ID }
-                : { kind: 'manager', id: manager_id },
-              before,
-              saved.page,
-              clock.nowUnix(),
-            );
-            return saved;
-          }),
-        );
+        return database.write((tx) => {
+          const before = read_page(tx, manager_id).page;
+          const saved = write_page(tx, manager_id, body, (page) =>
+            keep_page_html(tx, uploads, manager_id, page, files),
+          );
+          check_page_actions(
+            tx,
+            request.params.item_id === undefined
+              ? { kind: 'chief', id: CHIEF_ID }
+              : { kind: 'manager', id: manager_id },
+            before,
+            saved.page,
+            clock.nowUnix(),
+          );
+          return saved;
+        });
       });
       pageApp.get<{
         Params: { item_id?: string };

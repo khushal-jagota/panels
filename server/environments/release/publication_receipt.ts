@@ -4,7 +4,6 @@ import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pipeline } from 'node:stream/promises';
 import { isDeepStrictEqual } from 'node:util';
-import { check_head_review } from '../../ios_compatibility/check.ts';
 import { is_record } from '../../core/records.ts';
 import { CLIENT_COMPATIBILITY } from '../../client_versions/policy.ts';
 import { sha256_file } from '../backup/evidence.ts';
@@ -498,7 +497,6 @@ export async function write_publication_receipt(
         );
       }
     }
-    const ios_review = await check_head_review(source, publishing_run.source_sha, execution);
     for (const artifact of artifacts)
       if ((await sha256_file(artifact.path)) !== artifact.sha256)
         throw new Error('Bound artifact ZIP changed during receipt validation');
@@ -544,7 +542,6 @@ export async function write_publication_receipt(
       qualified_pull_head: qualified.head,
       source_run: { ...publishing_run, source_sha: build_run.source_sha },
       artifacts: artifacts.map(({ metadata }) => metadata),
-      ios_review,
     });
     fence();
     replace_existing_json(

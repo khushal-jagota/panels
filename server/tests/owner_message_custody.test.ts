@@ -161,7 +161,14 @@ test('owner custody records and publishes once while native and conversation-lin
       read_unread_messages(
         sql,
         { conversation_id: 'core' },
-        { kind: 'ios', device_id: 'phone', version: '1' },
+        {
+          kind: 'ios',
+          device_id: 'phone',
+          version: '43',
+          build: 43,
+          closed_pages: 1,
+          page_links: 1,
+        },
       ),
     );
     expect(on_phone!.messages.at(-1)).toEqual({

@@ -140,11 +140,13 @@ Create a mode-0700 .release-checks folder in the checkout. In a private Linux ne
 
 ## Probe the iPhone and new routes
 
+Use these probes to investigate a change to the app or its routes. Server publication needs no separate iPhone review.
+
 - `run_probe_server.mjs` starts `server/test_host.ts` on a fresh database from a checkout, runs a probe against it and stops that server by its PID. Run it once for the live commit and once for the candidate, then compare the two JSON files.
 - `ios_probe.mjs` sends the requests of the installed iPhone build, of the next build and of a build below the floor. Set `INSTALLED_BUILD` and `NEXT_BUILD`. Set `BELOW_FLOOR_BUILD` to the same unsupported build when you test multiple supported builds. Set `PROBE_VIDEO_FILE` to a synthetic video to send bytes through the installed app's upload route.
 - The test host has no trusted ingress, so owner-only routes such as `/api/notifications/apns/live-activity` answer 400 `agent_forbidden`. That proves that the route exists, not that it works.
 - Pass `seed_ios_probe.mjs` as the fourth argument to `run_probe_server.mjs` to seed a remote machine and a fractional usage allowance. Set `PROBE_REMOTE_MACHINE` to that fixture machine's ID.
-- To check several builds on one server, set `PROBE_NAVIGATION_PROJECTION=8`, `PROBE_COMPATIBILITY_BUILDS` (for example `19,20,21`) and `PROBE_EXPECTED_FLOOR`. Use a supported value for `INSTALLED_BUILD`.
+- To check several builds on one server, set `PROBE_NAVIGATION_PROJECTION=8`, `PROBE_COMPATIBILITY_BUILDS` (for example `42,43,44`) and `PROBE_EXPECTED_FLOOR`. Use a supported value for `INSTALLED_BUILD`.
 - `native_live_probe.mjs` sends the native page chart readings and opens `/api/live` as several builds. Run it through `run_probe_server.mjs` with `PROBE_CHECKOUT` set to the checkout.
 - `new_routes_probe.mjs` checks the desktop notification stream and the client event and connection record routes through `run_probe_server.mjs`.
 

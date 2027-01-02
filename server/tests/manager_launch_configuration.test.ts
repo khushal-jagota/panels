@@ -86,11 +86,10 @@ test('Manager creation stores explicit launch choices and starts on them, or kee
       launch_configuration_is_explicit: 1,
     });
     expect(explicit_state.conversation_id).toBeTruthy();
-    // What the User wants waits for the Manager's own file, and an older iPhone app still opens.
     expect(database.read((sql) => read_unwritten_frame(sql, explicit_id))).toBe(
       'Start with the selected model.',
     );
-    expect(explicit.json()).toMatchObject({ goal: "Moved to this Manager's own file." });
+    expect(explicit.json()).not.toHaveProperty('goal');
     expect(conversationSystem.backend_model(explicit_state.conversation_id!)).toBe(
       'sample-secondary',
     );

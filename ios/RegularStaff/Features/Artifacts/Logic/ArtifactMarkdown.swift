@@ -137,7 +137,7 @@ enum ShownMedia: Equatable {
 
     private static let pagePath = #"^/files/tickets/[^/\s()?]+/filed/[^/\s()?]+/[^/\s()?]+\.html?$"#
 
-    /// The home sends the image line of a page as a link with a mark (`server/ios_compatibility/shown_pages.ts`).
+    /// Earlier homes send the image line of a page as a marked link.
     /// Without the mark, a link stays a link.
     static func page(_ url: URL, isImage: Bool, name: String, baseURL: URL, path: String = pagePath) -> Self? {
         guard ArtifactLink.sameServer(url, baseURL), let parts = URLComponents(url: url, resolvingAgainstBaseURL: true),
@@ -148,7 +148,7 @@ enum ShownMedia: Equatable {
 
     private static let holderPagePath = #"^/files/(?:chief|managers/[^/\s()?]+)/filed/[^/\s()?]+/[^/\s()?]+\.html?$"#
 
-    /// The home sends an HTML block of a page as a text block with only this link (`server/ios_compatibility/page_html_blocks.ts`).
+    /// Earlier homes send an HTML block as a text block with only this link.
     static func holderPage(_ text: String, baseURL: URL) -> (address: String, name: String)? {
         guard let (isImage, label, url) = onlyLink(text, baseURL: baseURL), !isImage,
               // The home puts the title in the link as plain text with these three marks escaped.
