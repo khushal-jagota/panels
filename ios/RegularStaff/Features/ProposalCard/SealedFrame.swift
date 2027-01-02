@@ -181,17 +181,21 @@ import WebKit
         let height = placeHeight
         webView.removeFromSuperview()
         stop("closed")
-        expected = height; pressed = nil; phase = .loading
+        expected = height; pressed = nil; changed = nil; phase = .loading
     }
 
     private func lock() {
         guard let lockedAnswers else { return }
         webView?.callAsyncJavaScript("regularStaffLock(fields, true)", arguments: ["fields": Optional(lockedAnswers).forPage], in: nil, in: Self.world)
     }
-    /// The last press, once the page has a new answer too.
-    var press: PageAnswers.Press? {
-        guard let pressed, let changed, max(pressed.at.duration(to: .now), changed.duration(to: .now)) < .seconds(1) else { return nil }
-        return pressed.answer
+    /// Unlocking a refused answer can report the selection again before the press expires.
+    func takePressedAnswer(named name: String) -> String? {
+        guard let pressed, let changed, max(pressed.at.duration(to: .now), changed.duration(to: .now)) < .seconds(1),
+              let answersScope, let address,
+              let text = KeptAnswers.shared.answers(answersScope, page: address)?.text(after: pressed.answer, named: name) else { return nil }
+        self.pressed = nil
+        self.changed = nil
+        return text
     }
 
     func runAgain() { didRestart = false; restart() }

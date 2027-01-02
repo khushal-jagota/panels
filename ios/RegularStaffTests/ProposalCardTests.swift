@@ -165,6 +165,38 @@ final class ProposalCardTests: XCTestCase {
         XCTAssertNotEqual(themes.light.colors["on-strong"], themes.dark.colors["on-strong"])
     }
 
+    /// A quick refusal unlocks the form and repeats the selection while the original tap is still recent.
+    @MainActor func testOneAnswerPerDirectPress() throws {
+        let scope = AnswersScope(server: "https://home.test", owner: .manager(UUID().uuidString))
+        defer { KeptAnswers.shared.forget(scope) }
+        let frame = SealedFrame(page: SealedPage(baseCSS: "", script: ""), home: URL(string: scope.server)!, address: "pick")
+        frame.answersScope = scope
+        func select(_ value: String) throws {
+            frame.hear(.answers(try XCTUnwrap(PageAnswers.Message(["title": "", "form": 1, "hidden": [String](),
+                "fields": [["Flavor", [value]]], "initial": [[Any]]()]))))
+        }
+        func tap(_ value: String, age: Double = 0) {
+            frame.hear(.press(.init(name: "Flavor", value: value, words: value), age: age))
+        }
+        var replies: [String] = []
+        frame.onAnswers = { [weak frame] in
+            if let text = frame?.takePressedAnswer(named: "") { replies.append(text) }
+        }
+        tap("Mint")
+        try select("Mint")
+        try select("Mint")
+        try select("Mint")
+        XCTAssertEqual(replies, ["Answers:\n- Flavor: Mint"])
+        try select("Berry")
+        tap("Mint")
+        tap("Berry", age: 1000)
+        XCTAssertEqual(replies.count, 1)
+        tap("Berry")
+        XCTAssertEqual(replies, ["Answers:\n- Flavor: Mint", "Answers:\n- Flavor: Berry"])
+        tap("Berry")
+        XCTAssertEqual(replies.count, 2, "A new press needs a new selection")
+    }
+
     /// Risk: what the User chose in the HTML of a card does not reach the app, or is gone when the card opens again.
     @MainActor func testKeepsTheAnswersInHTML() async throws {
         let scope = AnswersScope(server: "https://home.test", owner: .manager(UUID().uuidString))

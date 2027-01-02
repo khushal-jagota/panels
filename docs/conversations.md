@@ -312,6 +312,8 @@ The answers of a page stand in one tile, as large as the picture of an attached 
 - **After a restart.** The answers of a page that opened as a file keep their place in the message box after the page closes, and after a restart of the app or a reload. They go with the next message, unless the User removes the tile.
 - **Hidden characters.** The tile and the list show them as codes.
 
+For a single choice that sends immediately in iPhone chat or Review, the direct tap and matching selection must arrive less than one second apart, in either order. The app uses the tap once before it schedules the send. If the home refuses the answer, reopening the form cannot send it again. The User can retry the failed message or tap a new choice.
+
 On iPhone, chat, Review and the open page use the same reply field. In an open message form with its own submit button, a valid press shows the draft there. Review scrolls to the reply. A field that first appears on the last step counts as an answer. Edit the form and press the button again to update the draft. Only **Send** delivers it. Each tile shows the fields that go to the agent. A reply to one live page uses `answers_page`. For several pages it uses `answers_pages`. The reply also carries the answers as text, so an older home can deliver them all.
 
 ## Pictures and films
