@@ -681,7 +681,7 @@ test.each([
   [
     'uncertain',
     { error_type: 'PromptWriteFailed', error_message: 'reply lost after native send' },
-    'PromptDeliveryUncertain',
+    'PromptDeliveryQueued',
     'unknown',
   ],
 ] as const)(
@@ -716,17 +716,18 @@ test.each([
       expect(
         f.database.read((sql) => sql.all('SELECT identity FROM automatic_start_bindings')),
       ).toEqual(
-        disposition === 'refused' ||
-          (disposition === 'succeeded' &&
-            'agent_acceptance_proven' in result &&
-            result.agent_acceptance_proven)
+        disposition !== 'succeeded' ||
+          ('agent_acceptance_proven' in result && result.agent_acceptance_proven)
           ? []
           : [{ identity: 'sender' }],
       );
       if (disposition === 'uncertain') {
         expect(f.state.delivery_uncertain).toBe(true);
         expect((await f.send('later', 'later')).constructor.name).toBe('PromptDeliveryQueued');
-        expect(f.state.held_prompts).toHaveLength(1);
+        expect(f.state.held_prompts.map((row) => row.sender_message_id)).toEqual([
+          'sender',
+          'later',
+        ]);
       }
     } finally {
       await f.close();
@@ -740,7 +741,7 @@ test('cancel unblocks fetched remote admission without claiming non-delivery', a
   try {
     f.fetched();
     await expect(f.core.kill('core')).rejects.toMatchObject({ code: 'retry_later' });
-    expect((await f.sending).constructor.name).toBe('PromptDeliveryUncertain');
+    expect((await f.sending).constructor.name).toBe('PromptDeliveryQueued');
     expect(f.state.reserved_turn).toBe(null);
     expect(await f.core.is_running('core')).toBe(false);
     expect(f.state.delivery_uncertain).toBe(true);
@@ -1033,7 +1034,7 @@ test('a no-turn steer refusal waits for the real ending before the core ends the
 // The fixture has no artifact transport, so artifact delivery stays blocked throughout.
 // The Mac's prompt failed before its native send while the home still showed that turn
 // running. A recap promoted into that turn must wait for the next turn, not disappear.
-// The uncertain case is the control: a send that may have arrived is never repeated.
+// With either answer, the message must reach the next turn once.
 test.each(['refused', 'uncertain'] as const)(
   'a promoted recap whose remote steer is %s after a remote pre-send failure',
   async (steer_fate) => {
@@ -1100,34 +1101,29 @@ test.each(['refused', 'uncertain'] as const)(
         disposition: 'refused',
         result: { error_type: 'PromptWriteRefused', error_message: 'input failed before send' },
       });
-      if (steer_fate === 'refused') {
-        await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
-        expect(f.prompts[1].arguments).toMatchObject({ content: [{ text: 'recap' }] });
-        await f.finish(
-          {
-            command_id: f.prompts[1].command_id,
-            child: f.reference,
-            disposition: 'succeeded',
-            result: {
-              kind: 'prompt_accepted',
-              composed_content_delivered: true,
-              agent_acceptance_proven: true,
-            },
+      const history =
+        steer_fate === 'refused' ? ['prompt'] : ['prompt_delivery_uncertain', 'prompt'];
+      await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
+      expect(f.prompts[1].arguments).toMatchObject({ content: [{ text: 'recap' }] });
+      await f.finish(
+        {
+          command_id: f.prompts[1].command_id,
+          child: f.reference,
+          disposition: 'succeeded',
+          result: {
+            kind: 'prompt_accepted',
+            composed_content_delivered: true,
+            agent_acceptance_proven: true,
           },
-          f.prompts[1],
-        );
-        await vi.waitFor(() => expect(recap_rows()).toEqual(['prompt']));
-        expect(await f.core.held_prompts('core')).toEqual([]);
-        await publish(steer_command!, steer_outcome!);
-        await f.core.wait_until_quiescent();
-        expect(recap_rows()).toEqual(['prompt']);
-      } else {
-        await vi.waitFor(() => expect(f.state.running_turn).toBe(null));
-        await f.core.wait_until_quiescent();
-        expect(recap_rows()).toEqual(['prompt_delivery_uncertain']);
-        expect(await f.core.held_prompts('core')).toEqual([]);
-      }
-      expect(f.prompts).toHaveLength(steer_fate === 'refused' ? 2 : 1);
+        },
+        f.prompts[1],
+      );
+      await vi.waitFor(() => expect(recap_rows()).toEqual(history));
+      expect(await f.core.held_prompts('core')).toEqual([]);
+      await publish(steer_command!, steer_outcome!);
+      await f.core.wait_until_quiescent();
+      expect(recap_rows()).toEqual(history);
+      expect(f.prompts).toHaveLength(2);
     } finally {
       await f.close();
     }
@@ -1838,14 +1834,19 @@ test('restart-worker completes through admitted_runs when an upgrade adds a conf
     const lost = mac.ticket().id;
     await mac.crash_after_taking(() => mac.start(lost));
     const conversation = read(f.database, lost).conversation_id!;
-    await vi.waitFor(() => expect(runs.owns_conversation(conversation)).toBe(false), 10_000);
+    await vi.waitFor(() => expect(mac.started_programs).toContain(conversation), 10_000);
     // An old check-in proves nothing, so the restart is refused and says what it waits for.
     mac.leave();
     f.database.write((tx) => tx.run('UPDATE machine_presence SET last_lease_at_ms=-1000000000'));
     await expect(restart(lost)).rejects.toThrow('Waiting for Mac: restart this Worker');
     expect(read(f.database, lost).conversation_id).toBe(conversation);
+    const stopsBeforeReturn = held_stops.length;
     await mac.come_back();
-    await restart(lost);
+    const restarted = restart(lost);
+    await vi.waitFor(() => expect(held_stops.length).toBeGreaterThan(stopsBeforeReturn));
+    await prove_stop(held_stops.at(-1)!);
+    await lease();
+    await restarted;
     await starts_again(lost, conversation);
 
     // Here the next process finds the old agent. The restart waits until that agent is stopped.
@@ -1858,6 +1859,7 @@ test('restart-worker completes through admitted_runs when an upgrade adds a conf
       await starting;
     });
     const old = mac.leftovers[0]!.conversation_id;
+    const stopsBeforeFound = held_stops.length;
     let answered = false;
     const waiting = restart(found).finally(() => (answered = true));
     await lease();
@@ -1865,6 +1867,8 @@ test('restart-worker completes through admitted_runs when an upgrade adds a conf
     expect(answered).toBe(false);
     expect(read(f.database, found).conversation_id).toBe(old);
     mac.leftovers.length = 0;
+    await lease();
+    if (held_stops.length > stopsBeforeFound) await prove_stop(held_stops.at(-1)!);
     await lease();
     await waiting;
     await starts_again(found, old);
@@ -2505,6 +2509,11 @@ test('a restart leaves an uncertain message out of the queue and sends the next 
   const { TurnEnded } = await import('../conversation/backends/contracts.ts');
   const { uncertain_row } = await import('../conversation/runtime/messages.ts');
   const f = await queue_behind_first_prompt();
+  f.database.write((tx) =>
+    tx.run(
+      "UPDATE messages SET payload=json_remove(payload,'$.retry_lost_answer') WHERE message_id='first-queued'",
+    ),
+  );
   f.store.append_events('core', [uncertain_row(f.state.held_prompts[0], 'queue')]);
   const restarted = f.restore(false);
   try {
@@ -2782,7 +2791,7 @@ test('a recovered steer settles from its exact late native result without resend
         mode: 'steer',
       })
     ).constructor.name,
-  ).toBe('PromptDeliveryUncertain');
+  ).toBe('PromptDeliveryQueued');
   const command = steer_command!;
   const restarted = f.restore(false);
   try {
@@ -2998,7 +3007,7 @@ test('an unsupported attachment refusal keeps its reason across the executor and
     const outcome = error_outcome(u_safe.command, new PromptWriteFailed(OUTPUT_LINE_LIMIT_REASON));
     expect(outcome.disposition).toBe('uncertain');
     const fate = await u_safe.finish(outcome);
-    expect(fate.constructor.name).toBe('PromptDeliveryUncertain');
+    expect(fate.constructor.name).toBe('PromptDeliveryQueued');
     const uncertain_row = u_safe.store
       .read_events_after('core', 0)
       .find((event) => event.kind === 'prompt_delivery_uncertain');
@@ -3018,7 +3027,7 @@ test('an unsupported attachment refusal keeps its reason across the executor and
     );
     expect(outcome.disposition).toBe('uncertain');
     const fate = await u_sensitive.finish(outcome);
-    expect(fate.constructor.name).toBe('PromptDeliveryUncertain');
+    expect(fate.constructor.name).toBe('PromptDeliveryQueued');
     const rows = u_sensitive.store.read_events_after('core', 0);
     for (const row of rows) expect(JSON.stringify(row)).not.toContain('SENSITIVE_MARKER_XYZ');
     const uncertain_row = rows.find((event) => event.kind === 'prompt_delivery_uncertain');
@@ -3444,7 +3453,11 @@ test('an interrupt returns each steer that the agent did not read, one time and 
         },
         lost,
       );
-      await vi.waitFor(() => expect(rows()).toContain(`prompt_uncertain:${resumed_step}`));
+      await vi.waitFor(async () =>
+        expect(
+          (await f.core.held_prompts('core')).map((row) => message_content_text(row.content)),
+        ).toContain(resumed_step),
+      );
       // The proof that the old machine program stopped frees the conversation.
       f.state.reserved_turn?.resolved.resolve();
       f.state.reserved_turn = null;
@@ -3471,8 +3484,8 @@ test('an interrupt returns each steer that the agent did not read, one time and 
       apply(tx, 'worker_restarted', ticket.id, { killed_conversation_id: null, now: 100 }),
     );
     const next_step = read(f.database, ticket.id).step_attempt!;
-    expect(f.database.read((sql) => decision_notes(sql, next_step.attempt_id))).toMatchObject([
-      { text: resumed_step },
+    expect(f.database.read((sql) => decision_notes(sql, next_step.attempt_id))).toEqual([
+      { text: resumed_step, operation_id: resumed_step },
     ]);
 
     // No step resumes a Ticket that waits for a review. Only a possibly unread message starts it.

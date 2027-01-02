@@ -1002,7 +1002,7 @@ struct ConversationTailWaits {
                     note: ConversationDelivery.refusalNote(body.reason, detail: body.refusalDetail), place: .history)
             case "prompt_refused": note = ConversationDelivery.refusalNote(body.reason, detail: body.refusalDetail)
             // Only the phone that sent it knows how it can go again.
-            case "prompt_uncertain": note = nil; undelivered = local?.undelivered
+            case "prompt_uncertain": note = nil; undelivered = nil
             case "prompt_discarded": note = ConversationItemPresentation.discardedNote
             default: note = nil
             }
@@ -1712,7 +1712,6 @@ struct ConversationTailWaits {
                 let body = item.body?.value
                 refusedLater(senderID, note: ConversationDelivery.refusalNote(body?.reason, detail: body?.refusalDetail),
                     savedSessionMissing: body?.savedSessionMissing == true)
-            case "prompt_uncertain": uncertainLater(senderID)
             case "prompt_discarded": discardedLater(senderID)
             default: break
             }
@@ -1738,7 +1737,6 @@ struct ConversationTailWaits {
         outgoing.removeAll { !received.contains($0.id) && passedWithoutRow($0.id) }
         for receipt in receipts {
             switch receipt.fate {
-            case "prompt_uncertain": uncertainLater(receipt.senderMessageId)
             case "prompt_refused": refusedLater(receipt.senderMessageId, note: "Not delivered")
             case "prompt_discarded": discardedLater(receipt.senderMessageId)
             default: break

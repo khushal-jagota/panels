@@ -999,7 +999,7 @@ test('a permanent save error gives up, fails the turn, stops the child, and refu
 // not send the prompt again.
 test('a receipt save that gives up reports uncertain and is not resent after a restart', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  const f = setup();
+  const f = setup({ binds_session_cursor: true });
   await f.start();
   vi.spyOn(f.store, 'append_delivered_prompt').mockImplementation(() => {
     throw Object.assign(new Error('synthetic constraint'), { code: 'SQLITE_CONSTRAINT_CHECK' });
@@ -1007,9 +1007,7 @@ test('a receipt save that gives up reports uncertain and is not resent after a r
   expect(await f.send('one')).toBeInstanceOf(PromptDeliveryUncertain);
   const child = await f.child;
   await f.core.wait_until_quiescent();
-  expect(f.store.read_events_after('core', 0).map((row) => row.kind)).toEqual([
-    'prompt_delivery_uncertain',
-  ]);
+  expect(f.store.read_events_after('core', 0).map((row) => row.kind)).toEqual(['prompt']);
   await expect(child.inspect()).rejects.toThrow('scripted child is closed');
   expect(child.last_observation?.delivered_text).toEqual(['Role\n\none']);
   await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
@@ -1026,7 +1024,7 @@ test('a receipt save that gives up reports uncertain and is not resent after a r
   const next = await restarted.child;
   await next.finish();
   await restarted.core.wait_until_quiescent();
-  expect((await next.inspect()).delivered_text).toEqual(['Role\n\ntwo']);
+  expect((await next.inspect()).delivered_text).toEqual(['two']);
   await restarted.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
 }, 15_000);
 

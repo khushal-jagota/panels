@@ -58,8 +58,8 @@ export function read_message_status(sql: ReadSql, sender: Principal, message_id:
     refusal_reason?: string;
   };
   if (outcome.fate === 'recorded') return { message_id, outcome: 'recorded' };
-  if (row.state === 'delivered' || row.state === 'uncertain')
-    return { message_id, outcome: row.state };
+  if (row.state === 'uncertain') return { message_id, outcome: 'recorded' };
+  if (row.state === 'delivered') return { message_id, outcome: row.state };
   const { reason, refusal_reason } = outcome;
   return { message_id, outcome: row.state, reason, refusal_reason };
 }

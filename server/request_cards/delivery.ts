@@ -48,7 +48,7 @@ export function delivery_status(
     case 'prompt':
       return ['started', null];
     case 'prompt_delivery_uncertain':
-      return ['uncertain', null];
+      return ['queued', null];
     case 'prompt_delivery_refused': {
       const reason = payload.refusal_reason;
       return [
@@ -251,7 +251,8 @@ export class RequestCards<
       const is_restored = restored_at !== null && attempt.created_at <= restored_at;
       if (!receipt && attempt.status === 'intent' && !is_restored && message === undefined)
         continue;
-      const still_waits = is_subagent && !is_restored && message?.state === 'waiting';
+      const still_waits =
+        !is_restored && (message?.state === 'waiting' || message?.state === 'sending');
       const [status, reason] = receipt || [still_waits ? 'queued' : 'uncertain', null];
       const event = this.settle_attempt(tx, attempt.attempt_id, status, reason, now);
       if (event !== null) {

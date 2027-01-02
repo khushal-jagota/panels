@@ -36,7 +36,7 @@ const CASES: Record<ViewRowKind, Record<string, Case> | typeof none> = {
     "from an agent": { body: { kind: "prompt_refused", content, ...sender, reason: "backend_rejected_prompt", refusal_detail: null }, says: "Not delivered", card: content[0]!.text },
     "that opens a step": { body: { kind: "prompt_refused", content, ...sender, reason: "backend_did_not_start", refusal_detail: "The sample agent did not start.", worker_step: { ...step, brief: "" } }, says: "Not delivered", card: "The sample agent did not start." },
   },
-  prompt_uncertain: { "from an agent": { body: { kind: "prompt_uncertain", content, ...sender }, says: "Not confirmed", card: content[0]!.text } },
+  prompt_uncertain: { "from an agent": { body: { kind: "prompt_uncertain", content, ...sender }, says: "Message", card: content[0]!.text } },
   prompt_discarded: { "from an agent": { body: { kind: "prompt_discarded", content, ...sender }, says: "Discarded", card: content[0]!.text } },
   agent_message: { "to the owner": message({ kind: "agent_message", content, to_owner: true }) },
   message_to_agent: {

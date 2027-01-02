@@ -154,7 +154,7 @@ export function conversation_awaits_steer_answer(sql: ReadSql, conversation_id: 
   return (
     sql.get(
       `SELECT 1 FROM messages m JOIN message_commands l ON l.message_order=m.message_order AND l.attempt_id=m.attempt_id
-        JOIN executor_commands c USING(command_id) WHERE m.conversation_id=? AND m.state='uncertain'
+        JOIN executor_commands c USING(command_id) WHERE m.conversation_id=? AND m.state IN ('sending','uncertain')
         AND c.operation='steer' AND c.state IN ('waiting','delivered') LIMIT 1`,
       [conversation_id],
     ) !== undefined
@@ -273,7 +273,7 @@ function insert_message(
       message.sender?.kind ?? null,
       message.sender?.id ?? null,
       message_target(tx, conversation_id, recipient),
-      message_payload(message),
+      message_payload({ ...message, retry_lost_answer: true }),
       randomUUID(),
     ],
   );
@@ -307,8 +307,10 @@ export function queue_notice(
 ): boolean {
   const recipient = conversation_recipient(tx, conversation_id);
   if (!recipient_keeps_notices(tx, recipient)) return false;
-  if (message_row(tx, conversation_id, notice.sender_message_id) === undefined)
+  if (message_row(tx, conversation_id, notice.sender_message_id) === undefined) {
+    notice = { ...notice, retry_lost_answer: true };
     insert_message(tx, conversation_id, notice, recipient);
+  }
   queue_message(tx, conversation_id, notice, options);
   return true;
 }
@@ -670,6 +672,16 @@ export function settle_message(
   if (state === undefined || !('sender_message_id' in payload) || !payload.sender_message_id)
     return;
   const before = message_row(tx, conversation_id, payload.sender_message_id);
+  // Keep the command link until the machine answers. A retry is still the same submission.
+  if (
+    state === 'uncertain' &&
+    before?.payload &&
+    JSON.parse(before.payload).retry_lost_answer &&
+    (before.state === 'sending' || before.state === 'waiting')
+  ) {
+    tx.run("UPDATE messages SET state='sending' WHERE message_order=?", [before.message_order]);
+    return;
+  }
   const outcome: Record<string, unknown> = delivery_fate_json(outcome_fate(payload));
   if (payload.kind === 'prompt_delivery_refused' && payload.refusal_detail !== null)
     outcome.reason = payload.refusal_detail;

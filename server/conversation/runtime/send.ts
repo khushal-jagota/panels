@@ -170,6 +170,7 @@ async function send_owned(
         throw new Error('owner read boundary is outside this conversation');
     }
     return {
+      retry_lost_answer: true,
       requested_mode: mode,
       content,
       sender_label: options.sender_label,
@@ -429,7 +430,11 @@ async function deliver_accepted(
     if (fate instanceof PromptDeliveryQueued && state.phase === 'idle' && !state.dispatch_blocked)
       host.schedule_drain(state);
     settle_message_without_row(database, conversation_id, message_id, fate);
-    return fate;
+    return fate instanceof PromptDeliveryUncertain &&
+      message.retry_lost_answer &&
+      !host.save_gave_up(state)
+      ? queued_fate(state, message)
+      : fate;
   } catch (error) {
     await host.persist(state, () => host.start_admission.failed_sender(database, message_id));
     if (!is_shutdown_business_cancellation(error)) {

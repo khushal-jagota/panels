@@ -490,13 +490,17 @@ export async function prove_message_attachment_delivery(
         error_message: 'Fixture lost the native acknowledgment',
       },
     });
+    // The fixture still holds the old process open. The retry waits for its turn.
     await vi.waitFor(async () =>
       expect(await status(uncertain.message_id, direct)).toMatchObject({
         message_id: uncertain.message_id,
-        outcome: 'uncertain',
+        outcome: 'held',
       }),
     );
-    await expect_relay_status(uncertain.message_id, `delivery uncertain · ${uncertain.message_id}`);
+    await expect_relay_status(
+      uncertain.message_id,
+      `held for a later turn · ${uncertain.message_id} · Queued until the recipient is free`,
+    );
 
     const linux_started = performance.now();
     const grant = database.write((tx) => register_machine(tx, 'Linux attachment fixture', 'linux'));

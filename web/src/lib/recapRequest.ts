@@ -38,10 +38,6 @@ export async function requestRecap(target: RecapTarget, writtenAt: RecapWrittenA
   unanswered.delete(keyOf(target));
   try {
     const fate = await mutateJson<PromptDeliveryFate>("/api/recap-requests", { method: "POST", body: { target } });
-    if (fate.fate === "uncertain") {
-      holdUnanswered(target, writtenAt, fateSentence(fate) ?? "delivery uncertain");
-      return { sent: false, note: null };
-    }
     const refused = fate.fate === "refused" || fate.fate === "suppressed";
     return { sent: !refused, note: refused ? fateSentence(fate) : null };
   } catch (problem) {

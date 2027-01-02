@@ -99,7 +99,6 @@ enum CredentialRequestEntry {
         switch body.delivery?.status {
         case "queued": ("Result queued.", false)
         case "refused": ("Result delivery failed.", false)
-        case "uncertain": ("Delivery is uncertain. Check the conversation before another attempt.", true)
         case "canceled": ("Result delivery canceled.", false)
         default: nil
         }

@@ -78,7 +78,7 @@
       <WorkerStepMessage opener={item.row.workerStep} {lens} {conversationId}
         outcome={{ kind: "refused", reason: workerStepRefusal(item.row.reason, item.row.sentence), detail: item.row.sentence }} />
     {:else if item.row.kind === "prompt_uncertain" && item.row.workerStep}
-      <WorkerStepMessage opener={item.row.workerStep} {lens} {conversationId} outcome={{ kind: "uncertain" }} />
+      <WorkerStepMessage opener={item.row.workerStep} {lens} {conversationId} />
     {:else if isPromptRow(item.row)}
       <UserMessage presentationRowKey={item.key} row={item.row} {conversationId} {ownSenderLabel}/>
     {:else if item.row.kind === "agent_turn_started"}

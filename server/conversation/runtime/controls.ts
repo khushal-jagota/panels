@@ -10,7 +10,6 @@ import {
   save_early_stop,
   settle_cancellation,
 } from './cancellations.ts';
-import { reconcile_recipient_message } from '../../message_delivery/recovery.ts';
 import {
   begin_message_attempt,
   message_attempts,
@@ -915,13 +914,6 @@ async function steer_into_turn(
         memory_notice_only,
       ),
     );
-    // The answer can come between the end of the wait and this record.
-    if (fate instanceof PromptDeliveryUncertain)
-      await reconcile_recipient_message(
-        host,
-        state.record.conversation_id,
-        message.sender_message_id,
-      );
     if (adapter_error !== null) throw adapter_error;
     return fate;
   } finally {

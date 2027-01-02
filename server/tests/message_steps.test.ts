@@ -128,11 +128,13 @@ const STEPS: Record<string, (b: Bench, how: 'stop' | 'crash') => Promise<void>> 
         'send_now',
       ]),
     );
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 6 * 3600_000);
     await b.restart(how);
     expect(await b.home.waiting()).toEqual(['queue', 'steer', 'send_now']);
     expect(b.home.status('steer')).toBe('pending');
     await b.home.lease();
     await b.settle();
+    clock.mockRestore();
     expect(b.machine.received.join()).toMatch(/^queue.*steer.*send_now$/s);
   },
   // A start does not restore the state of a closed run. The next use of its conversation does.
@@ -397,15 +399,32 @@ const BUSY: Record<string, (b: Bench) => Promise<void>> = {
     await b.settle();
     expect(b.machine.received.at(-1)).toMatch(/^two.*three.*four$/s);
   },
-  async 'a Steer with a lost answer stays uncertain'(b) {
+  async 'a Steer with a lost answer waits and retries with the same ID'(b) {
     await b.home.send('two', 'steer');
     await b.home.answer(await b.home.take('steer'), { kind: 'steer_uncertain' });
-    await until(() => expect(b.home.status('two')).toBe('uncertain'));
+    await until(async () =>
+      expect((await b.home.queue()).map((row) => row.sender_message_id)).toEqual(['two']),
+    );
     await b.home.send('three');
     await b.home.end();
     await b.settle();
-    expect(b.machine.received).toEqual(['hello', 'two', 'three']);
-    expect(b.home.status('two')).toBe('uncertain');
+    expect(b.machine.received).toEqual(['hello', 'two', expect.stringMatching(/^two.*three$/s)]);
+    expect(b.home.status('two')).toBe('delivered');
+  },
+  async 'withdrawal and correction cancel a retry across a crash'(b) {
+    for (const id of ['withdraw', 'correct']) {
+      await b.home.send(id, 'steer');
+      await b.home.answer(await b.home.take('steer'), { kind: 'steer_uncertain' });
+      await until(async () => expect(await b.home.queue()).toHaveLength(1));
+      expect(await b.home.core.discard_held_prompt('core', id, id === 'correct', 'edit')).toBe(
+        true,
+      );
+    }
+    await b.home.send('replacement');
+    await b.restart('crash');
+    await b.home.end();
+    await b.settle();
+    expect(b.machine.received).toEqual(['hello', 'withdraw', 'correct', 'replacement']);
   },
   async 'Send now ends the turn and goes before the queue'(b) {
     await b.home.send('two');
@@ -1306,7 +1325,7 @@ async function replace_machine(b: Bench): Promise<void> {
   b.machine.replace();
   await b.home.lease();
 }
-test('a replaced machine gets a prompt again only if the old one never fetched it', async () => {
+test('a replaced machine retries unconfirmed prompts and respects a Stop', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   await bench(async (b) => {
     await load_session(b);
@@ -1476,7 +1495,7 @@ test('a replaced machine gets a prompt again only if the old one never fetched i
       } else if (then === 'a kill') {
         void b.home.core.kill(conversation_id).catch(() => {});
       } else await b.home.accept(prompt);
-      const state = { 'a restart and a refusal': 'refused', 'a kill': 'uncertain' }[then as string];
+      const state = { 'a restart and a refusal': 'refused', 'a kill': 'discarded' }[then as string];
       await vi.waitFor(() =>
         expect(
           b.database.read((sql) => sql.all('SELECT state FROM messages')),
@@ -1556,17 +1575,19 @@ test('a replaced machine gets a prompt again only if the old one never fetched i
         await replace_machine(b);
         await until(async () => {
           await b.home.work();
-          expect(b.home.status('unknown'), row).toBe('uncertain');
+          expect(b.home.status('unknown'), row).toBe(stop === 'none' ? 'delivered' : 'discarded');
         });
         await b.home.send('next');
         await b.settle();
         expect(
-          b.machine.received.filter((text) => text === 'unknown'),
+          b.machine.received.filter((text) => text.endsWith('unknown')),
           row,
-        ).toHaveLength(1);
-        expect(with_id(b.home.chat(), 'unknown'), row).toEqual(['unknown uncertain']);
+        ).toHaveLength(stop === 'none' ? 2 : 1);
+        expect(with_id(b.home.chat(), 'unknown').at(-1), row).toBe(
+          stop === 'none' ? 'unknown delivered' : 'unknown discarded',
+        );
         expect([b.home.status('unknown'), b.home.status('next')], row).toEqual([
-          'uncertain',
+          stop === 'none' ? 'delivered' : 'discarded',
           'delivered',
         ]);
         expect(b.home.open_runs(), row).toBe(1);
@@ -1574,6 +1595,6 @@ test('a replaced machine gets a prompt again only if the old one never fetched i
         const continued = b.machine.received.some((text) =>
           text.includes('Inspect the interrupted'),
         );
-        expect(continued, row).toBe(!restart && stop === 'none');
+        expect(continued, row).toBe(false);
       });
 }, 60_000);

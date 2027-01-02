@@ -30,6 +30,8 @@ import type { BroughtPages, Talk } from '../../memory/contracts.ts';
 
 export type ConversationPhase = 'idle' | 'starting' | 'running' | 'ending' | 'draining';
 export interface Message {
+  /** Absent on messages accepted before automatic recovery. */
+  readonly retry_lost_answer?: true;
   readonly requested_mode?: PromptDeliveryMode;
   readonly content: MessageContent;
   readonly sender_label: string;

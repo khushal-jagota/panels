@@ -1,3 +1,4 @@
+import { message_history_step } from './ts_20270313_message_history.ts';
 import { schedule_accounts_step } from './ts_20270312_schedule_accounts.ts';
 import { saved_accounts_step } from './ts_20270310_saved_accounts.ts';
 import { learning_tries_step } from './ts_20270311_learning_tries.ts';
@@ -323,6 +324,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   saved_accounts_step,
   learning_tries_step,
   schedule_accounts_step,
+  message_history_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */
