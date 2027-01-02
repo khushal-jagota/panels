@@ -268,8 +268,8 @@
   .chip b { font-weight:450; color:var(--tone-tertiary); }
   .chip .x { display:grid; place-items:center; width:22px; height:100%; margin-right:3px; padding:0; color:var(--tone-tertiary); }
   .chip .x:hover { color:var(--tone-strong); }
-  .nudged { animation:nudge .6s var(--motion-ease); }
-  @keyframes nudge { 25%, 75% { box-shadow:0 0 0 2px var(--tone-secondary); } 50% { box-shadow:none; } }
+  .nudged { animation:nudge var(--motion-slow) var(--motion-ease) 2; }
+  @keyframes nudge { 50% { box-shadow:0 0 0 2px var(--tone-secondary); } }
   .quiet { display:block; margin:10px 0 0; padding:0; border:0; background:none; color:var(--tone-tertiary); font:450 var(--type-small)/20px var(--font-ui); text-align:start; }
   button.quiet:enabled { cursor:pointer; }
   button.quiet:enabled:hover { color:var(--tone-strong); }
