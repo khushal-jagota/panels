@@ -14,7 +14,7 @@ export interface GatewayRunner
   readonly admission_stopped: boolean;
   authenticate(child_id: string | null, capability: string | null): MachineRunningChild;
   /** A running command speaks as itself, never as an agent. */
-  readonly command_runs?: Pick<MachineCommandRuns, 'identify' | 'remember'>;
+  readonly command_runs?: Pick<MachineCommandRuns, 'identify' | 'remember' | 'workspace'>;
   /** Fence starts before catalogs settle. This is not permanent runner shutdown. */
   seal_admission(): void;
 }

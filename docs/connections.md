@@ -164,7 +164,7 @@ To give a file to a tool, an agent runs `staff service file <path>` and puts the
 
 ## From the command of a stage
 
-The command of a [command stage](worker-steps.md#command-stages) can use `staff service` too, on each machine. It acts as its Ticket while it runs, with the permissions of the account. It has no chat, so an action that needs an approval is refused with the reason. To use such an action, put it in a script and let the Worker run the script one time with `--script`. After the User approves the script, the command can run it. A command cannot ask for a sign-in.
+The command of a [command stage](worker-steps.md#command-stages) can use `staff service` too, on each machine. It acts as its Ticket while it runs, with the permissions of the account. If the Worker has a chat, a request for approval goes there. If there is no chat, the command gets the reason for the refusal. To use such an action, put it in a script and let the Worker run the script one time with `--script`. After the User approves the script, the command can run it.
 
 ## Saved keys
 

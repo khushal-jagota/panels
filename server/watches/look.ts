@@ -200,6 +200,7 @@ export class Looks {
     try {
       const outcome = await this.runner.run({
         id: run_id,
+        agent: { home: this.services.database, principal: caller.principal },
         text: script.text,
         context,
         limits: LOOK_LIMITS,

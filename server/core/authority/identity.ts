@@ -1,13 +1,16 @@
+import { script_agent, SCRIPT_HOME } from '../../agent_identity/scripts.ts';
+import { current_conversation } from '../../request_cards/origin.ts';
 import type { FastifyRequest } from 'fastify';
 import { OWNER } from '../contracts.ts';
 import type { RequestContext } from '../contracts.ts';
-import type { ReadSql } from '../database/contracts.ts';
+import type { Database, ReadSql } from '../database/contracts.ts';
 import { authenticate_launch_token } from '../../agent_identity/data.ts';
 
 export const IN_PROCESS_REQUEST_CONTEXT = Symbol('verified in-process request context');
 export const REQUEST_IDENTITY_READER = Symbol('request identity reader');
 export const TRUSTED_INGRESS_CONFIGURED = Symbol('trusted ingress configured');
 type IdentityRequest = FastifyRequest & {
+  [SCRIPT_HOME]?: Database;
   [TRUSTED_INGRESS_CONFIGURED]?: boolean;
   authenticatedOwner?: boolean;
   [REQUEST_IDENTITY_READER]?: () => RequestContext;
@@ -36,6 +39,8 @@ export function requestContext(request: FastifyRequest, sql?: ReadSql): RequestC
   if (authorization !== undefined) {
     const parts = authorization.trim().split(/\s+/);
     if (parts.length !== 2 || parts[0]!.toLowerCase() !== 'bearer' || !sql) return unidentified;
+    const principal = script_agent(identityRequest[SCRIPT_HOME], parts[1]!);
+    if (principal) return { principal, conversationId: current_conversation(sql, principal) };
     const identity = authenticate_launch_token(sql, parts[1]!);
     return identity
       ? { principal: identity.principal, conversationId: identity.conversation_id }
