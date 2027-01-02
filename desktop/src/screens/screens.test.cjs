@@ -191,6 +191,35 @@ test('an idle check reads no screen file, and a damaged copy is found before a s
   assert.equal(restarted.current, null);
   assert.equal(restarted.rejected, null, 'the first check can download it again');
 });
+test('a fresh download skips the duplicate pre-activate verify and still catches a copy damaged during the wait', async t => {
+  const host = controller(t);
+  let fullVerifies = 0;
+  const origVerify = host.store.verify.bind(host.store);
+  host.store.verify = digest => {
+    const ok = origVerify(digest);
+    if (ok) fullVerifies++;
+    return ok;
+  };
+  // Download while waiting (before host.allow()), then damage the copy on disk during the wait.
+  await host.controller.connect();
+  assert.equal(fullVerifies, 1);
+  assert.equal(host.store.current, null);
+  const page = join(host.store.folder, host.copy.digest, 'web/dist/index.html');
+  writeFileSync(page, 'damaged during wait');
+  assert.throws(
+    () => host.store.activate({ digest: host.copy.digest, appSha: 'release-a', server: 'server-a', installedAt: Date.now() }),
+    /not verified/,
+  );
+  assert.equal(host.store.current, null);
+  assert.equal(host.store.rejected, null, 'a copy damaged during the wait is not rejected for good');
+
+  // Fresh install + immediate activate runs verify twice (install + activate), not three times.
+  fullVerifies = 0;
+  host.allow();
+  await host.controller.check();
+  assert.equal(host.store.current.digest, host.copy.digest);
+  assert.equal(fullVerifies, 2);
+});
 test('a second crash soon after ready needs Try again, but a stable workspace can retry automatically', async t => {
   const host = controller(t);
   host.allow();

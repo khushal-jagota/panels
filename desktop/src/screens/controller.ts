@@ -108,8 +108,8 @@ export class ScreenController {
             const replacing = selected?.digest !== digest || selected.appSha !== latest.app_sha || this.serverUpdate || this.recovery;
             let prepared = false;
             let activated = false;
-            // A copy can be damaged after the start. Read it again before it opens.
-            if (replacing && !this.store.verify(digest)) {
+            // A copy can be damaged after the start. Read it again before it opens unless this check just installed it.
+            if (replacing && !fetched && !this.store.verify(digest)) {
               await download(digest);
               if (!current()) return;
             }

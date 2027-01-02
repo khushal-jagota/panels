@@ -43,7 +43,7 @@ export function verifyPayload(value: unknown, digest: string): { manifest: Scree
     if (typeof encoded !== 'string' || encoded.length > MAX_SCREEN_BYTES * 2) throw new Error('Invalid screen bytes');
     const bytes = Buffer.from(encoded, 'base64');
     size += bytes.length;
-    if (size > MAX_SCREEN_BYTES || bytes.toString('base64') !== encoded || hash(bytes) !== file.sha256) throw new Error('Screen file mismatch');
+    if (size > MAX_SCREEN_BYTES || hash(bytes) !== file.sha256) throw new Error('Screen file mismatch');
     files.set(file.path, bytes);
   }
   return { manifest: checked, files };
