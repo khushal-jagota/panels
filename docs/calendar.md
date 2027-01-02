@@ -44,3 +44,11 @@ A change of an event goes through the one way in of [`server/things/`](things.md
 ## The sample
 
 "Now" is Tuesday 12 January 2027, as in the approved design, and January has the events of the design. The hard cases stand in the other months. `new SampleHome(ALL_WRONG)` has an account that is signed out, a first import, a calendar that does not sync, and each state of a change.
+
+## Outlook
+
+[Outlook](../server/calendar/services/outlook/index.ts) speaks to one connected account at a time through the same seven operations as Google. It keeps no login or copy. The first read asks for this month and next, nearest events first. It then reads a year on each side of the current month. An open date range can be anywhere. Only the main calendar tracks changes inside a range. When that range moves or the mark expires, the home reads it again. Other calendars need a full range each time.
+
+A series includes the days that moved or disappeared. Its version includes their versions. Changing the time or rule can lose these exceptions. Saving splits “this and following” into two series. A move to another calendar, following by address and private import are unavailable. An event uses the calendar color or a local override. Outlook carries one reminder. Hidden event fields hold the others and the choice, message and start of an out-of-office reply. Saving decides which invitations to decline.
+
+To remove a Teams meeting, Saving calls `prepare_replacement` for the organizer. Show its question before sending anything. Keep the plan and all steps under one act. Record each step before sending it. After `make`, use the new outside ID with `replacement_steps`. They copy changed days, cancel the missing ones and delete the original last. On an uncertain result, use `find` before continuing. On a version conflict, keep both meetings and tell the person. A cancellation and a new invitation reach guests. They must answer again.

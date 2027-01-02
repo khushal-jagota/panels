@@ -324,3 +324,5 @@ Running Claude Code and Codex sessions report account tools and plugin servers (
 The home calendar can send fields that the connector omits from a named tool. Connections checks the account and tool as usual. After it opens the permit, the home selects the calendar version of that tool. Connections fixes the method and path, then uses the connector for the same login and service. An agent request and a card of an agent always use the original tool and its original input fields. No field of a request selects this path.
 
 Google needs this for the original start of a moved occurrence, event IDs, version checks, guest replies and rights, out of office and clearing fields. A version refusal keeps status 412.
+
+[Outlook Calendar](../server/connections/connector/outlook_calendar.ts) uses stable IDs, UTC times, version checks and hidden event fields. The home lists six more choices for making, renaming, deleting and sharing calendars. They govern agent changes through Calendar. Direct agent tools keep their packaged inputs. Existing permission choices apply, including Allow for new names under Custom based on “No permissions”.
