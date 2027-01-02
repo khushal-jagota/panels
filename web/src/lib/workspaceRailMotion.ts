@@ -11,15 +11,21 @@ export type WorkspaceRailPresentation = {
 };
 
 type MotionSurface = { background: string; surrounding: string };
-type Part = { surface: MotionSurface; node: HTMLElement; rect: DOMRect; color: string; mark: string[] | null; parent: string | null };
+type Part = { surface: () => MotionSurface; node: HTMLElement; rect: DOMRect; color: string; mark: string[] | null; parent: string | null };
+let sharedSurfaceCanvas: HTMLCanvasElement | null = null;
+let sharedSurfaceContext: CanvasRenderingContext2D | null = null;
+function surfaceContext(): CanvasRenderingContext2D | null {
+  if (sharedSurfaceContext) return sharedSurfaceContext;
+  if (typeof document === "undefined") return null;
+  sharedSurfaceCanvas = document.createElement("canvas");
+  sharedSurfaceCanvas.width = sharedSurfaceCanvas.height = 1;
+  sharedSurfaceContext = sharedSurfaceCanvas.getContext("2d", { willReadFrequently: true });
+  return sharedSurfaceContext;
+}
 function snapshot(root: HTMLElement | null): Map<string, Part> {
   if (!root || typeof document === "undefined") return new Map();
-  // Resolve the complete batch before motion classes alter any ancestor surface.
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 1;
-  const context = canvas.getContext("2d", { willReadFrequently: true })!;
+  // Resolve surfaces lazily only for nodes that actually animate, reusing one 1x1 canvas.
   const backgrounds = new Map<HTMLElement, string>();
-  // A canvas read is slow, and hundreds of rows share a few colours.
   const mixed = new Map<string, string>();
   function background(node: HTMLElement | null): string {
     if (!node) return "rgb(255, 255, 255)";
@@ -30,6 +36,8 @@ function snapshot(root: HTMLElement | null): Map<string, Part> {
     const pair = `${behind} ${own}`;
     let color = mixed.get(pair);
     if (color === undefined) {
+      const context = surfaceContext();
+      if (!context) return behind;
       context.fillStyle = behind;
       context.fillRect(0, 0, 1, 1);
       context.fillStyle = own;
@@ -43,7 +51,9 @@ function snapshot(root: HTMLElement | null): Map<string, Part> {
   return new Map(Array.from(root?.querySelectorAll<HTMLElement>("[data-rail-motion]") ?? []).map((node) => {
     const mark = node.dataset.railMotion?.startsWith("row:") ? node.querySelector<HTMLElement>(".stage-mark--current-running") : null;
     const style = mark && getComputedStyle(mark);
-    return [node.dataset.railMotion!, { node, surface: { background: background(node), surrounding: background(node.parentElement) }, rect: node.getBoundingClientRect(), color: getComputedStyle(node).color,
+    let resolvedSurface: MotionSurface | null = null;
+    const surface = (): MotionSurface => (resolvedSurface ??= { background: background(node), surrounding: background(node.parentElement) });
+    return [node.dataset.railMotion!, { node, surface, rect: node.getBoundingClientRect(), color: getComputedStyle(node).color,
       mark: style ? [style.borderTopColor, style.borderRightColor, style.borderBottomColor, style.borderLeftColor] : null,
       parent: node.parentElement?.closest<HTMLElement>("[data-rail-motion]")?.dataset.railMotion ?? null }];
   }));
@@ -76,7 +86,7 @@ export function createRailMotionController(root: () => HTMLElement | null,
     if (busy) root()?.setAttribute("data-rail-motion-busy", "");
     else root()?.removeAttribute("data-rail-motion-busy");
   }
-  let surfaces = new Map<HTMLElement, MotionSurface>();
+  let surfaces = new Map<HTMLElement, () => MotionSurface>();
   function measure() {
     const parts = snapshot(root());
     surfaces = new Map([...parts.values()].map((part) => [part.node, part.surface]));
@@ -84,7 +94,7 @@ export function createRailMotionController(root: () => HTMLElement | null,
   }
   const railMoves = new Map<HTMLElement, number>();
   function moveRailPart(node: HTMLElement, to: Parameters<typeof move>[1], name: TimingName, options: Parameters<typeof move>[3] = {}, travelling = false): Promise<void> {
-    const surface = surfaces.get(node);
+    const surface = surfaces.get(node)?.();
     if (surface) {
       node.style.setProperty("--rail-motion-background", surface.background);
       node.style.setProperty("--rail-motion-surrounding", surface.surrounding);
@@ -125,6 +135,8 @@ export function createRailMotionController(root: () => HTMLElement | null,
       for (const group of groups) for (const ticket of group.cards) remaining.add(`row:${ticket.id}`);
     if (next.settledOpen) for (const item of next.rail.settledItems) remaining.add(`settled:${item.id}`);
     const exits = [...beforeExit].filter(([key]) => !remaining.has(key));
+    // Resolve the complete batch before motion classes alter any ancestor surface.
+    for (const [, part] of exits) part.surface();
     for (const [, part] of exits) void moveRailPart(part.node, { opacity: 0 }, "state", { hold: true });
     if (exits.length) await new Promise((done) => setTimeout(done, TIMINGS.state.duration * 1000));
     else await Promise.resolve();
@@ -157,12 +169,20 @@ export function createRailMotionController(root: () => HTMLElement | null,
     const frame = root()?.getBoundingClientRect();
     const inSight = ({ rect }: Part) => !frame || (rect.top + rect.height > frame.top && rect.top < frame.top + frame.height);
     const isRow = (key: string) => key.startsWith("row:") || key.startsWith("settled:");
+    const plannedMoves: Array<{
+      node: HTMLElement;
+      to: Parameters<typeof move>[1];
+      options: Parameters<typeof move>[3];
+      travelling: boolean;
+      slotHeight?: { slot: HTMLElement; height: string };
+      clearSlotOnDone?: boolean;
+    }> = [];
     for (const [key, part] of last) {
       if (key === "settled-section") continue;
       const old = first.get(key);
       if (!inSight(part) && !(old && inSight(old)) && !isMoving(part.node)) continue;
       if (!old) {
-        void moveRailPart(part.node, { opacity: 1, y: 0 }, "move", { from: { opacity: 0, y: -4 }, delay: isRow(key) ? MAKE_ROOM_MS : 0 });
+        plannedMoves.push({ node: part.node, to: { opacity: 1, y: 0 }, options: { from: { opacity: 0, y: -4 }, delay: isRow(key) ? MAKE_ROOM_MS : 0 }, travelling: false });
         continue;
       }
       const oldParent = part.parent ? first.get(part.parent) : null;
@@ -174,23 +194,32 @@ export function createRailMotionController(root: () => HTMLElement | null,
       const travelling = key.startsWith("row:") && old.node.parentElement !== part.node.parentElement;
       const to: Parameters<typeof move>[1] = {};
       if (Math.abs(y) > .5 || Math.abs(x) > .5 || isMoving(part.node)) Object.assign(to, { x: 0, y: 0, opacity: 1 });
+      let slotHeight: { slot: HTMLElement; height: string } | undefined;
       if (key.startsWith("card:") && old.node === part.node && (Math.abs(old.rect.height - part.rect.height) > .5 || isMoving(part.node))) {
         const slot = part.node.parentElement;
-        if (slot?.classList.contains("manager-card-slot")) slot.style.height = `${part.rect.height}px`;
+        if (slot?.classList.contains("manager-card-slot")) slotHeight = { slot, height: `${part.rect.height}px` };
         to.height = part.rect.height;
       }
       if (Object.keys(to).length) {
-        const options = { from: { x, y, height: old.rect.height } };
-        void moveRailPart(part.node, to, "move", options, travelling).then(() => {
-          const slot = part.node.parentElement;
-          if (!railMoves.has(part.node) && slot?.classList.contains("manager-card-slot")) slot.style.removeProperty("height");
-        });
+        plannedMoves.push({ node: part.node, to, options: { from: { x, y, height: old.rect.height } }, travelling, slotHeight, clearSlotOnDone: true });
       }
       if (key.startsWith("row:") && old.color !== part.color) blend(part.node, [{ color: old.color }, { color: part.color }], "move");
       if (old.mark && part.mark && old.mark.join() !== part.mark.join()) {
         const mark = part.node.querySelector<HTMLElement>(".stage-mark--current-running");
         const colors = (value: string[]) => ({ borderTopColor:value[0], borderRightColor:value[1], borderBottomColor:value[2], borderLeftColor:value[3] });
         if (mark) blend(mark, [colors(old.mark), colors(part.mark)], "move");
+      }
+    }
+    // Resolve the complete batch before motion classes alter any ancestor surface.
+    for (const item of plannedMoves) surfaces.get(item.node)?.();
+    for (const item of plannedMoves) {
+      if (item.slotHeight) item.slotHeight.slot.style.height = item.slotHeight.height;
+      const moving = moveRailPart(item.node, item.to, "move", item.options, item.travelling);
+      if (item.clearSlotOnDone) {
+        void moving.then(() => {
+          const slot = item.node.parentElement;
+          if (!railMoves.has(item.node) && slot?.classList.contains("manager-card-slot")) slot.style.removeProperty("height");
+        });
       }
     }
     busy = false;

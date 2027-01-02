@@ -19,8 +19,19 @@ function milliseconds(value: string): number {
   return value.trim().endsWith("ms") ? number : number * 1000;
 }
 
+const tokenCache = new WeakMap<Element, Map<string, number>>();
+
 export function tokenMilliseconds(name: string, element: Element = document.documentElement): number {
-  return milliseconds(getComputedStyle(element).getPropertyValue(name));
+  let byName = tokenCache.get(element);
+  const cached = byName?.get(name);
+  if (cached !== undefined) return cached;
+  const raw = getComputedStyle(element).getPropertyValue(name).trim();
+  const value = milliseconds(raw);
+  if (raw) {
+    if (!byName) { byName = new Map(); tokenCache.set(element, byName); }
+    byName.set(name, value);
+  }
+  return value;
 }
 
 export function pulseTiming(element: Element = document.documentElement): PulseTiming {

@@ -212,7 +212,7 @@ export function workspaceRailWash(root: HTMLElement) {
     if (!frame) frame=requestAnimationFrame(follow);
   }
   function onScroll() {
-    update(true);
+    update(ghosts.size > 0 || performance.now() < followUntil);
   }
   function onResize() {
     update(false);
@@ -242,7 +242,19 @@ export function workspaceRailWash(root: HTMLElement) {
   });
   observer.observe(root,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['aria-current','class','style','data-rail-motion-busy']});
   // Waiting for the next frame left a sliding group's fill one frame behind its row.
-  const resize=new ResizeObserver(()=>{if(disposed)return;decorate();update(false);});resize.observe(root);
+  const hostOf=(node: Element | null)=>node?.closest<HTMLElement>('.manager-card, .active-work-scroll, .settled-body')??null;
+  const resize=new ResizeObserver(entries=>{
+    if(disposed)return;
+    const selectedHost=hostOf(selected);
+    const focusedHost=hostOf(focused);
+    const relevant=entries.some(({target})=>{
+      if(target===root||target===selected||target===focused||target===current?.host.node)return true;
+      const entryHost=hostOf(target);
+      return (selectedHost!==null&&(entryHost===selectedHost||target.contains(selectedHost)))||(focusedHost!==null&&(entryHost===focusedHost||target.contains(focusedHost)));
+    });
+    if(!relevant)return;
+    decorate();
+  });resize.observe(root);
   root.addEventListener('focusin',updateRows);root.addEventListener('focusout',updateRows);
   root.addEventListener('scroll',onScroll,true);window.addEventListener('resize',onResize);media.addEventListener('change',preferenceChanged);
   findRows();update(false);
