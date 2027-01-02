@@ -547,6 +547,11 @@ export function conversation_event_payload_from_canonical_json(
         manager_id: text(stored, 'manager_id'),
         title: text(stored, 'title'),
       });
+    case 'manager_setup':
+      return new E.ManagerSetupEventPayload({
+        manager_id: text(stored, 'manager_id'),
+        title: text(stored, 'title'),
+      });
     case 'package_drafted':
       return new E.PackageDraftedEventPayload({
         manager_id: text(stored, 'manager_id'),
@@ -814,6 +819,7 @@ export function conversation_event_payload_json_object(
     case 'ticket_created':
       return { ticket_id: payload.ticket_id, title: payload.title };
     case 'manager_created':
+    case 'manager_setup':
     case 'package_drafted':
       return { manager_id: payload.manager_id, title: payload.title };
     case 'proposal_filed':

@@ -37,6 +37,14 @@ async function read_folder(inv: Invocation, folder: string): Promise<unknown> {
   if (!is_record(main)) return main;
   return {
     ...main,
+    ...('scripts' in main
+      ? {
+          scripts: await with_files(main.scripts, async ({ path, ...entry }) => ({
+            ...entry,
+            source: await read(path),
+          })),
+        }
+      : {}),
     instructions: await with_files(main.instructions, async (entry) => ({
       ...entry,
       text: await read(entry.path),
@@ -67,7 +75,9 @@ export async function run_package_command(inv: Invocation): Promise<CommandResul
       return emit(data, v.as_json, json(data, { indent: 2 }));
     }
     case 'hire': {
-      const data = await send(inv, 'POST', `${listed}/add`, { json_body: {} });
+      const data = await send(inv, 'POST', `${listed}/add`, {
+        json_body: { zone: Intl.DateTimeFormat().resolvedOptions().timeZone },
+      });
       return emit(data, v.as_json, `Hired · ${data.manager.title} · ${data.manager.id}`);
     }
     default: {

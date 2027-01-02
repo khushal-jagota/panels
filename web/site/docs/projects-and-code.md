@@ -18,7 +18,7 @@ A project is how Regular Staff knows which code to copy.
 1. Connect GitHub once, in the setup or later. Open **Settings**, **Skills and connections**, find GitHub and press **Connect**.
 2. Open **Settings**, **Projects**, press **Add repositories** and choose your code. Each repository that you choose becomes a project, unless you choose **One project together**.
 
-A Worker takes the project of its [[Managers|Manager]]. The [[Managers to hire|Coding Manager]] starts without one, so tell it in the chat which project is its job.
+A Worker takes the project of its [[Managers|Manager]]. The [[Hire a Manager|Coding Manager]] starts without one, so tell it in the chat which project is its job.
 
 ## Several repositories in one project
 

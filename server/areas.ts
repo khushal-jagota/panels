@@ -3,6 +3,7 @@ import { routes as action_buttons } from './action_buttons/routes.ts';
 import { routes as schedules } from './schedules/routes.ts';
 import { routes as watches } from './watches/routes.ts';
 import { WatchRunner } from './watches/runner.ts';
+import { setup_after_message } from './packages/install.ts';
 import { routes as packages } from './packages/routes.ts';
 import { schedule_clock } from './schedules/clock.ts';
 import { observe_move_delivery } from './work_moves/delivery_events.ts';
@@ -97,6 +98,7 @@ export function createAreasRuntime(
       event_participant(tx, conversation_id, payloads) {
         observe_move_delivery(tx, conversation_id, payloads, clock.now().getTime());
         return [
+          ...setup_after_message(tx, conversation_id, payloads),
           ...connection_key_requests.observe_events(tx, conversation_id, payloads),
           ...connection_cards.observe_events(tx, conversation_id, payloads),
         ];

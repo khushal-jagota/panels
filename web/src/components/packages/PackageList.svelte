@@ -38,14 +38,14 @@
 {/snippet}
 
 <div>
-  <SettingsRead error={read.error} hasData={read.data !== undefined} onRetry={() => read.refetch()} loadingText="Loading Managers to hire…">
+  <SettingsRead error={read.error} hasData={read.data !== undefined} onRetry={() => read.refetch()} loadingText="Loading Managers…">
     {#if official.length}
       <SettingsSection title="By Regular Staff" first rows={false}>{@render cards(official)}</SettingsSection>
     {/if}
     {#if read.data?.list_error && !others.length}
-      <SettingsSection title="More Managers"><SettingsReadFailure title="Could not load the list of Managers to hire." error={new Error(read.data.list_error)} disabled={read.isFetching} onRetry={() => void read.refetch()} /></SettingsSection>
+      <SettingsSection title="By other people"><SettingsReadFailure title="Could not load the list of Managers." error={new Error(read.data.list_error)} disabled={read.isFetching} onRetry={() => void read.refetch()} /></SettingsSection>
     {:else if others.length}
-      <SettingsSection title="More Managers" rows={false}>
+      <SettingsSection title="By other people" rows={false}>
         <label class="settings-search">
           <PageIcon name="search" />
           <input type="search" aria-label="Find a Manager to hire" placeholder="Find a Manager to hire" autocomplete="off" bind:value={packageList.search} />

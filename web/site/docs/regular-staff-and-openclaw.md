@@ -7,7 +7,7 @@ If an agent both does the work and tells you that it is done, you are the only c
 
 ## How a job goes
 
-Your customers want to cancel a booking on your website. You hire the [[Managers to hire|Coding Manager]] and tell the [[Managers|Manager]] of your website. You ask to see the plan and the result.
+Your customers want to cancel a booking on your website. You hire the [[Hire a Manager|Coding Manager]] and tell the [[Managers|Manager]] of your website. You ask to see the plan and the result.
 
 1. A [[Workers|Worker]] reads your code and plans a **Cancel** button.
 2. You send the plan back: "A customer can cancel until the day before, and not later." The rule is right before any code is written.

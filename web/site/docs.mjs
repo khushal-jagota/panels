@@ -19,7 +19,7 @@ const pictures = resolve(folder, "../../../site/pictures/docs");
 const LINK = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g;
 // Keep published page and section links when the wording changes.
 const publishedSlugs = new Map([
-  ["Managers to hire", "packages"],
+  ["Hire a Manager", "packages"],
   ["Hire Coding", "add-coding"],
   ["You can start without hiring a ready Manager", "you-do-not-need-a-package"],
 ]);

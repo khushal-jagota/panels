@@ -21,7 +21,7 @@ Regular Staff works with twenty agents. These are the ones that most people know
 
 To see them all, open Settings, Backends. There, Claude Code has the name **Claude**.
 
-One agent is enough for all the work, so start with the one that you already pay for. Some [[Managers to hire|ready Managers]] suggest an agent for each type of [[Workers|Worker]]. For example, the Coding Manager suggests Codex for its Coder and Claude for its Designer. If you have only one of the two, a type that wants the other uses yours.
+One agent is enough for all the work, so start with the one that you already pay for. Some [[Hire a Manager|ready Managers]] suggest an agent for each type of [[Workers|Worker]]. For example, the Coding Manager suggests Codex for its Coder and Claude for its Designer. If you have only one of the two, a type that wants the other uses yours.
 
 ## Sign in
 

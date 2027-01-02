@@ -20,6 +20,7 @@ export interface Card extends Look {
 export interface Stage { proposal?: string; name: string; text: string; paired: boolean; ends: boolean; questions: readonly string[]; }
 export interface Worker { name: string; line: string; model: string; guidance: string; stages: readonly Stage[]; }
 export interface Inside {
+  connections?:Package["connections"]; scripts?:Package["scripts"];
   how_it_works: string;
   responsible_for: string;
   workers: readonly Worker[];
@@ -81,6 +82,7 @@ function live_stage(stage: LiveStage): Stage {
 /** Throws when a part has the wrong type. */
 export function inside_package(source: Package): Inside {
   return {
+    ...(source.connections && {connections:source.connections}), ...(source.scripts && {scripts:source.scripts}),
     how_it_works: text(source.how_it_works),
     responsible_for: text(source.responsible_for),
     instructions: source.instructions.map((part) => ({ title: text(part.title), text: text(part.text) })),

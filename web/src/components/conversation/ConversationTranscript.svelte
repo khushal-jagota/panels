@@ -12,6 +12,7 @@
   import TurnEndingItem from "./TurnEndingItem.svelte";
   import ManagerCreatedRow from "./ManagerCreatedRow.svelte";
   import TicketLinkRow from "./TicketLinkRow.svelte";
+  import ManagerSetup from "../packages/ManagerSetup.svelte";
   import PackageDraftRow from "../packages/PackageDraftRow.svelte";
   import ProposalRow from "./ProposalRow.svelte";
   import ConversationItem from "./items/ConversationItem.svelte";
@@ -134,6 +135,8 @@
       <TicketLinkRow kind="ticket_created" ticketId={item.row.ticketId} title={item.row.title} />
     {:else if item.row.kind === "manager_created"}
       <ManagerCreatedRow managerId={item.row.managerId} title={item.row.title} />
+    {:else if item.row.kind === "manager_setup"}
+      <ManagerSetup managerId={item.row.managerId} title={item.row.title} chat />
     {:else if item.row.kind === "package_drafted"}
       <PackageDraftRow managerId={item.row.managerId} title={item.row.title} />
     {:else if item.row.kind === "proposal_filed" || item.row.kind === "proposal_decided"}

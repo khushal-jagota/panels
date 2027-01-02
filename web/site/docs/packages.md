@@ -5,6 +5,12 @@ A ready Manager comes with instructions and Worker types for one kind of work. C
 
 There is one for code, because good work on code follows much the same steps for everybody. It is only a start. The Manager is yours, and what you tell it changes how it works. Once you hire a Manager, later versions never change how yours works.
 
+## Connections and scripts
+
+Open a Manager to see what it needs. For each job, choose one of the services it lists. Each person connects their own account. You can hire first and connect later in the chat. The Manager asks only for missing connections that it needs.
+
+Another person wrote the scripts. They run on your computer and can open your files and use the internet. Open each row to read all the code. Each script starts off. Switch it on here, in the chat or in **Settings** → **Schedules**. It waits for its accounts and runs a test before it starts. If the test fails, it turns off and asks the Manager for a repair.
+
 ## What Coding brings
 
 The Coding Manager splits your idea into pieces, gives each one to a [[Workers|Worker]], and checks what comes back. It comes with six Worker types.
@@ -22,7 +28,7 @@ And it brings rules for what the Manager must ask you about. You decide what the
 
 ## Hire Coding
 
-Press **Hire** on the Coding card. During setup, press **Continue** to finish hiring. Later, find the card in **Settings** → **Managers to hire**.
+Press **Hire** on the Coding card. During setup, press **Continue** to finish hiring. Later, find the card in **Settings** → **Hire a Manager**.
 
 The new Manager writes to you first. It says how it works, and asks you three things:
 
@@ -36,6 +42,8 @@ Answer in your own words. To let it work on your code, connect the code as [[Pro
 
 You never have to do this. But when one of your Managers works well, other people can start from it. Tell it: "Write a draft so other people can hire a Manager that works like you." It writes a draft and puts a card in the chat. Open the card to read the draft. Only you can publish it.
 
-Check it well before you press **Publish**. Everyone can read a published Manager’s instructions and Worker types. You cannot undo publication in the app.
+In the draft, mark each connection **Needed** or **Optional**, or remove it. Select **or another…** to offer a choice of services. If a script lacks support for a service, ask the Manager to add it or open the script and select **Leave out**. The draft keeps the code so you can select **Put back** later. Publish checks the services that each script lists. Only a test with an account can show that the code works.
+
+Check it well before you press **Publish**. Everyone can read the instructions, Worker types, connection choices and script code. Leave out account names, keys and private text. You cannot undo publication in the app.
 
 You can also hire a Manager that someone else published. Your agents follow its instructions, so read the whole page before you hire it.

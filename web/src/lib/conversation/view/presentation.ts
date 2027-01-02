@@ -55,6 +55,7 @@ function uncachedRowForBody(item: Pick<ConversationViewRow, 'key' | 'source_sequ
         case 'system_notice': return { ...base, kind: body.kind, noticeText: body.notice_text };
         case 'ticket_created': return { ...base, kind: body.kind, ticketId: body.ticket_id, title: body.title };
         case 'manager_created': return { ...base, kind: body.kind, managerId: body.manager_id, title: body.title };
+        case 'manager_setup': return { ...base, kind: body.kind, managerId: body.manager_id, title: body.title };
         case 'package_drafted': return { ...base, kind: body.kind, managerId: body.manager_id, title: body.title };
         case 'proposal_filed': return { ...base, kind: body.kind, ticketId: body.ticket_id, ticketTitle: body.ticket_title, fieldLabel: body.field_label, text: body.text ?? null };
         case 'proposal_decided': return { ...base, kind: body.kind, ticketId: body.ticket_id, ticketTitle: body.ticket_title, fieldLabel: body.field_label, decision: body.decision };

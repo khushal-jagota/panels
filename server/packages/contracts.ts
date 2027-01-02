@@ -16,7 +16,26 @@ export interface PackageTicketType {
   line: string;
   definition: PackageWorkerType;
 }
+export interface PackageConnection {
+  name: string;
+  purpose: string;
+  optional: boolean;
+  services: string[];
+}
+export interface PackageScript {
+  /** Kept only in the local draft. */
+  omitted?: boolean;
+  name: string;
+  description: string;
+  source: string;
+  schedule:
+    | { every_minutes: number }
+    | ({ times: string[] } & import('../schedules/contracts.ts').Timing['repeat']);
+  reads: { connection: string; services: string[] }[];
+}
 export interface PackageText {
+  connections?: PackageConnection[];
+  scripts?: PackageScript[];
   title: string;
   line: string;
   how_it_works: string;
@@ -65,4 +84,27 @@ export interface ManagerPackageResponse {
   draft: Package | null;
   draft_revision: number;
   published: { id: string; revision: number; published_at: number } | null;
+}
+
+export interface ManagerSetup {
+  done: boolean;
+  jobs: Array<
+    PackageConnection & {
+      asked: boolean;
+      declined: boolean;
+      selected: {
+        account_id: string;
+        service: string;
+        service_name: string;
+        name: string | null;
+        state: 'active' | 'signed_out';
+      } | null;
+    }
+  >;
+  scripts: Array<
+    Pick<
+      import('../watches/contracts.ts').WatchSummary,
+      'name' | 'id' | 'on' | 'hired' | 'timing' | 'every_seconds'
+    > & { text: string }
+  >;
 }

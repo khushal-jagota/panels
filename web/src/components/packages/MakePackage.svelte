@@ -39,7 +39,7 @@
 <svelte:window onpointerdown={outside} />
 
 <button type="button" class="make make-package" bind:this={card} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} data-make-package data-avatar-gaze onclick={() => { open = !open; }}>
-  <span class="text"><span class="name">Share a Manager</span><span class="line">Choose one of your Managers to prepare a draft for others to hire.</span></span>
+  <span class="text"><span class="name">Let others hire your Manager</span><span class="line">It makes a copy of itself without your private things.</span></span>
   <span class="crew">{#each managers.slice(0, 3) as manager (manager.id)}<FeltAvatar owner={{ kind: "manager", id: manager.id }} size={84} role="hero" />{/each}</span>
 </button>
 {#if open}

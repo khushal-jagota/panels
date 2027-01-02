@@ -17,7 +17,7 @@ Say that you run a small yoga studio. You [[Connections|connect your mail]] and 
 
 ## Then the website
 
-The Manager sees that people write each week about classes that are full. It suggests a waiting list. You say yes, and with the [[Managers to hire|Coding Manager]], a [[Workers|Worker]] starts on it.
+The Manager sees that people write each week about classes that are full. It suggests a waiting list. You say yes, and with the [[Hire a Manager|Coding Manager]], a [[Workers|Worker]] starts on it.
 
 1. In its plan, the first person in line is booked and charged when a place opens. You write: "Offer them the place. Book it only when they accept." Nothing is built yet.
 2. The Worker builds it. Before you see it, the Manager finds that the message does not say how long the offer holds, and sends it back.

@@ -6,6 +6,8 @@
   import { queries } from "../../lib/queryCatalogue";
   import type { ResourceQueryData } from "../../lib/resourceVersions/query";
   import { errorMessage } from "../../lib/ui";
+  import DraftSetup from "./DraftSetup.svelte";
+  import {unsupported} from "../../lib/packages/setup";
   import PageLine from "../pageHeader/PageLine.svelte";
   import SettingsRead from "../settings/SettingsRead.svelte";
   import PackageContent from "./PackageContent.svelte";
@@ -21,6 +23,21 @@
   let publishing = $state(false);
   let error = $state<string | null>(null);
 
+  let saving=$state(false);
+  const blocked=$derived(read.data?.draft?.scripts?.some(script=>unsupported(read.data!.draft!,script)));
+  async function save(change:Partial<import("../../../../server/packages/contracts").PackageText>){
+    if(!read.data?.draft || saving) return;
+    saving=true;
+    error=null;
+    try {
+      const {avatar,colour,...text}=read.data.draft;
+      const answer=await mutateJson<ManagerPackageResponse>(`/api/managers/${encodeURIComponent(managerId)}/package`,{
+        method:"PUT",headers:{"If-Match":String(read.data.draft_revision)},body:{...text,...change}
+      });
+      queryClient.setQueryData<ResourceQueryData<ManagerPackageResponse>>(queries.managerPackage(managerId).queryKey,{body:answer,epoch:null,revision:null,decodedBytes:0});
+    } catch(failure){error=errorMessage(failure);}
+    finally{saving=false;}
+  }
   async function publish(): Promise<void> {
     const draft_revision = read.data?.draft_revision;
     publishing = true;
@@ -36,15 +53,17 @@
   }
 </script>
 
-<PageLine facts={[...place, "Manager draft"]} />
+<PageLine facts={[...place, "Copy for others"]} />
 <div class="package-draft" data-package={`draft-${managerId}`}>
   <SettingsRead error={read.error} hasData={read.data !== undefined} onRetry={() => read.refetch()} loadingText="Loading the draft…">
     {#if read.data?.draft}
       {@const draft = read.data.draft}
       <PackageHead id={`draft-${managerId}`} entry={draft} {error}>
-        {#snippet action()}{#if published}<PackageState word="Published" />{:else if read.data?.list_enabled}<WaitingButton word="Publish" variant="primary" waiting={publishing} onclick={() => void publish()} />{/if}{/snippet}
+        {#snippet action()}{#if published}<PackageState word="Published" />{:else if read.data?.list_enabled}<WaitingButton word="Publish" variant="primary" disabled={blocked||saving} waiting={publishing} onclick={() => void publish()} />{/if}{/snippet}
       </PackageHead>
-      <PackageContent source={draft} />
+      <PackageContent source={draft}>
+        {#snippet editor()}{#if draft.connections?.length || draft.scripts?.length}<DraftSetup source={draft} {managerId} {save} busy={saving||publishing}/>{/if}{/snippet}
+      </PackageContent>
     {:else}
       <p class="none">This Manager has no draft yet.</p>
     {/if}

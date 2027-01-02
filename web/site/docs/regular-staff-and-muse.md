@@ -7,7 +7,7 @@ A small business needs ten people and has one. You answer the mail at night, the
 
 ## One evening in a small shop
 
-You sell ceramics online. You tell [[The Boss]]: "Look after my shop. Show me what buyers see before it changes." You [[Connections|connect]] your mail and your shop, and hire the [[Managers to hire|Coding Manager]] for the website.
+You sell ceramics online. You tell [[The Boss]]: "Look after my shop. Show me what buyers see before it changes." You [[Connections|connect]] your mail and your shop, and hire the [[Hire a Manager|Coding Manager]] for the website.
 
 1. The [[Managers|Manager]] reads the mail and finds that buyers often ask for a note with a gift. It suggests adding one. You say yes.
 2. A [[Workers|Worker]] plans it: the note is printed on the slip in the box. You see a problem, because that slip shows the prices. You send the plan back: "No prices on the slip for a gift." Nothing is built yet.

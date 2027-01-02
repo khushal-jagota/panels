@@ -18,7 +18,7 @@ With Regular Staff, you run many agents at once and see only what needs you. The
 
 ## A certificate for your students
 
-You have a website with online courses. You hire the [[Managers to hire|Coding Manager]], and write to your Manager:
+You have a website with online courses. You hire the [[Hire a Manager|Coding Manager]], and write to your Manager:
 
 > Give students a certificate when they finish a course. Show me the plan, and let me try it before it goes in.
 

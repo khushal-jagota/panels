@@ -1,3 +1,5 @@
+import { catalog_ids } from '../connections/connected.ts';
+import { install_setup } from './install.ts';
 import { createHash } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -79,7 +81,7 @@ export async function read_package(services: AreaServices, id: string): Promise<
   const found = shipped
     ? { official: true, package: shipped.package }
     : await read_listed(services.config.package_list_url, id);
-  const value = parse_package(found.package, shipped !== undefined);
+  const value = parse_package(found.package, shipped !== undefined, catalog_ids());
   return {
     id,
     official: found.official,
@@ -162,6 +164,7 @@ async function add_one(
   id: string,
   author: Principal,
   read_hash?: unknown,
+  options: Record<string, unknown> = {},
 ): Promise<{ manager: Manager; worker_types: string[] }> {
   const { database, clock, config } = services;
   const {
@@ -181,7 +184,7 @@ async function add_one(
     );
   const { fitted: renamed, reused } = database.read((sql) => fit_names(source, home_names(sql)));
   // Renaming a reference can make two choices or column names identical.
-  const fitted = parse_package(renamed, official);
+  const fitted = parse_package(renamed, official, catalog_ids());
   validate_manager_title(fitted.title);
   require_non_worker_backend(database.read(read_launch_defaults).employee_backend);
   const definitions = await Promise.all(
@@ -209,6 +212,7 @@ async function add_one(
       clock,
     });
     record_added_package(tx, created.id, id);
+    install_setup(tx, created.id, fitted, options, now);
     write_first_message(tx, created.id, first_message(fitted), now);
     const home = ownerRoot(config.db_path, 'manager', created.id, true)!;
     try {
@@ -240,6 +244,16 @@ export async function publish_package(
     key,
     package: draft,
   } = database.write((tx) => prepare_publish(tx, manager_id, revision));
-  await publish_to_list(config.package_list_url, id, key, parse_package(draft));
+  const copy = { ...draft };
+  if (copy.scripts) {
+    copy.scripts = copy.scripts.filter((script) => !script.omitted);
+    if (!copy.scripts.length) delete copy.scripts;
+  }
+  await publish_to_list(
+    config.package_list_url,
+    id,
+    key,
+    parse_package(copy, false, catalog_ids()),
+  );
   database.write((tx) => record_published(tx, manager_id, revision as number, clock.nowUnix()));
 }

@@ -1,3 +1,4 @@
+import { hired } from './hired.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { Clock } from '../core/clock.ts';
 import type { Database, TransactionSql } from '../core/database/contracts.ts';
@@ -70,6 +71,8 @@ export class WatchRunner implements SlotParticipant {
   private take_due(): void {
     if (this.stopped || this.running.size >= CONCURRENT_LOOKS) return;
     try {
+      if (this.context.database.read(data.needs_refresh))
+        this.write((tx, now) => data.refresh_hired(tx, now));
       const { tests, due } = this.context.database.read((sql) => ({
         tests: data.waiting_tests(sql),
         due: data.due_scripts(sql, this.context.clock.nowUnix()),
@@ -116,7 +119,9 @@ export class WatchRunner implements SlotParticipant {
       last: data.last_ticket(sql, row),
       conversationId: how.with_cards ? current_conversation(sql, principal) : null,
     }));
+    const bindings = hired(row)?.bindings;
     const look = await this.looks.look({
+      bindings,
       run_id,
       script: {
         script_id: row.id,
@@ -127,6 +132,11 @@ export class WatchRunner implements SlotParticipant {
       },
       caller: { principal, conversationId },
       context: {
+        ...(bindings && {
+          services: Object.fromEntries(
+            Object.entries(bindings).map(([name, value]) => [name, value.service]),
+          ),
+        }),
         memory: how.memory,
         last_ticket: last,
         can_start_tickets: principal.kind !== 'ticket',

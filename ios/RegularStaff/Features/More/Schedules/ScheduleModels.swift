@@ -175,6 +175,7 @@ extension KeyedDecodingContainer {
 }
 
 struct WatchScript: Decodable, Sendable, Identifiable {
+    var hired: HiredScriptState?
     struct TicketName: Decodable, Sendable { let title: String }
     struct Broken: Decodable, Sendable {
         let since: Double
@@ -416,4 +417,20 @@ extension APIClient {
     func isOn(_ rowID: String, saved: Bool) -> Bool { saving.flatMap { $0.rowID == rowID ? $0.on : nil } ?? saved }
     func failure(_ rowID: String) -> String? { failed?.rowID == rowID ? error : nil }
     func resetError() { error = nil; failed = nil }
+}
+
+struct HiredScriptState: Decodable, Sendable {
+    let description: String
+    let state: String
+    let missing: String?
+    static let warning = "Another person wrote these programs. They run on your computer, and they can open your files and use the internet."
+    var label: String {
+        switch state {
+        case "waiting": return "Waits for your " + (missing?.lowercased() ?? "connection")
+        case "testing": return "Testing…"
+        case "failed": return "The test failed"
+        case "on": return "On"
+        default: return ""
+        }
+    }
 }

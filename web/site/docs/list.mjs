@@ -10,7 +10,7 @@ export const GROUPS = [
   { title: "Who does what", pages: ["Who does what", "The Boss", "Managers", "The page of a Manager", "Workers", "The look of your staff"] },
   { title: "Guides", pages: ["Ship a change to your code", "Find and fix a bug", "Test your iPhone or Android app", "Start a large piece of work"] },
   { title: "How to get good work", pages: ["How involved do you want to be?", "Write a good Brief", "Choose what to review"] },
-  { title: "Using it", pages: ["Managers to hire", "iPhone", "Android phone", "Notifications", "Your other devices", "More machines", "Cloud computers", "Claude's cloud and Codex Cloud", "Schedules", "Scripts that watch for you", "Shortcuts", "Your skills", "Self-improving staff"] },
+  { title: "Using it", pages: ["Hire a Manager", "iPhone", "Android phone", "Notifications", "Your other devices", "More machines", "Cloud computers", "Claude's cloud and Codex Cloud", "Schedules", "Scripts that watch for you", "Shortcuts", "Your skills", "Self-improving staff"] },
   { title: "Your setup", pages: ["AI accounts", "Several accounts", "Permissions", "Privacy and security", "Backups", "Costs and limits"] },
   {
     title: "Short answers",
@@ -86,7 +86,7 @@ export const SEARCH_TITLES = {
   "Write a good Brief": "How to write a good brief for an AI agent",
   "Choose what to review": "What to review when AI agents do the work",
   "Run many Workers at once": "Run many Claude Code and Codex agents at once",
-  "Managers to hire": "Managers to hire in Regular Staff",
+  "Hire a Manager": "Hire a Manager in Regular Staff",
   "iPhone": "Manage AI agents from your iPhone",
   "Android phone": "Manage AI agents from your Android phone",
   "Notifications": "Get notified when an AI agent needs you",

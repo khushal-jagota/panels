@@ -1,7 +1,7 @@
 ---
 description: No. You choose what waits for your yes.
 ---
-No. You choose what waits for your yes. With the [[Managers to hire|Coding Manager]], your agents add finished work to your code and are told to leave the release to you.
+No. You choose what waits for your yes. With the [[Hire a Manager|Coding Manager]], your agents add finished work to your code and are told to leave the release to you.
 
 Say you ask for a button on your website that copies the link of a page. A [[Workers|Worker]] builds it and puts it into your project's code. This is called a merge. There it stops. Your visitors get the button when you release it.
 

@@ -1,3 +1,5 @@
+import { install_setup, change_setup } from '../packages/install.ts';
+import { record_added_package } from '../packages/data.ts';
 import { afterEach, expect, test, vi } from 'vitest';
 import { CHIEF, PlannerError, type Principal } from '../core/contracts.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
@@ -803,4 +805,65 @@ test('the reads of a service add up over its scripts', () => {
       { every_seconds: 7200, reads: reads(2) },
     ]),
   ).toEqual([{ service: 'mail', name: 'Mail', scripts: 2, per_minute: 3, per_hour: 14 }]);
+});
+
+test('a hired script waits for the User and the selected job before its first test', async () => {
+  const h = home();
+  const manager = h.manager.id;
+  const source =
+    "export default async ({service_of, read}) => { await read('Inbox', service_of('Inbox')); return {}; }";
+  h.database.write((tx) => {
+    record_added_package(tx, manager, 'sample');
+    install_setup(
+      tx,
+      manager,
+      {
+        connections: [
+          { name: 'Inbox', purpose: 'Read messages', services: ['mail'], optional: false },
+        ],
+        scripts: [
+          {
+            name: 'news',
+            description: 'New mail',
+            source,
+            schedule: { every_minutes: 1 },
+            reads: [{ connection: 'Inbox', services: ['mail'] }],
+          },
+        ],
+      },
+      {},
+      START,
+    );
+  });
+  await expect(h.try_it()).rejects.toThrow(/User/);
+  expect(() => h.turn(true)).toThrow(/User/);
+  expect(h.turn(true, OWNER_CALLER)).toMatchObject({ on: true, hired: { state: 'waiting' } });
+  await h.run();
+  expect(h.service.calls).toHaveLength(0);
+  h.database.write((tx) => {
+    tx.run(
+      "INSERT INTO connection_accounts(account_id,service,service_name,connector_service,auth_type,permission,state,created_at,updated_at) VALUES('mail','mail','Mail','mail','oauth','none','active',1,1)",
+    );
+    change_setup(tx, manager, { job: 'Inbox', account: 'mail' }, START);
+  });
+  expect(h.show().hired?.state).toBe('testing');
+  await h.run();
+  expect(h.show()).toMatchObject({ on: true, test: { state: 'passed' }, hired: { state: 'on' } });
+  expect(h.service.calls[0]?.request).toMatchObject({ tool: 'mail' });
+  h.database.write((tx) =>
+    tx.run("UPDATE connection_accounts SET state='signed_out' WHERE account_id='mail'"),
+  );
+  await h.run(START + 60);
+  expect(h.show().hired?.state).toBe('waiting');
+  h.turn(false, OWNER_CALLER);
+  h.database.write((tx) =>
+    tx.run("UPDATE connection_accounts SET state='active' WHERE account_id='mail'"),
+  );
+  await h.run(START + 120);
+  expect(h.service.calls).toHaveLength(1);
+  h.save("export default async () => { throw new Error('test failure'); }");
+  h.turn(true, OWNER_CALLER);
+  await h.run();
+  expect(h.show()).toMatchObject({ on: false, hired: { state: 'failed' } });
+  expect(h.notes().at(-1)?.summary).toContain('Repair');
 });

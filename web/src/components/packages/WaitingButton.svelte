@@ -2,10 +2,10 @@
   import Button from "../Button.svelte";
 
   /* A button that turns while the server works, and keeps its width. */
-  let { word, label = word, variant, waiting, onclick }: { word: string; label?: string; variant: "primary" | "secondary"; waiting: boolean; onclick: (event: MouseEvent) => void } = $props();
+  let { word, label = word, variant, waiting, onclick, disabled=false }: { disabled?:boolean; word: string; label?: string; variant: "primary" | "secondary"; waiting: boolean; onclick: (event: MouseEvent) => void } = $props();
 </script>
 
-<Button {variant} disabled={waiting} aria-label={label} aria-busy={waiting} class="waiting-button" {onclick}>
+<Button {variant} disabled={waiting||disabled} aria-label={label} aria-busy={waiting} class="waiting-button" {onclick}>
   <span class:unseen={waiting}>{word}</span>{#if waiting}<span class="spinner" aria-hidden="true"></span>{/if}
 </Button>
 
