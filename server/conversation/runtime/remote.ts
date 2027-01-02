@@ -1071,7 +1071,7 @@ export async function kill_initial_delivery(
       await import('../contracts.ts');
     reservation.shutdown_fate = kept.length
       ? new PromptDeliveryQueued({ queue_position: 1 })
-      : suppressed
+      : suppressed || state.being_killed
         ? new PromptDeliverySuppressed({ reason: 'conversation_killed' })
         : new PromptDeliveryUncertain();
     state.last_ended_turn_token = reservation.token;

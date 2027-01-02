@@ -3472,21 +3472,25 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     expect(f.prompts).toHaveLength(turns + 1);
     void send('next', 'queue');
     await start_next(turns + 2);
-    // The message was in both turns. The next step carries the note, so the notice does not.
+    // The retry carries the note once, outside the interruption notice.
     expect(prompt_texts().at(-1)).toMatch(/gone\.png[\s\S]*End of the messages[\s\S]*next/);
     expect(
       prompt_texts()
         .at(-1)!
         .match(/maybe read/g),
     ).toHaveLength(1);
-    expect(prompt_texts().at(-1)).not.toMatch(/resumed step|note three/);
+    const [notice, retry] = prompt_texts()
+      .at(-1)!
+      .split('End of the messages from before the cut.');
+    expect(notice).not.toMatch(/resumed step|note three/);
+    expect(retry).toContain(resumed_step);
+    expect(retry!.match(/note three/g)).toHaveLength(1);
     f.database.write((tx) =>
       apply(tx, 'worker_restarted', ticket.id, { killed_conversation_id: null, now: 100 }),
     );
     const next_step = read(f.database, ticket.id).step_attempt!;
-    expect(f.database.read((sql) => decision_notes(sql, next_step.attempt_id))).toEqual([
-      { text: resumed_step, operation_id: resumed_step },
-    ]);
+    // Acceptance of the retry leaves no decision to repeat on the next step.
+    expect(f.database.read((sql) => decision_notes(sql, next_step.attempt_id))).toEqual([]);
 
     // No step resumes a Ticket that waits for a review. Only a possibly unread message starts it.
     propose(f.database, read(f.database, ticket.id), 'Done.');
