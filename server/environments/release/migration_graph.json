@@ -516,6 +516,9 @@
     "ts_20270319_people_ties": [
       "ts_20270318_hot_partial_indexes"
     ],
+    "ts_20270320_people_tie_kinds": [
+      "ts_20270319_people_ties"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

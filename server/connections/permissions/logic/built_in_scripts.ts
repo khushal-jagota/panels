@@ -10,7 +10,7 @@
 import { mutations } from '../../../core/graphql.ts';
 import { is_record } from '../../../core/records.ts';
 
-import { gmail_reads } from '../../../people/messages/gmail/paths.ts';
+import { gmail_reads, send_as } from '../../../people/messages/gmail/paths.ts';
 
 interface ServiceReads {
   readonly tools?: readonly string[];
@@ -98,6 +98,7 @@ const BUILT_IN_SCRIPTS: Readonly<
     reads: {
       gmail: { direct: gmail_reads },
       whatsapp_personal: { tools: ['search_messages', 'open_media'] },
+      imessage: { direct: ['/people/messages', '/people/file'] },
     },
   },
   memory: { own_switch: true, reads: MEMORY },
@@ -145,6 +146,14 @@ export function is_listed_read(
     (!is_record(query) || Object.keys(query).some((name) => /method|override/i.test(name)))
   )
     return false;
+  if (built_in === 'people' && service === 'gmail' && endpoint === send_as.endpoint)
+    return (
+      method === send_as.method &&
+      body == null &&
+      is_record(query) &&
+      Object.keys(query).length === 1 &&
+      query.fields === send_as.query.fields
+    );
   if (method === 'GET') return body == null && direct.some((read) => fits(read, endpoint));
   return (
     method === 'POST' &&

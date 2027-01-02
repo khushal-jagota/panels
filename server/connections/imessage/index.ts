@@ -282,7 +282,20 @@ export class IMessages implements WaysToSignIn {
       }
       return failed(NO_ANSWER, NO_ANSWER_MESSAGE);
     }
-    if (name === null) return await this.read_for_memory(row, input);
+    if (name === null) {
+      if (input.endpoint === '/people/messages' || input.endpoint === '/people/file') {
+        const file = input.endpoint === '/people/file';
+        const { body, bytes } = await this.ask(row, {
+          action: file ? 'people_file' : 'people_messages',
+          query: JSON.stringify(input.query),
+        });
+        if (body.error) return failed('unavailable', body.error);
+        const result = file ? body.file && bytes : body.result;
+        if (!result) return failed('unavailable', 'Update Regular Staff on the Mac.');
+        return { state: 'done', result };
+      }
+      return await this.read_for_memory(row, input);
+    }
     const { chat, message, query, part = 1, offset = 0 } = input;
     if (
       !Number.isSafeInteger(offset) ||
