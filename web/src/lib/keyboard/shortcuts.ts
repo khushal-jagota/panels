@@ -1,5 +1,5 @@
 export type ShortcutId =
-  | "commands" | "review" | "usage" | "settings" | "sidebar" | "focus" | "box" | "sheet"
+  | "commands" | "review" | "calendar" | "usage" | "settings" | "sidebar" | "focus" | "box" | "sheet"
   | "conversation" | "lens" | "approve" | "sendBack" | "skip" | "openTicket" | "reviewNew" | "reviewSkipped"
   | "previous" | "go" | "up" | "down";
 
@@ -8,6 +8,7 @@ type Shortcut = { keys: readonly string[]; chord: boolean; aria: string };
 export const SHORTCUTS: Readonly<Record<ShortcutId, Shortcut>> = {
   commands: { keys: ["⌘K"], chord: true, aria: "Mod+K" },
   review: { keys: ["⌘I"], chord: true, aria: "Mod+I" },
+  calendar: { keys: ["⌘J"], chord: true, aria: "Mod+J" },
   usage: { keys: ["⌘U"], chord: true, aria: "Mod+U" },
   settings: { keys: ["⌘,"], chord: true, aria: "Mod+Comma" },
   sidebar: { keys: ["⌘B"], chord: true, aria: "Mod+B" },
@@ -70,7 +71,7 @@ export function shortcutFor(press: Press, mac = isMacPlatform()): ShortcutId | n
     if (key === "/") return "sheet";
     if (press.shiftKey) return null;
     if (key === ",") return "settings";
-    return ({ k: "commands", i: "review", u: "usage", b: "sidebar", o: "openTicket" } as const)[lower] ?? null;
+    return ({ k: "commands", i: "review", j: "calendar", u: "usage", b: "sidebar", o: "openTicket" } as const)[lower] ?? null;
   }
   if (press.metaKey || press.ctrlKey) return null;
   if (key === "?") return "sheet";

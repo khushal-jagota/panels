@@ -11,9 +11,19 @@ export function days_between(from: Day, until: Day): Day[] {
   for (let day = from; day < until; day = add_days(day, 1)) days.push(day);
   return days;
 }
+const clocks = new Map<TimeZone, Intl.DateTimeFormat>();
 /** What the clock shows there, such as `2027-01-12T11:00`. */
 export function clock_in(at: Instant, zone: TimeZone): string {
-  const text = new Date(at).toLocaleString('sv-SE', { timeZone: zone });
+  let clock = clocks.get(zone);
+  if (!clock) {
+    clock = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: zone,
+      dateStyle: 'short',
+      timeStyle: 'medium',
+    });
+    clocks.set(zone, clock);
+  }
+  const text = clock.format(new Date(at));
   return text.slice(0, 16).replace(' ', 'T');
 }
 export function instant_of(day: Day, time: string, zone: TimeZone): Instant {

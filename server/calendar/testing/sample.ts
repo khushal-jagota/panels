@@ -188,8 +188,10 @@ const EDITABLE: Readonly<Record<string, Partial<EditableRule>>> = {
 /** Answers as the home does, from the sample alone. It changes nothing. */
 export class SampleHome {
   private readonly wrong: Wrong;
-  constructor(wrong: Wrong = {}) {
+  private readonly events: readonly SampleEvent[];
+  constructor(wrong: Wrong = {}, events: readonly SampleEvent[] = EVENTS) {
     this.wrong = wrong;
+    this.events = events;
   }
 
   setup(): SetupAnswer {
@@ -253,23 +255,28 @@ export class SampleHome {
       not_over
         ? times.toSorted((a, b) => start(a).localeCompare(start(b)))
         : nearest(times, time_zone);
-    const found = EVENTS.filter(
-      ({ calendar_id, other_calendar_ids, organizer: by, fields }) =>
-        [calendar_id, ...other_calendar_ids].some((id) => calendars.includes(id)) &&
-        (organizer === undefined || by?.contact_address === organizer) &&
-        (guest === undefined || fields.guests.some((one) => one.contact_address === guest)) &&
-        (my_answer === undefined || fields.my_answer === my_answer) &&
-        (words === undefined ||
-          [fields.title, fields.place, fields.notes, ...fields.guests.map(({ name }) => name)].some(
-            (text) => text?.toLowerCase().includes(words),
-          )),
-    ).flatMap((event) => {
-      const times = times_of(event).filter(
-        (time) => this.is_read(time, time_zone) && !(not_over && is_over(time, time_zone)),
-      );
-      if (range) return times.filter(({ when }) => meets(range_of(when, time_zone), range));
-      return in_turn(times).slice(0, 1);
-    });
+    const found = this.events
+      .filter(
+        ({ calendar_id, other_calendar_ids, organizer: by, fields }) =>
+          [calendar_id, ...other_calendar_ids].some((id) => calendars.includes(id)) &&
+          (organizer === undefined || by?.contact_address === organizer) &&
+          (guest === undefined || fields.guests.some((one) => one.contact_address === guest)) &&
+          (my_answer === undefined || fields.my_answer === my_answer) &&
+          (words === undefined ||
+            [
+              fields.title,
+              fields.place,
+              fields.notes,
+              ...fields.guests.map(({ name }) => name),
+            ].some((text) => text?.toLowerCase().includes(words))),
+      )
+      .flatMap((event) => {
+        const times = times_of(event).filter(
+          (time) => this.is_read(time, time_zone) && !(not_over && is_over(time, time_zone)),
+        );
+        if (range) return times.filter(({ when }) => meets(range_of(when, time_zone), range));
+        return in_turn(times).slice(0, 1);
+      });
     const whole = ({ when }: OneTime): number => (when.is === 'whole_days' ? 0 : 1);
     const kept = at_most === undefined ? found : in_turn(found).slice(0, at_most);
     return {
@@ -282,7 +289,7 @@ export class SampleHome {
   }
 
   event({ event_id, day: asked, time_zone }: EventQuestion): EventAnswer {
-    const event = EVENTS.find(({ id }) => id === event_id);
+    const event = this.events.find(({ id }) => id === event_id);
     const time =
       event &&
       (asked === null
@@ -303,16 +310,16 @@ export class SampleHome {
       reminders_that_count:
         own.reminders.are === 'own' ? own.reminders.reminders : calendar.usual_reminders,
       rights: rights_of(event, calendar),
-      copies: EVENTS.filter((one) => one !== event && one.shared_uid === event.shared_uid).map(
-        (one): EventCopy => ({
+      copies: this.events
+        .filter((one) => one !== event && one.shared_uid === event.shared_uid)
+        .map((one): EventCopy => ({
           event_id: one.id,
           day,
           account_id: this.calendar(one).account_id,
           calendar_id: one.calendar_id,
           organizes: one.organizer?.me ?? true,
           my_answer: one.fields.my_answer,
-        }),
-      ),
+        })),
       refused_change:
         on_day.state.is === 'refused'
           ? {
@@ -330,13 +337,14 @@ export class SampleHome {
     const { contact_addresses, dates, time_zone, minutes, working_hours, without } = question;
     const range = in_zone(dates, time_zone);
     const busy = (of: (calendar: SampleCalendar) => boolean): TimeRange[] =>
-      EVENTS.filter(
-        ({ fields, cancelled, calendar_id }) =>
-          fields.busy &&
-          !cancelled &&
-          fields.my_answer !== 'no' &&
-          of(CALENDARS.find(({ id }) => id === calendar_id)!),
-      )
+      this.events
+        .filter(
+          ({ fields, cancelled, calendar_id }) =>
+            fields.busy &&
+            !cancelled &&
+            fields.my_answer !== 'no' &&
+            of(CALENDARS.find(({ id }) => id === calendar_id)!),
+        )
         .flatMap(times_of)
         .filter(({ event, day }) => event.id !== without?.event_id || day !== without.day)
         .map(({ when }) => range_of(when, time_zone))
@@ -378,7 +386,7 @@ export class SampleHome {
     return CALENDARS.find(({ id }) => id === event.calendar_id)!;
   }
   private on_day({ event, day, when }: OneTime, time_zone: string): EventOnDay {
-    const { fields } = event;
+    const fields = { ...event.fields, ...(day === null ? {} : event.series?.changed.get(day)) };
     const calendar = this.calendar(event);
     const asked: readonly Contact[] = others(event);
     return {

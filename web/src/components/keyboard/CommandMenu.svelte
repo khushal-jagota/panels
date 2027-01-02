@@ -69,6 +69,7 @@
     const places: Row[] = [
       ...(place === "review" ? [] : [{ label: "Review", detail: waiting ? `${waiting} waiting` : "Nothing waiting", key: "review" as const, run: () => runShortcut("review") }]),
       { label: CHIEF_LABEL, run: () => { visit(workspaceAddress({ kind: "chief" })); } },
+      ...(shortcutAction("calendar") ? [{ label: "Calendar", key: "calendar" as const, run: () => runShortcut("calendar") }] : []),
       ...(shortcutAction("usage") ? [{ label: "Usage", key: "usage" as const, run: () => runShortcut("usage") }] : []),
       ...(place === "settings" ? [] : [{ label: "Settings", key: "settings" as const, run: () => runShortcut("settings") }]),
     ];
