@@ -132,14 +132,23 @@ export function hydrate_observations(
   definitions: Definitions = new Map(),
 ): Observation[] {
   const captures = new Map<string, OutputMeasure>();
-  for (const run of new Set(rows.map((r) => r.run_id).filter((v) => v !== null))) {
-    const stored = sql.get<{ required_outputs: string }>(
-      'SELECT required_outputs FROM measure_source_runs WHERE id=?',
-      [String(run)],
-    );
-    if (stored)
+  const run_ids = [
+    ...new Set(
+      rows
+        .map((r) => r.run_id)
+        .filter((v) => v !== null)
+        .map(String),
+    ),
+  ];
+  for (let start = 0; start < run_ids.length; start += 400) {
+    const chunk = run_ids.slice(start, start + 400);
+    for (const stored of sql.all<{ id: string; required_outputs: string }>(
+      `SELECT id,required_outputs FROM measure_source_runs WHERE id IN (${chunk.map(() => '?').join(',')})`,
+      chunk,
+    )) {
       for (const output of JSON.parse(stored.required_outputs) as OutputMeasure[])
-        captures.set(`${run}\0${output.measure_id}`, output);
+        captures.set(`${stored.id}\0${output.measure_id}`, output);
+    }
   }
   return rows.map((row) =>
     observation(
@@ -154,13 +163,18 @@ export function read_demanded(
   pairs: Map<string, MeasureDate>,
   definitions: Definitions,
 ): Observations {
+  const days_by_measure = new Map<string, string[]>();
+  for (const pair of pairs.values()) {
+    let list = days_by_measure.get(pair.measure_id);
+    if (list === undefined) days_by_measure.set(pair.measure_id, (list = []));
+    list.push(pair.date);
+  }
   const rows: Record<string, unknown>[] = [];
   for (const [id, m] of definitions) {
     if (m.origin === 'assembled') continue;
-    const days = [...pairs.values()]
-      .filter((p) => p.measure_id === id)
-      .map((p) => p.date)
-      .sort();
+    const days = days_by_measure.get(id);
+    if (!days?.length) continue;
+    days.sort();
     for (let start = 0; start < days.length; start += 400) {
       const chunk = days.slice(start, start + 400);
       rows.push(

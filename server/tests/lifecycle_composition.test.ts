@@ -678,6 +678,7 @@ test('notification deadline fences late web and native results and bounds adapte
   const webEntered = done<void>();
   const nativeEntered = done<void>();
   const close = done<void>();
+  vi.spyOn(notificationData, 'has_undecided_edges').mockReturnValue(true);
   vi.spyOn(notificationData, 'queue_deliveries').mockReturnValue(1);
   vi.spyOn(notificationData, 'read_web_push_identity').mockReturnValue({
     private_key: '',

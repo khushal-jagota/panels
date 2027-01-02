@@ -263,6 +263,13 @@ export function reconcile_attention(sql: TransactionSql): void {
   }
   if (desired.length > 0) reconcile_source_attention(sql, desired);
 }
+export function has_undecided_edges(sql: ReadSql): boolean {
+  return (
+    sql.get(
+      "SELECT 1 FROM notification_attention_edges WHERE decided=0 AND subject_kind IN ('ticket','manager') LIMIT 1",
+    ) !== undefined
+  );
+}
 /** Decide each new edge once. Each notification the policy allows also lands in `allowed`. */
 export function queue_deliveries(
   sql: TransactionSql,
@@ -386,6 +393,12 @@ export function delivery_is_current(sql: ReadSql, edge: EdgeKey, now: number): b
       edge.generation,
       now - NOTIFICATION_FRESHNESS_SECONDS,
     ],
+  );
+}
+export function has_pending_deliveries(sql: ReadSql): boolean {
+  return (
+    sql.get("SELECT 1 FROM notification_deliveries WHERE status IN ('pending','retry') LIMIT 1") !==
+    undefined
   );
 }
 export function pending_deliveries(

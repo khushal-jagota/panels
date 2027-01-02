@@ -132,7 +132,11 @@ export function date_range(first: string, last: string): string[] {
   const start = calendar_date(first).getTime(),
     end = calendar_date(last).getTime();
   if (start > end) throw invalid('measure date range is reversed');
-  return Array.from({ length: (end - start) / 86400000 + 1 }, (_, i) => offset_date(first, i));
+  const count = (end - start) / 86400000 + 1;
+  const result = new Array<string>(count);
+  for (let i = 0; i < count; i++)
+    result[i] = new Date(start + i * 86400000).toISOString().slice(0, 10);
+  return result;
 }
 export function period_interval(day: string, period: CountPeriod): PeriodInterval {
   const d = calendar_date(day);
