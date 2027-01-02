@@ -113,7 +113,10 @@ export interface ServiceCalendar extends CalendarFields {
 export type CalendarsAnswer =
   { readonly is: 'done'; readonly calendars: readonly ServiceCalendar[] } | NotNow;
 export type CalendarChange =
-  /** `key` is the same each time that this is tried, so that a repeat makes no second calendar. */
+  /**
+   * The same key identifies a retry. With `repeat_calendar_creation` in `cannot`, the service
+   * cannot store the key. After an uncertain creation, check the list before offering another try.
+   */
   | { readonly is: 'make'; readonly name: string; readonly key: string }
   /** The address of a calendar, or the mail address of a person. */
   | { readonly is: 'follow'; readonly address: string }
