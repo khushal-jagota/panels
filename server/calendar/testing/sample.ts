@@ -218,7 +218,7 @@ export class SampleHome {
                 'keep_changed_days',
               ]
             : one.service === 'regular_staff'
-              ? ['colour_events', 'make_calendars', 'follow_calendars', 'import_events']
+              ? ['make_calendars', 'follow_calendars', 'import_events']
               : [],
         colour: null,
       })),
@@ -402,8 +402,8 @@ export class SampleHome {
       all_others_declined: asked.length > 0 && others(event).every(({ answer }) => answer === 'no'),
       cancelled: event.cancelled,
       details_hidden: event.details_hidden,
-      colour_in_service: fields.colour_in_service,
-      colour_here: null,
+      colour_in_service: event.colour_in_service,
+      colour_here: event.colour_here,
       change_details: rights_of(event, calendar).change_details,
       state: this.wrong.events?.[event.id] ?? { is: 'saved' },
     };

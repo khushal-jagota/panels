@@ -22,7 +22,7 @@ Regular Staff keeps a fast copy of Google and Outlook calendars in the home. Goo
 - An `other` call link stands in the place or in the notes. If the place holds nothing else, a screen shows it once, as the call.
 - A call holds the numbers that the service keeps at it, each with its code (`phones`). Google keeps those of Meet only there. Numbers in the place or in the notes stay there, and a screen finds them in the text.
 - The home keeps up to five reminders. Outlook holds one, and gets the one that is nearest to the start. If somebody changes that one in Outlook, it counts.
-- `colour_in_service` is the color of an event at the service. `colour_here` is a color that one person gives it only in Regular Staff. Nothing sets `colour_here` yet, because it is not decided if that color goes to Google. Colors of calendars stay in Regular Staff.
+- The colors that a person picks, for an event or for a calendar, stay in Regular Staff. `colour_here` is the one of an event. A change sets it, and an undo takes it back. No step to a service can hold it, so a change of only this color sends nothing and needs no permission of an account. `colour_in_service` is the color that the service has, and it is only shown. `colour_here` wins over it, and the color of the calendar counts when both are null.
 - What a person can do with an event depends on who looks, so no table stores it. Each refusal says why.
 
 ## A change

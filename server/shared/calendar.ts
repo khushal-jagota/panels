@@ -65,12 +65,6 @@ export interface GuestsCan {
 
 /** A color of the app, such as `colour-6`, or an own one, such as `#3366cc`. */
 export type Colour = string;
-/** A color that the service knows for an event. Only the service reads `id`. */
-export interface EventColour {
-  readonly id: string;
-  readonly colour: Colour;
-  readonly name: string | null;
-}
 export type Call = CallPhones &
   (
     | {
@@ -183,15 +177,21 @@ export interface OwnFields {
   /** False leaves the time free. */
   readonly busy: boolean;
   readonly visibility: 'default' | 'public' | 'private';
-  /** Null is the color of the calendar. */
-  readonly colour_in_service: EventColour | null;
 }
-/** What a change can change. The undo compares field by field. */
-export interface EventFields extends MeetingFields, OwnFields {
-  /** A new one moves the event. Into another account it is a new event and the end of the old one. */
-  readonly calendar_id: string;
+/** The fields that a service holds and that a change can change. */
+export interface FieldsInService extends MeetingFields, OwnFields {
   /** Null if nobody asked this account. */
   readonly my_answer: Answer | null;
+}
+/** What a change can change. The undo compares field by field. */
+export interface EventFields extends FieldsInService {
+  /** A new one moves the event. Into another account it is a new event and the end of the old one. */
+  readonly calendar_id: string;
+  /**
+   * The color that this person gave the event. It wins over `colour_in_service`. It stays in
+   * Regular Staff, so no service hears of it. Null takes it off.
+   */
+  readonly colour_here: Colour | null;
 }
 /** A field that is left out stays as it is. */
 export type ChangedFields = Partial<EventFields>;
@@ -222,7 +222,7 @@ export type Allowed =
 export interface EventRights {
   /** Title, time, rule, place, notes, call and kind. */
   readonly change_details: Allowed;
-  /** Reminders, busy, visibility and color. */
+  /** Reminders, busy and visibility. `colour_here` needs no right, because it stays here. */
   readonly change_own_fields: Allowed;
   readonly invite: Allowed;
   readonly remove_guests: Allowed;
@@ -273,8 +273,9 @@ export interface EventOnDay {
   readonly cancelled: boolean;
   /** The calendar shows only that somebody is busy. The title is empty then. */
   readonly details_hidden: boolean;
-  readonly colour_in_service: EventColour | null;
-  /** What this person chose for this event in Regular Staff only. It wins. */
+  /** Only to show. Null if the service gives it the color of its calendar. */
+  readonly colour_in_service: Colour | null;
+  /** As in `EventFields`. Without the two, the event has the color of its calendar. */
   readonly colour_here: Colour | null;
   /** So that a drag can say at once why it does not work. */
   readonly change_details: Allowed;
@@ -319,7 +320,6 @@ export type Cannot =
   | 'hold_usual_reminders'
   | 'take_off_call'
   | 'decline_while_away'
-  | 'colour_events'
   | 'move_events'
   /** It takes only what an `EditableRule` can say. */
   | 'hold_any_rule'
@@ -379,8 +379,6 @@ export interface CalendarFields {
   readonly of_person: Contact | null;
   readonly colour_in_service: Colour | null;
   readonly usual_reminders: readonly Reminder[];
-  /** The colors that an event here can get. */
-  readonly event_colours: readonly EventColour[];
   /** The name of the calls that the service makes here, such as "Teams". Null if it makes none. */
   readonly makes_calls: string | null;
   /** Null if this account cannot see it. */

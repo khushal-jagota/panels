@@ -10,10 +10,10 @@ import type {
   CalendarAccess,
   CalendarFields,
   Cannot,
-  ChangedFields,
+  Colour,
   Contact,
   DayRange,
-  EventFields,
+  FieldsInService,
   Instant,
   OriginalStart,
   ServiceName,
@@ -68,7 +68,7 @@ export interface OutsideEvent {
   readonly day: OriginalStart | null;
 }
 /** An event as it stands at the service. */
-export interface ServiceEvent extends Omit<EventFields, 'calendar_id'> {
+export interface ServiceEvent extends FieldsInService {
   readonly outside: OutsideEvent;
   /** Set if this is one day of a series that this account cannot see. `outside.day` is null then. */
   readonly day_alone: OriginalStart | null;
@@ -77,6 +77,8 @@ export interface ServiceEvent extends Omit<EventFields, 'calendar_id'> {
   readonly organizer: Contact | null;
   readonly guest_list_complete: boolean;
   readonly cancelled: boolean;
+  /** Its own color there, only to show. No step changes it. */
+  readonly colour_in_service: Colour | null;
   readonly details_hidden: boolean;
   readonly made_at: Instant | null;
   readonly changed_at: Instant | null;
@@ -174,22 +176,22 @@ export type Step = { readonly key: string } & (
   | {
       readonly is: 'make';
       readonly calendar_id: string;
-      readonly fields: Omit<EventFields, 'calendar_id'>;
+      readonly fields: FieldsInService;
     }
   /** As `make`, for an event from a file. It is a private copy, and no guest hears of it. */
   | {
       readonly is: 'import';
       readonly calendar_id: string;
-      readonly fields: Omit<EventFields, 'calendar_id'>;
+      readonly fields: FieldsInService;
       readonly shared_uid: string;
     }
   | {
       readonly is: 'change';
       readonly outside: OutsideEvent;
-      /** Only fields that change, and never the calendar or the own answer. */
-      readonly before: ChangedFields;
+      /** Only fields that change, and never the own answer. */
+      readonly before: Partial<FieldsInService>;
       /** The same fields. The guests need both, because only the difference goes out. */
-      readonly after: ChangedFields;
+      readonly after: Partial<FieldsInService>;
       /** What the home last saw. Null sends the change without a check. */
       readonly version: string | null;
     }

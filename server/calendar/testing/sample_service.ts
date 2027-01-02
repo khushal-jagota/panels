@@ -31,6 +31,7 @@ export function service_found(calendar_id: string): readonly Found[] {
       guest_list_complete: one.fields.guests_can.see_guests,
       cancelled: one.cancelled,
       details_hidden: one.details_hidden,
+      colour_in_service: one.colour_in_service,
       made_at: MADE_AT,
       changed_at: MADE_AT,
       version: `${one.id}-${day ?? 'all'}-1`,

@@ -2,10 +2,10 @@
 import type {
   AgentOnCalendar,
   CalendarFields,
+  Colour,
   Contact,
   Day,
-  EventColour,
-  EventFields,
+  FieldsInService,
   Guest,
   GuestsCan,
   Instant,
@@ -61,10 +61,6 @@ export const ACCOUNTS = [
 ] as const;
 export type SampleAccountId = (typeof ACCOUNTS)[number]['id'];
 
-const GOOGLE_COLOURS: readonly EventColour[] = [
-  { id: '11', colour: '#d50000', name: 'Tomato' },
-  { id: '2', colour: '#33b679', name: 'Sage' },
-];
 const TEN_MINUTES: Reminder = { minutes_before: 10, by_mail: false };
 export interface SampleCalendar extends CalendarFields {
   readonly id: string;
@@ -94,7 +90,6 @@ function calendar(
     of_person: null,
     colour_in_service: null,
     usual_reminders: google ? [TEN_MINUTES] : [],
-    event_colours: google ? GOOGLE_COLOURS : [],
     makes_calls: google ? 'Google Meet' : account_id === 'harbour' ? 'Teams' : null,
     shared_with: [],
     ...more,
@@ -143,7 +138,9 @@ export interface SampleEvent {
   readonly id: string;
   readonly calendar_id: string;
   readonly other_calendar_ids: readonly string[];
-  readonly fields: Omit<EventFields, 'calendar_id'>;
+  readonly fields: FieldsInService;
+  readonly colour_in_service: Colour | null;
+  readonly colour_here: Colour | null;
   readonly organizer: Contact | null;
   readonly shared_uid: string;
   readonly day_alone: OriginalStart | null;
@@ -155,7 +152,7 @@ export interface SampleEvent {
 export interface SampleSeries {
   /** Each day in `SERIES_DATES` where the rule puts it, also the changed and the deleted ones. */
   readonly days: readonly OriginalStart[];
-  readonly changed: ReadonlyMap<OriginalStart, Partial<EventFields> & { readonly when: When }>;
+  readonly changed: ReadonlyMap<OriginalStart, Partial<FieldsInService> & { readonly when: When }>;
   readonly deleted: ReadonlySet<OriginalStart>;
 }
 
@@ -198,7 +195,7 @@ function event(
   calendar_id: string,
   title: string,
   when: When,
-  fields: Partial<EventFields> = {},
+  fields: Partial<FieldsInService> = {},
   {
     series,
     ...more
@@ -223,7 +220,6 @@ function event(
       reminders: { are: 'usual' },
       busy: when.is === 'times',
       visibility: 'default',
-      colour_in_service: null,
       my_answer: guests.find(({ me }) => me)?.answer ?? null,
       ...fields,
     },
@@ -231,6 +227,8 @@ function event(
     day_alone: null,
     cancelled: false,
     details_hidden: false,
+    colour_in_service: null,
+    colour_here: null,
     series: series ? { changed: new Map(), deleted: new Set(), ...series } : null,
     ...more,
   };
@@ -243,9 +241,9 @@ function repeats(
   [first, start, end]: readonly [Day, string, string],
   rule: string,
   on: (day: Day) => boolean,
-  fields: Partial<EventFields> = {},
+  fields: Partial<FieldsInService> = {},
   more: More & {
-    readonly changed?: Readonly<Record<Day, Partial<EventFields> & { readonly when: When }>>;
+    readonly changed?: Readonly<Record<Day, Partial<FieldsInService> & { readonly when: When }>>;
     readonly deleted?: readonly Day[];
   } = {},
 ): SampleEvent {
@@ -280,7 +278,7 @@ const busy_tom = (day: Day, start: string, end: string): SampleEvent =>
 
 const mine = coming(STUDIO_ME);
 const by_mara = { organizer: MARA } as const;
-const at_harbour = (answer: Guest['answer'], ...others: Guest[]): Partial<EventFields> => ({
+const at_harbour = (answer: Guest['answer'], ...others: Guest[]): Partial<FieldsInService> => ({
   guests: [coming(MARA), coming(HARBOUR_ME, { answer }), ...others],
   guests_can: ONLY_ANSWER,
 });
@@ -665,14 +663,16 @@ const HARD: readonly SampleEvent[] = [
     'work',
     'Open day',
     times('2027-03-10', '10:00', '16:00'),
-    { colour_in_service: GOOGLE_COLOURS[0]! },
-    { other_calendar_ids: ['team'] },
+    {},
+    { other_calendar_ids: ['team'], colour_in_service: '#d50000' },
   ),
   event(
     'party',
     'personal',
     'Party after the wedding',
     times('2027-02-13', '22:30', '02:00', { until: '2027-02-14' }),
+    {},
+    { colour_in_service: '#33b679', colour_here: 'colour-3' },
   ),
   event(
     'build-up',
