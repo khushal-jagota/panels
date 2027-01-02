@@ -60,6 +60,14 @@ import {
   type MissingTicketFile,
 } from './contracts.ts';
 const REUSE_MEMORY_BOUND_BYTES = 2 * 1024 * 1024;
+const ETAG_CACHE_LIMIT = 512;
+const ETAG_CACHE_SETTLE_MS = 2_000;
+const etag_cache = new Map<string, string>();
+function remember_etag(key: string, etag: string): void {
+  if (etag_cache.has(key)) etag_cache.delete(key);
+  else if (etag_cache.size >= ETAG_CACHE_LIMIT) etag_cache.delete(etag_cache.keys().next().value!);
+  etag_cache.set(key, etag);
+}
 async function serve(
   request: FastifyRequest,
   reply: FastifyReply,
@@ -88,27 +96,93 @@ async function serve(
     .header('cache-control', closed ? 'no-store' : 'private, no-cache');
   const contentType = mime.startsWith('text/') ? mime + '; charset=utf-8' : mime;
   if (!request.headers.range && !/^(audio|video)\//.test(mime)) {
-    const bytes = Buffer.alloc(REUSE_MEMORY_BOUND_BYTES + 1);
+    let body: Buffer | null = null;
     let length = 0;
-    let modified: string;
+    let stat_size = 0;
+    let modified = '';
+    let original_etag: string | undefined;
+    let cache_key: string | null = null;
+    let cacheable = false;
     const handle = await open(file, 'r');
     try {
+      const read_started_ms = Date.now();
       const info = await handle.stat();
+      stat_size = info.size;
       modified = info.mtime.toUTCString();
       // A compressed answer has no length, and the Mac app reads this before it loads a page early.
       reply.headers(bothNames({ 'x-regular-staff-file-bytes': info.size }));
-      // Read through EOF or one byte over the bound, even if the file grows.
-      while (length < bytes.length) {
-        const read = await handle.read(bytes, length, bytes.length - length, null);
-        if (!read.bytesRead) break;
-        length += read.bytesRead;
+      if (info.size <= REUSE_MEMORY_BOUND_BYTES) {
+        // Cache tags only once the file's last change is clearly older than this read so a same-size
+        // rewrite within one filesystem timestamp tick can never serve a stale ETag.
+        const settled =
+          read_started_ms - Math.max(info.mtimeMs, info.ctimeMs) >= ETAG_CACHE_SETTLE_MS;
+        cache_key = `${file}\0${info.dev}\0${info.ino}\0${info.size}\0${info.mtimeMs}\0${info.ctimeMs}`;
+        original_etag = settled ? etag_cache.get(cache_key) : undefined;
+        const named = request.headers['if-none-match'];
+        let skip_read = false;
+        if (original_etag !== undefined) {
+          if (request.method === 'HEAD') {
+            length = info.size;
+            skip_read = true;
+          } else if (named !== undefined) {
+            reply.header('content-type', contentType);
+            const candidate = file_response_etag(
+              request,
+              reply,
+              info.size,
+              original_etag,
+              precompressed,
+            );
+            const tag = candidate.replace(/^W\//, '');
+            if (
+              named
+                .split(',')
+                .map((v) => v.trim().replace(/^W\//, ''))
+                .some((v) => v === '*' || v === tag)
+            ) {
+              reply.header('etag', candidate);
+              reply.removeHeader('content-disposition');
+              reply.code(304).send();
+              return;
+            }
+          }
+        }
+        if (!skip_read) {
+          let bytes = Buffer.allocUnsafe(info.size + 1);
+          // Read through EOF or one byte over the bound, even if the file grows.
+          while (length <= REUSE_MEMORY_BOUND_BYTES) {
+            if (length === bytes.length) {
+              const expanded = Buffer.allocUnsafe(REUSE_MEMORY_BOUND_BYTES + 1);
+              bytes.copy(expanded, 0, 0, length);
+              bytes = expanded;
+            }
+            const read = await handle.read(bytes, length, bytes.length - length, null);
+            if (!read.bytesRead) break;
+            length += read.bytesRead;
+          }
+          if (length <= REUSE_MEMORY_BOUND_BYTES) {
+            body = bytes.subarray(0, length);
+            if (settled && length === info.size) {
+              const after = await handle.stat();
+              cacheable =
+                after.dev === info.dev &&
+                after.ino === info.ino &&
+                after.size === info.size &&
+                after.mtimeMs === info.mtimeMs &&
+                after.ctimeMs === info.ctimeMs;
+            }
+          }
+        }
       }
     } finally {
       await handle.close();
     }
-    if (length <= REUSE_MEMORY_BOUND_BYTES) {
-      const body = bytes.subarray(0, length);
-      const original_etag = '"' + createHash('sha256').update(body).digest('hex') + '"';
+    if (body !== null || (original_etag !== undefined && request.method === 'HEAD')) {
+      if (original_etag === undefined || (body !== null && length !== stat_size)) {
+        original_etag = '"' + createHash('sha256').update(body!).digest('hex') + '"';
+        if (cacheable && cache_key !== null && body !== null)
+          remember_etag(cache_key, original_etag);
+      }
       reply.header('content-type', contentType);
       const etag = file_response_etag(request, reply, length, original_etag, precompressed);
       reply.header('etag', etag);
