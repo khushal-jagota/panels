@@ -57,6 +57,17 @@ File names use lowercase letters, digits and hyphens. A file name, and the name 
 - Ask only the questions that the new Manager needs before it can start.
 - The ready Manager gets your character, eyes and color. The complete draft can have ${PACKAGE_MAX_BYTES / 1024} KB.
 
+## Connections and scripts
+
+Add either or both lists to \`package.json\`. Use the catalog IDs from \`staff service search\`. Name the job, describe its use, mark it optional if the Manager can work without it, and offer one or more services. For example:
+
+    "connections": [{"name":"Mail","purpose":"Read new questions.","optional":false,"services":["gmail","outlook"]}],
+    "scripts": [{"name":"New mail","description":"Reports new questions.","path":"scripts/mail.mjs","schedule":{"every_minutes":5},"reads":[{"connection":"Mail","services":["gmail","outlook"]}]}]
+
+Use \`staff schedule guide\` and your own scripts. Write a portable copy of each script in the folder. Write its full code in a new file. Never include logins, account names or IDs, keys, private text, memory or test results. A script runs with file and internet access after the User switches it on. The home tests it first.
+
+Use \`service_of('Mail')\` to choose the right tool for that service. Call \`await read('Mail', tool, input)\`. Use each job name exactly. List in reads only the services that this script can use for that job. Use an empty list for a script without a connection. Check each tool and its input. If one choice is missing, repair the script and its declaration together. The User can leave a script out. Use an interval in whole minutes or a clock schedule such as {"weekly":["monday"],"times":["09:00"]}. The hiring home supplies the time zone.
+
 ## Check it
 
 9. Read the draft again as a stranger. If you can tell who wrote it, what they sell or what happened to them, repair it.

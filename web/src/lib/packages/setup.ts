@@ -15,3 +15,13 @@ export function stateOf(info: WatchSummary["hired"]) {
   if (!info) return "";
   return {off:"", on:"On", waiting:"Waits for your "+info.missing?.toLowerCase(), testing:"Testing…", failed:"The test failed"}[info.state];
 }
+
+export function unsupported(source:import("../../../../server/packages/contracts").PackageText,script:PackageScript){
+  if(script.omitted) return;
+  for(const read of script.reads){
+    const job=source.connections?.find(job=>job.name===read.connection);
+    if(!job) return read.connection;
+    const missing=job.services.find(id=>!read.services.includes(id));
+    if(missing) return missing;
+  }
+}

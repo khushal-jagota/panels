@@ -58,6 +58,8 @@ A ready Manager comes with a name, a look, instructions, its questions for a new
  author's Manager ─► draft ─► User publishes ─► list service ─► Settings and website
 ```
 
+In the draft, mark each connection **Needed** or **Optional**, or remove it. Select **or another…** to offer a choice of services. If a script lacks support for a service, ask the Manager to add it or open the script and select **Leave out**. The draft keeps the code so you can select **Put back** later. Publish checks the services that each script lists. Only a test with an account can show that the code works.
+
 A home reads the public list and allows publishing by default. To use only official ready Managers and disable publishing, set `REGULAR_STAFF_PACKAGE_LIST_URL` to an empty string. Test mode uses only official ready Managers unless a list address is set.
 
 The list service at `packages.regularstaff.com` holds ready Managers published by other people. An author needs no account. The official ready Managers also ship in each release, so a home can hire them when the service is away. Only that shipped list gives the official mark. Coding is the first one (`server/packages/coding/`). The key that lets a home publish again is in the database. After the User removes a listing, its author cannot publish it again.

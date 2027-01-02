@@ -37,6 +37,14 @@ async function read_folder(inv: Invocation, folder: string): Promise<unknown> {
   if (!is_record(main)) return main;
   return {
     ...main,
+    ...('scripts' in main
+      ? {
+          scripts: await with_files(main.scripts, async ({ path, ...entry }) => ({
+            ...entry,
+            source: await read(path),
+          })),
+        }
+      : {}),
     instructions: await with_files(main.instructions, async (entry) => ({
       ...entry,
       text: await read(entry.path),

@@ -16,10 +16,11 @@
 
   /* What is inside a package: how it works, its types, and all its instructions. One part is open
      at a time. */
-  let { source,managerId=null,accounts,choose }: { source: Package; managerId?:string|null; accounts?:Record<string,string>; choose?:(name:string,id:string)=>void } = $props();
+  let { source,managerId=null,accounts,choose,editor }: { editor?:import("svelte").Snippet; source: Package; managerId?:string|null; accounts?:Record<string,string>; choose?:(name:string,id:string)=>void } = $props();
   const drivers = createQuery(() => queries.drivers());
   const backends = createQuery(() => queries.backends());
 
+  const count=$derived(source.scripts?.filter(s=>!s.omitted).length??0);
   const facts = $derived([["How it works", source.how_it_works], ["Responsible for", source.responsible_for]] as const);
   const stagesOf = (type: PackageWorkerType) => type.stages as unknown as WorkerTypeRecordStage[];
   const instructions = $derived([
@@ -59,9 +60,10 @@
 
 <dl class="facts">
   {#each facts as [name, text] (name)}<div><dt>{name}</dt><dd><span {@attach lightsOnChange(() => text)}>{text}</span></dd></div>{/each}
-  {#if source.scripts?.length}<div><dt>Runs</dt><dd><button class="runs" onclick={(e)=>e.currentTarget.closest("dl")?.parentElement?.querySelector("[data-scripts]")?.scrollIntoView({block:"start"})}>{source.scripts.length} {source.scripts.length===1?"script":"scripts"} on your computer ›</button></dd></div>{/if}
+  {#if count}<div><dt>Runs</dt><dd><button class="runs" onclick={(e)=>e.currentTarget.closest("dl")?.parentElement?.querySelector("[data-scripts]")?.scrollIntoView({block:"start"})}>{count} {count===1?"script":"scripts"} on your computer ›</button></dd></div>{/if}
 </dl>
-{#if source.connections?.length || source.scripts?.length || managerId}
+{#if editor}{@render editor()}
+{:else if source.connections?.length || count || managerId}
   <ManagerSetup {source} {managerId} title={source.title} {accounts} {choose} />
 {/if}
 {#if source.ticket_types.length}

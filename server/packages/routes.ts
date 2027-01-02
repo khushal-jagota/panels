@@ -1,4 +1,5 @@
 import { PlannerError } from '../core/contracts.ts';
+import { catalog_ids } from '../connections/connected.ts';
 import { read_answer } from '../database_readers/index.ts';
 import { change_setup } from './install.ts';
 import type { FastifyPluginAsync } from 'fastify';
@@ -51,10 +52,19 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     database.read((sql) => read_manager_package(sql, request.params.item_id, services.config)),
   );
   app.put<OfManager>('/managers/:item_id/package', (request) => {
-    const draft = parse_package_text(request.body);
+    const draft = parse_package_text(request.body, catalog_ids());
+    const revision = request.headers['if-match'];
     const manager_id = request.params.item_id;
     const chat = services.identity(request).conversationId;
     const save = (tx: TransactionSql) => {
+      if (
+        revision !== undefined &&
+        String(read_manager_package(tx, manager_id, services.config).draft_revision) !== revision
+      )
+        throw new PlannerError(
+          'revision_conflict',
+          'The draft changed. Read the latest copy and try again.',
+        );
       save_draft(tx, manager_id, draft);
       // A write from a chat is silent, and an open page must read the new draft.
       announce_change_after_commit(tx);

@@ -42,6 +42,8 @@ Answer in your own words. To let it work on your code, connect the code as [[Pro
 
 You never have to do this. But when one of your Managers works well, other people can start from it. Tell it: "Write a draft so other people can hire a Manager that works like you." It writes a draft and puts a card in the chat. Open the card to read the draft. Only you can publish it.
 
+In the draft, mark each connection **Needed** or **Optional**, or remove it. Select **or another…** to offer a choice of services. If a script lacks support for a service, ask the Manager to add it or open the script and select **Leave out**. The draft keeps the code so you can select **Put back** later. Publish checks the services that each script lists. Only a test with an account can show that the code works.
+
 Check it well before you press **Publish**. Everyone can read the instructions, Worker types, connection choices and script code. Leave out account names, keys and private text. You cannot undo publication in the app.
 
 You can also hire a Manager that someone else published. Your agents follow its instructions, so read the whole page before you hire it.

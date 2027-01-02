@@ -47,7 +47,11 @@ function schedule(raw: unknown): PackageScript['schedule'] {
   const { times, repeat } = timing({ ...value, zone: 'UTC' });
   return { times, ...repeat };
 }
-export function parse_setup(value: Record<string, unknown>, catalog: ReadonlySet<string>) {
+export function parse_setup(
+  value: Record<string, unknown>,
+  catalog: ReadonlySet<string>,
+  draft = false,
+) {
   function services(raw: unknown) {
     const ids = list(raw, 'services').map((item) => {
       const id = line(item, 'a service');
@@ -79,7 +83,14 @@ export function parse_setup(value: Record<string, unknown>, catalog: ReadonlySet
   if ('scripts' in value) {
     const jobs = new Map(setup.connections?.map((job) => [job.name, job]));
     setup.scripts = list(value.scripts, 'scripts').map((raw): PackageScript => {
-      const script = fields(raw, ['name', 'description', 'source', 'schedule', 'reads']);
+      const script = fields(raw, [
+        'name',
+        'description',
+        'source',
+        'schedule',
+        'reads',
+        ...(draft ? ['omitted'] : []),
+      ]);
       const name = line(script.name, 'the script name');
       if (name.includes('/') || name === '.' || name === '..') invalid('Use a valid script name.');
       if (
@@ -94,6 +105,7 @@ export function parse_setup(value: Record<string, unknown>, catalog: ReadonlySet
         const choices = services(read.services);
         const job = jobs.get(connection);
 
+        if (draft) return { connection, services: choices };
         if (!job) return invalid(`Add the connection ${connection} for ${name}.`);
         const missing = job.services.find((id) => !choices.includes(id));
         if (missing) invalid(`${name} cannot read ${missing} yet.`);
@@ -105,6 +117,7 @@ export function parse_setup(value: Record<string, unknown>, catalog: ReadonlySet
       );
       return {
         name,
+        ...(script.omitted === true ? { omitted: true } : {}),
         description: line(script.description, 'the script description'),
         source: script.source,
         schedule: schedule(script.schedule),

@@ -244,6 +244,16 @@ export async function publish_package(
     key,
     package: draft,
   } = database.write((tx) => prepare_publish(tx, manager_id, revision));
-  await publish_to_list(config.package_list_url, id, key, parse_package(draft));
+  const copy = { ...draft };
+  if (copy.scripts) {
+    copy.scripts = copy.scripts.filter((script) => !script.omitted);
+    if (!copy.scripts.length) delete copy.scripts;
+  }
+  await publish_to_list(
+    config.package_list_url,
+    id,
+    key,
+    parse_package(copy, false, catalog_ids()),
+  );
   database.write((tx) => record_published(tx, manager_id, revision as number, clock.nowUnix()));
 }

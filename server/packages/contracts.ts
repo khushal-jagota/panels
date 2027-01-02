@@ -23,6 +23,8 @@ export interface PackageConnection {
   services: string[];
 }
 export interface PackageScript {
+  /** Kept only in the local draft. */
+  omitted?: boolean;
   name: string;
   description: string;
   source: string;

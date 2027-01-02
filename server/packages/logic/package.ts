@@ -269,10 +269,12 @@ function require_size(value: unknown): void {
       `The ready Manager’s data uses ${Math.ceil(bytes / 1024)} KB. The limit is ${PACKAGE_MAX_BYTES / 1024} KB.`,
     );
 }
-export function parse_package_text(raw: unknown): PackageText {
+export function parse_package_text(raw: unknown, catalog: ReadonlySet<string>): PackageText {
   require_size(raw);
   require_seen_characters(raw);
-  return text_parts(parts(raw, TEXT_KEYS, 'the ready Manager'), false);
+  const optional = is_record(raw) ? ['connections', 'scripts'].filter((key) => key in raw) : [];
+  const value = parts(raw, [...TEXT_KEYS, ...optional], 'the ready Manager');
+  return { ...text_parts(value, false), ...parse_setup(value, catalog, true) };
 }
 /** Only an official package can hold a card with its own HTML. */
 export function parse_package(
