@@ -10,6 +10,8 @@
 import { mutations } from '../../../core/graphql.ts';
 import { is_record } from '../../../core/records.ts';
 
+import { gmail_reads } from '../../../people/messages/gmail/paths.ts';
+
 interface ServiceReads {
   readonly tools?: readonly string[];
   readonly direct?: readonly string[];
@@ -91,6 +93,12 @@ const MEMORY: Readonly<Record<string, ServiceReads>> = {
 const BUILT_IN_SCRIPTS: Readonly<
   Record<string, { own_switch: boolean; reads: Readonly<Record<string, ServiceReads>> }>
 > = {
+  people: {
+    own_switch: true,
+    reads: {
+      gmail: { direct: gmail_reads },
+    },
+  },
   memory: { own_switch: true, reads: MEMORY },
   // The same Mac gives the contacts, and the person turns them on by themselves.
   memory_contacts: {
