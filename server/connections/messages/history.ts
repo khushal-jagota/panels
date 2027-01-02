@@ -23,6 +23,7 @@ export interface Entry {
   sender?: string;
   attachment?: string;
   raw?: string;
+  participantPhone?: string;
 }
 export interface Batch {
   delta?: boolean;
@@ -39,7 +40,9 @@ export class History {
   private key: Buffer;
   private peers = new Map<string, Contact>();
   private directory: string;
+  readonly source: string;
   constructor(directory: string, id: string, key: string) {
+    this.source = hash(id);
     this.key = Buffer.from(key, 'base64');
     this.directory = folder(directory, id);
     mkdirSync(this.directory, { mode: 0o700, recursive: true });
@@ -50,6 +53,11 @@ export class History {
   CREATE TABLE IF NOT EXISTS messages(chat TEXT, id TEXT, stamp INTEGER,body TEXT NOT NULL, PRIMARY KEY(chat,id));
   CREATE INDEX IF NOT EXISTS by_chat ON messages(chat,stamp DESC);
   CREATE INDEX IF NOT EXISTS recent ON messages(stamp DESC);
+  CREATE TABLE IF NOT EXISTS arrival(singleton INTEGER PRIMARY KEY, last INTEGER NOT NULL);
+  INSERT OR IGNORE INTO arrival SELECT 1,COALESCE(MAX(rowid),0) FROM messages;
+  CREATE TRIGGER IF NOT EXISTS record_arrival AFTER INSERT ON messages BEGIN
+    UPDATE arrival SET last=NEW.rowid;
+  END;
   CREATE TABLE IF NOT EXISTS downloads(file TEXT PRIMARY KEY);`);
     for (const row of db.prepare('SELECT body FROM chats').iterate()) {
       const item = this.decode<Contact>(row);
@@ -79,7 +87,7 @@ export class History {
     if (!this.db.open) return;
     const peer = this.db.prepare('INSERT OR REPLACE INTO chats VALUES(?,?)');
     const save = this.db.prepare(
-      'INSERT INTO messages VALUES(?,?,?,?) ON CONFLICT(chat,id) DO UPDATE SET stamp=excluded.stamp,body=excluded.body',
+      'INSERT INTO messages(rowid,chat,id,stamp,body) VALUES((SELECT last+1 FROM arrival),?,?,?,?) ON CONFLICT(chat,id) DO UPDATE SET stamp=excluded.stamp,body=excluded.body',
     );
     this.db.transaction(() => {
       const update = (item: Contact) => {
@@ -175,7 +183,7 @@ export class History {
     return row ? this.decode<Entry>(row) : undefined;
   }
   read(chat: string | undefined, query: string, offset: number) {
-    const matches: Omit<Entry, 'raw'>[] = [];
+    const matches: Omit<Entry, 'raw' | 'participantPhone'>[] = [];
     const sql =
       'SELECT body FROM messages ' +
       (chat ? 'WHERE chat=? ' : '') +
@@ -186,7 +194,7 @@ export class History {
       .iterate(...(chat ? [hash(chat)] : []), ...(query ? [] : [page + 1, offset]));
     let skip = query ? offset : 0;
     for (const row of rows) {
-      const { raw, ...item } = this.decode<Entry>(row);
+      const { raw, participantPhone, ...item } = this.decode<Entry>(row);
       if (
         query &&
         ![item.original, item.sender, item.attachment].some((text) =>
@@ -202,6 +210,27 @@ export class History {
       matches.push(item);
     }
     return { messages: matches, next: null };
+  }
+  // The next insert must not reuse a deleted message's position.
+  position() {
+    return (this.db.prepare('SELECT last FROM arrival').get() as { last: number }).last;
+  }
+  *arrivals(after: number, before: number, descending: boolean) {
+    // Close the SQLite read before an asynchronous phone lookup lets an import write.
+    const select = this.db.prepare(
+      'SELECT rowid,body FROM messages WHERE rowid>? AND rowid<? ORDER BY rowid ' +
+        (descending ? 'DESC' : 'ASC') +
+        ' LIMIT ?',
+    );
+    while (true) {
+      const rows = select.all(after, before, page) as { rowid: number; body: string }[];
+      for (const row of rows) {
+        if (descending) before = row.rowid;
+        else after = row.rowid;
+        yield { position: row.rowid, item: this.decode<Entry>(row) };
+      }
+      if (rows.length < page) return;
+    }
   }
   downloaded(file: string) {
     if (!this.db.open) return false;
