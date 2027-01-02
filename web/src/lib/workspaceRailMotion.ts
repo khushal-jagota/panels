@@ -152,7 +152,7 @@ export function createRailMotionController(root: () => HTMLElement | null,
     // New input can supersede the destination during the exits.
     const newest = pending as WorkspaceRailPresentation | null;
     if (newest) { next = {...newest, rail:stabilizeWorkspaceRail(newest.rail, read().rail)}; pending = null; }
-    const first = measure();
+    const first = exits.length === 0 && !newest ? beforeExit : measure();
     for (const part of first.values()) {
       hold(part.node);
       const slot = part.node.parentElement;

@@ -116,6 +116,7 @@ export class ConversationViewReader {
     }
     private rangeTimer: ReturnType<typeof setTimeout> | null = null;
     revision = $state(0);
+    private expandedRevision = $state(0);
     private source: { close(): void } | null = null;
     private releaseSource: () => void = () => { };
     private abort = new AbortController();
@@ -542,11 +543,13 @@ export class ConversationViewReader {
                     }
                     this.resumed(value.status, value.coverage.through_sequence);
                     const hadReadWitness = this.newestReadWitness !== undefined;
+                    const prevSafeRead = this.safeReadThroughSequence;
                     const stoppedChanged = this.status?.stopped_without_ending !== value.status.stopped_without_ending;
                     base = value.status;
                     this.noteStatus(value.status);
                     this.coverage = value.coverage.through_sequence;
-                    if (this.transcript && (value.upserts.length > 0 || value.removed_keys.length > 0 || value.scope_changes.some(change => change.removed_keys.length > 0) || stoppedChanged)) {
+                    const pagesChanged = this.transcript && (value.upserts.length > 0 || value.removed_keys.length > 0 || value.scope_changes.some(change => change.removed_keys.length > 0) || stoppedChanged);
+                    if (pagesChanged) {
                         const updates = new Map(value.upserts.map(item => [item.key, item]));
                         this.pages = this.pages.map(page => {
                             const membership = value.scope_changes.find(change => scopeKey(change.scope) === scopeKey(page.scope));
@@ -600,7 +603,9 @@ export class ConversationViewReader {
                     if (this.transcript && hadReadWitness && this.newestReadWitness === undefined
                         && this.pages.find(page => page.scope.kind === 'timeline')?.newer === null)
                         void this.load(timeline, null, 'older', true);
-                    this.revision++;
+                    if (pagesChanged || value.invalidated_scopes.length > 0 || this.safeReadThroughSequence !== prevSafeRead) {
+                        this.revision++;
+                    }
                     ready();
                 }
                 catch (error) {
@@ -754,6 +759,7 @@ export class ConversationViewReader {
             this.expanded.add(key);
             while (this.expanded.size > 300)
                 this.expanded.delete(this.expanded.values().next().value!);
+            this.expandedRevision++;
             await this.load(scope);
         }
         else {
@@ -762,10 +768,11 @@ export class ConversationViewReader {
             this.requests.delete(key);
             this.wakeLatest();
             this.pages = this.pages.filter(p => scopeKey(p.scope) !== key);
+            this.expandedRevision++;
             this.revision++;
         }
     }
-    isExpanded(scope: ViewHistoryScope): boolean { void this.revision; return this.expanded.has(scopeKey(scope)); }
+    isExpanded(scope: ViewHistoryScope): boolean { void this.expandedRevision; return this.expanded.has(scopeKey(scope)); }
     async body(reference: ViewBodyReference, signal: AbortSignal): Promise<string> {
         const response = await clientFetch(this.url('/body/content', { reference: JSON.stringify(reference) }), { signal });
         if (!response.ok) {

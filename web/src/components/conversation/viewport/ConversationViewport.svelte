@@ -623,6 +623,10 @@
       belowCount = keys.size;
       return;
     }
+    if (unread.size === 0) {
+      belowCount = 0;
+      return;
+    }
     belowCount = new Set([...thread.querySelectorAll<HTMLElement>('[data-conversation-view-key]')]
       .filter(node => unread.has(node.dataset.conversationViewKey!) && node.getBoundingClientRect().top > bottom)
       .map(node => node.dataset.conversationViewKey)).size;
@@ -646,6 +650,22 @@
     if(item&&element)viewAnchor={key:item.key,order:item.order,offset:element.getBoundingClientRect().top-top,following:!controller.history,content:textPresentations.capture(item.key,thread.getBoundingClientRect())};
   }
 
+  let anchorSaveTimer: ReturnType<typeof setTimeout> | null = null;
+  function clearScheduledAnchorSave(): void {
+    if (anchorSaveTimer !== null) {
+      clearTimeout(anchorSaveTimer);
+      anchorSaveTimer = null;
+    }
+  }
+  function scheduleLogicalAnchorSave(): void {
+    clearScheduledAnchorSave();
+    anchorSaveTimer = setTimeout(() => {
+      anchorSaveTimer = null;
+      const thread = threadElement;
+      if (thread && !disposed && canMeasure() && placed()) saveLogicalAnchor(thread);
+    }, 150);
+  }
+
   function onThreadScroll(): void {
     const thread = threadElement;
     if (thread === null || correctingRetirement || !canMeasure() || !placed() || latestIntent?.cause === 'restoration-fallback') return;
@@ -657,7 +677,7 @@
     keepDistanceFromNewest(thread);
     if (controller.history) retireReplySpace(thread);
     takeTheReading(geometry.read(reservedSpacePixels));
-    saveLogicalAnchor(thread);
+    scheduleLogicalAnchorSave();
   }
 
   function isCurrentLatest(intent: typeof latestIntent): boolean {
@@ -1292,7 +1312,22 @@
     window.addEventListener("focus", requestReconciliation);
     // And loses it when a person goes into one.
     window.addEventListener("blur", forgetOldPlace);
+    const flushAnchor = () => {
+      if (anchorSaveTimer !== null) {
+        clearScheduledAnchorSave();
+        const thread = threadElement;
+        if (thread && !disposed && canMeasure() && placed()) saveLogicalAnchor(thread);
+      }
+    };
+    const onVisibilityHide = () => {
+      if (document.visibilityState === "hidden") flushAnchor();
+    };
+    window.addEventListener("pagehide", flushAnchor);
+    document.addEventListener("visibilitychange", onVisibilityHide);
     return () => {
+      flushAnchor();
+      window.removeEventListener("pagehide", flushAnchor);
+      document.removeEventListener("visibilitychange", onVisibilityHide);
       disposed = true;
       resetEntryWait();
       controller.open(false);
