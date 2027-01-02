@@ -36,6 +36,7 @@ import { shell_quote } from '../../conversation/worker_unit/logic.ts';
 import { accepted_lease } from '../../environments/linux_executor/logic/lease.ts';
 import { executor_link_socket_path } from '../../core/http/executor_link.ts';
 import { mac_installation_paths } from '../../executor/machine/platform.ts';
+import { public_mac_update } from '../../environments/release/testing/public_mac_update.ts';
 import { installed_mac_launcher } from '../../environments/release/testing/installed_mac_launcher.ts';
 import { finish_home_setup } from '../../environments/release/testing/finish_home_setup.ts';
 import { qualify_installed_upgrade } from '../../environments/release/testing/installed_upgrade.ts';
@@ -689,7 +690,17 @@ try {
   );
   report.service_pids = pids;
   await capture_processes(pids, new Set(pids));
-  if (qualifying) {
+  if (qualifying && process.env.MAC_LAUNCHER_QUALIFICATION === 'public') {
+    await Promise.all([rm(archive), rm(machine_archive)]);
+    await public_mac_update({
+      base,
+      root,
+      service,
+      port,
+      machine_id: named[0].machine_id,
+      installed: mac_now,
+    });
+  } else if (qualifying) {
     await Promise.all([rm(archive), rm(machine_archive)]);
     const current_candidate =
       (await readFile(join(base, 'candidate.sha'), 'utf8')).trim() === process.env.GITHUB_SHA;
@@ -864,6 +875,11 @@ try {
           report.journal_error = String(error);
         });
     }
+    const cleanup_job = (job: string) =>
+      process.env.MAC_LAUNCHER_QUALIFICATION === 'public' &&
+      existsSync(start_file(INSTALLED_NAMES.home_service.newest))
+        ? job.replace(service, INSTALLED_NAMES.home_service.newest)
+        : job;
     const jobs =
       system === 'linux'
         ? [...(join_attempted ? [joined_job_now()] : []), ...(install_attempted ? linux_jobs : [])]
@@ -873,7 +889,7 @@ try {
               ? [
                   service + '.machine',
                   ...home_jobs.filter((job) => job !== service + '.machine').reverse(),
-                ]
+                ].map(cleanup_job)
               : []),
           ];
     try {

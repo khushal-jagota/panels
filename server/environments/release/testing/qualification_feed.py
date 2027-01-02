@@ -5,6 +5,7 @@ It serves immutable ZIP files (or JSON) selected before the process starts.
 """
 
 import argparse
+import json
 import functools
 import http.server
 import subprocess
@@ -45,6 +46,9 @@ class Feed(http.server.BaseHTTPRequestHandler):
         name = {"releases": "releases.json", "releases/assets/1": "publication.json",
                 "releases/assets/2": "app.zip", "releases/assets/3": "machine.zip",
                 "releases/assets/4": "mac-home.zip"}.get(asset)
+        public = self.directory / "public-assets.json"
+        if public.exists() and asset.startswith("releases/assets/"):
+            name = json.loads(public.read_bytes()).get(asset.removeprefix("releases/assets/"))
         if not name or not (self.directory / name).is_file():
             self.send_error(404)
             return
