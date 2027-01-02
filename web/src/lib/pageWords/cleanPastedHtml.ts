@@ -30,6 +30,7 @@ function joinCell(cell: HTMLElement): void {
   }
   for (const end of ends) end.remove();
   for (const edge of cell.querySelectorAll<HTMLElement>("br[data-edge]")) delete edge.dataset.edge;
+  wrapContent(cell, "p");
 }
 
 /** A page has no merged cells, so empty ones keep the columns in line. */
@@ -53,10 +54,11 @@ function readChecks(root: DocumentFragment): void {
   for (const check of root.querySelectorAll<HTMLInputElement>('li input[type="checkbox"]')) {
     const item = check.closest("li")!;
     const list = item.parentElement;
-    if (list?.matches("ul") && !item.hasAttribute("data-type")) {
+    if (list?.matches("ul")) {
       list.dataset.type = "taskList";
-      for (const each of list.children) if (each.matches("li") && !each.hasAttribute("data-type")) each.setAttribute("data-type", "taskItem");
-      item.dataset.checked = String(check.hasAttribute("checked"));
+      for (const each of list.children) if (each.matches("li")) each.setAttribute("data-type", "taskItem");
+      // Another Tiptap editor has written it already.
+      item.dataset.checked ??= String(check.hasAttribute("checked"));
     }
     check.remove();
   }
@@ -103,7 +105,6 @@ function readThings(root: DocumentFragment, things: PageThings): void {
 export function cleanPastedHtml(html: string, things: PageThings): string {
   // A template keeps cells that stand without their table.
   const { content } = Object.assign(document.createElement("template"), { innerHTML: html });
-  if (content.querySelector("[data-pm-slice]")) return html;
   readStyles(content);
   readChecks(content);
   readPictures(content);

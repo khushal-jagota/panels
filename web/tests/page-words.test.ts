@@ -40,6 +40,9 @@ const page = {
   ]
 } as unknown as PageDocument;
 
+const blank = { type: "doc", content: [{ type: "paragraph" }] } as PageDocument;
+const withoutIds = (text: PageDocument) => JSON.parse(JSON.stringify(text, (key, value: unknown) => key === "id" ? undefined : value)) as unknown;
+
 const words = (text: PageDocument) => page_words(text, host.things.name_of).flatMap(({ text: each }) => each.split(/\s+/)).filter(Boolean).sort();
 const now = () => editor.getJSON() as PageDocument;
 const cells = () => {
@@ -57,9 +60,33 @@ describe("the text of a page in a window", () => {
   });
 
   it("keeps a pasted cell as one cell with all its words", () => {
-    open({ type: "doc", content: [{ type: "paragraph" }] } as PageDocument);
+    open(blank);
     editor.view.pasteHTML("<table><tr><td><p>one</p><p>two</p></td><td><ul><li>x</li><li>y</li></ul></td></tr></table>");
     expect(cells()).toEqual(["one|two", "x|y"]);
+  });
+
+  it("keeps a cell of another ProseMirror editor as one cell", () => {
+    open(blank);
+    editor.view.pasteHTML('<table data-pm-slice="0 0 []"><tbody><tr><td><p>one</p><p>two</p></td><td><p>three</p></td></tr></tbody></table>');
+    expect(cells()).toEqual(["one|two", "three"]);
+  });
+
+  it("keeps the check of each pasted to-do", () => {
+    open(blank);
+    editor.view.pasteHTML('<ul><li><input type="checkbox"> open</li><li><input type="checkbox" checked> done</li><li><input type="checkbox"> later</li></ul>');
+    const checks: [string, boolean][] = [];
+    editor.state.doc.descendants(node => { if (node.type.name === "taskItem") checks.push([node.textContent.trim(), node.attrs.checked]); });
+    expect(checks).toEqual([["open", false], ["done", true], ["later", false]]);
+  });
+
+  it("gives its own copy back as it was", () => {
+    open(page);
+    const { dom } = editor.view.serializeForClipboard(editor.state.doc.slice(0, editor.state.doc.content.size));
+    const copied = withoutIds(now());
+    editor.destroy();
+    open(blank);
+    editor.view.pasteHTML(dom.innerHTML);
+    expect(withoutIds(now())).toEqual(copied);
   });
 
   it("keeps words in the cell that they are pasted into", () => {
