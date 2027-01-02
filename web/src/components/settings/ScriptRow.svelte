@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { stateOf,warning } from "../../lib/packages/setup";
   import type { WatchSummary } from "../../../../server/watches/contracts";
   import { describe, describe_fault } from "../../../../server/watches/logic/display";
   import { scriptSummary, scriptPrice, scriptUsage } from "../../lib/settings/automation";
@@ -42,7 +43,7 @@
     done={script.completed_at != null} extra={script.on ? undefined : ask}
     once={script.timing && "once" in script.timing.repeat ? script.timing.repeat.once : undefined}
     times={script.timing?.times} zone={script.timing?.zone} minutes={script.every_seconds / 60}
-    description={script.broken ? broken : [summary, price].filter(Boolean).join(" ")}
+    description={script.broken ? broken : [summary,stateOf(script.hired),script.hired && !script.on ? warning : "", price].filter(Boolean).join(" ")}
     details={[script.ticket && script.ticket.title + ".", describe(script, now, zone), describe_fault(script, now, zone), scriptUsage(script.usage)].filter(Boolean).join(" ")} />
 {/if}
 

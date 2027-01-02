@@ -9,7 +9,7 @@ A chat is a good place to ask for something. It is a hard place to follow ten jo
 
 Say you have a café. You tell [[The Boss]]: "Look after the café: its website, its mail and the menu each week." You get a [[Managers|Manager]] for it.
 
-**The website.** You want your opening hours on it. With the [[Managers to hire|Coding Manager]], a [[Workers|Worker]] plans to put them at the bottom of each page. People come to see if you are open, so you send the plan back: "Put them at the top of the first page." Nothing is built yet. The Worker builds that. The Manager sees that Monday is missing, and sends it back. What you get says "Monday: closed".
+**The website.** You want your opening hours on it. With the [[Hire a Manager|Coding Manager]], a [[Workers|Worker]] plans to put them at the bottom of each page. People come to see if you are open, so you send the plan back: "Put them at the top of the first page." Nothing is built yet. The Worker builds that. The Manager sees that Monday is missing, and sends it back. What you get says "Monday: closed".
 
 **The mail.** The Manager answers people who ask for a table. You read the first answers, and tell it that groups above eight must call. It writes that down.
 

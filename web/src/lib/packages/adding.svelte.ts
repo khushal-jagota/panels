@@ -61,12 +61,12 @@ async function goToSidebar(managerId: string, picture: HTMLElement | null): Prom
   move(name, { opacity: 1 }, "state", { from: { opacity: 0 } });
 }
 
-export async function addPackage(id: string, picture: HTMLElement | null, contentHash?: string): Promise<void> {
+export async function addPackage(id: string, picture: HTMLElement | null, contentHash?: string, accounts: Record<string,string> = {}): Promise<void> {
   if (adding.get(id)?.error === null) return;
   adding.set(id, { error: null });
   let manager: Manager;
   try {
-    ({ manager } = await mutateJson<{ manager: Manager }>(`/api/packages/${encodeURIComponent(id)}/add`, { method: "POST", body: contentHash === undefined ? {} : { content_hash: contentHash } }));
+    ({ manager } = await mutateJson<{ manager: Manager }>(`/api/packages/${encodeURIComponent(id)}/add`, { method: "POST", body: { content_hash: contentHash, accounts, zone: Intl.DateTimeFormat().resolvedOptions().timeZone } }));
   } catch (failure) {
     // The package can be new, or it can be here already after another tab or a lost answer.
     await queryClient.invalidateQueries({ queryKey: ["packages"] });

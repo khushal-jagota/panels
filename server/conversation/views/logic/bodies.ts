@@ -151,6 +151,7 @@ export function in_focus(payload: ConversationEventPayload, subagent = false): b
     case 'safety_check_refused':
     case 'ticket_created':
     case 'manager_created':
+    case 'manager_setup':
     case 'package_drafted':
     case 'proposal_filed':
     case 'credential_request':
@@ -467,6 +468,7 @@ export function row_body(
     case 'ticket_created':
       return { kind: source.kind, ticket_id: source.ticket_id, title: source.title };
     case 'manager_created':
+    case 'manager_setup':
     case 'package_drafted':
       return { kind: source.kind, manager_id: source.manager_id, title: source.title };
     case 'proposal_filed':

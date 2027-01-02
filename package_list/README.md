@@ -41,7 +41,7 @@ npx wrangler deploy
 
 If Wrangler asks to replace an existing record, stop. The deploy creates the address, certificate and daily cleanup.
 
-4. Run the check below. Start a private home with `REGULAR_STAFF_PACKAGE_LIST_URL=https://packages.regularstaff.com`. Open Settings → Managers to hire and check that the list has no error.
+4. Run the check below. Start a private home with `REGULAR_STAFF_PACKAGE_LIST_URL=https://packages.regularstaff.com`. Open Settings → Hire a Manager and check that the list has no error.
 
 ## Check the list
 

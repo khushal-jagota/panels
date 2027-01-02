@@ -7,7 +7,7 @@ One Codex chat does what you ask. Then it waits for you to read, to correct and 
 
 ## A "Cancel order" button
 
-You have a web shop. With the [[Managers to hire|Coding Manager]], you tell the [[Managers|Manager]] that people must be able to cancel an order, and that you want to see the plan and the finished change.
+You have a web shop. With the [[Hire a Manager|Coding Manager]], you tell the [[Managers|Manager]] that people must be able to cancel an order, and that you want to see the plan and the finished change.
 
 1. **The plan.** A [[Workers|Worker]] wants to cancel each order at once, also one that is on its way. You send it back: "A shipped order cannot be canceled." Your code is not changed yet.
 2. **The check.** The Worker builds the button. The Manager tries it, and sees that the page does not say when the money comes back. It sends the work back.

@@ -7,7 +7,7 @@ Claude is good at the work. The part that is left for you is around it: start th
 
 ## A delete button, done well
 
-You want people to be able to delete their account in your app. With the [[Managers to hire|Coding Manager]], you keep the plan and the finished change for yourself.
+You want people to be able to delete their account in your app. With the [[Hire a Manager|Coding Manager]], you keep the plan and the finished change for yourself.
 
 1. A [[Workers|Worker]] reads your code and plans a button that removes the account and all its data at once. You press **Send back** and write: "Keep the data for 30 days, so that people can come back." Nothing is built yet.
 2. Claude builds it. Then Codex, which did not write the code, checks it, and finds that a deleted account still gets the newsletter. It goes back.

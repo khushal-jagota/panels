@@ -45,6 +45,7 @@ export const ConversationEventKind = {
   system_notice: 'system_notice',
   ticket_created: 'ticket_created',
   manager_created: 'manager_created',
+  manager_setup: 'manager_setup',
   package_drafted: 'package_drafted',
   proposal_filed: 'proposal_filed',
   proposal_decided: 'proposal_decided',
@@ -783,7 +784,17 @@ export class ManagerCreatedEventPayload {
   }
 }
 
-/** The Manager in this chat drafted its package. The iPhone app shows only the title. */
+/** The chat reads current job and switch states from this Manager. */
+export class ManagerSetupEventPayload {
+  readonly kind = ConversationEventKind.manager_setup;
+  readonly manager_id: string;
+  readonly title: string;
+  constructor(values: { manager_id: string; title: string }) {
+    this.manager_id = values.manager_id;
+    this.title = values.title;
+  }
+}
+
 export class PackageDraftedEventPayload {
   readonly kind = ConversationEventKind.package_drafted;
   readonly manager_id: string;
@@ -901,6 +912,7 @@ export type ConversationEventPayload =
   | MessageToAgentEventPayload
   | TicketCreatedEventPayload
   | ManagerCreatedEventPayload
+  | ManagerSetupEventPayload
   | PackageDraftedEventPayload
   | ProposalFiledEventPayload
   | ProposalDecidedEventPayload

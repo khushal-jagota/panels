@@ -44,7 +44,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - How involved do you want to be? (https://regularstaff.com/docs/how-involved-do-you-want-to-be): Choose how much of each change comes to you, from every step to only the big questions.
 - Write a good Brief (https://regularstaff.com/docs/write-a-good-brief): Say what you want and why, in your own words. Your staff writes the rest.
 - Choose what to review (https://regularstaff.com/docs/choose-what-to-review): Put your attention where it counts, and let the rest go on without you.
-- Managers to hire (https://regularstaff.com/docs/packages): Hire a Manager with instructions and Worker types for a specific job. Coding is the first one.
+- Hire a Manager (https://regularstaff.com/docs/packages): Hire a Manager with instructions and Worker types for a specific job. Coding is the first one.
 - iPhone (https://regularstaff.com/docs/iphone): Answer what waits for you and give new work, away from your desk.
 - Android phone (https://regularstaff.com/docs/android-phone): Your phone tells you when your staff need you, and you answer from there.
 - Notifications (https://regularstaff.com/docs/notifications): Be told when something needs you, and choose how often.
@@ -622,7 +622,7 @@ Tell The Boss what you need. Your Manager can work out the steps with you.
 
 For code, good work follows much the same steps for everybody: read the code, make a plan, build, check. So those steps are ready from the start, in the Coding Manager. How you answer a customer or plan a trip is your own way, and your Manager learns it from what you did before and from what you tell it.
 
-Once you hire a Manager, it learns from what you tell it. Managers to hire shows what Coding brings.
+Once you hire a Manager, it learns from what you tell it. Hire a Manager shows what Coding brings.
 
 ---
 
@@ -2099,7 +2099,7 @@ Choose a change that you can describe in a few sentences and check yourself. As 
 
 You need three things. If you chose the first two in the setup, you have them already.
 
-1. **The Coding Manager.** Open Settings → Managers to hire and hire Coding. You get a Manager that knows how to plan, build and check code. It first asks you what the product is, where the code is, and what must always wait for you.
+1. **The Coding Manager.** Open Settings → Hire a Manager and hire Coding. You get a Manager that knows how to plan, build and check code. It first asks you what the product is, where the code is, and what must always wait for you.
 2. **GitHub.** Open Settings, Skills and connections, find GitHub and press **Connect**. With GitHub connected, your agents can push the change and open the pull request.
 3. **Your code.** Open Settings, Projects, press **Add repositories** and pick it from the list. Each one that you choose becomes a project.
 
@@ -2529,13 +2529,19 @@ With fewer cards to read, you have room for more work. Run many Workers at once 
 
 ---
 
-# Managers to hire
+# Hire a Manager
 
 Address: https://regularstaff.com/docs/packages
 
 A ready Manager comes with instructions and Worker types for one kind of work. Coding is the first one. For everything else, tell The Boss what you want, and your staff works out its own way and gets better with you. You set it up by talking shows how.
 
 There is one for code, because good work on code follows much the same steps for everybody. It is only a start. The Manager is yours, and what you tell it changes how it works. Once you hire a Manager, later versions never change how yours works.
+
+## Connections and scripts
+
+Open a Manager to see what it needs. For each job, choose one of the services it lists. Each person connects their own account. You can hire first and connect later in the chat. The Manager asks only for missing connections that it needs.
+
+Another person wrote the scripts. They run on your computer and can open your files and use the internet. Open each row to read all the code. Each script starts off. Switch it on here, in the chat or in **Settings** → **Schedules**. It waits for its accounts and runs a test before it starts. If the test fails, it turns off and asks the Manager for a repair.
 
 ## What Coding brings
 
@@ -2554,7 +2560,7 @@ And it brings rules for what the Manager must ask you about. You decide what the
 
 ## Hire Coding
 
-Press **Hire** on the Coding card. During setup, press **Continue** to finish hiring. Later, find the card in **Settings** → **Managers to hire**.
+Press **Hire** on the Coding card. During setup, press **Continue** to finish hiring. Later, find the card in **Settings** → **Hire a Manager**.
 
 The new Manager writes to you first. It says how it works, and asks you three things:
 
@@ -2568,7 +2574,7 @@ Answer in your own words. To let it work on your code, connect the code as Proje
 
 You never have to do this. But when one of your Managers works well, other people can start from it. Tell it: "Write a draft so other people can hire a Manager that works like you." It writes a draft and puts a card in the chat. Open the card to read the draft. Only you can publish it.
 
-Check it well before you press **Publish**. Everyone can read a published Manager’s instructions and Worker types. You cannot undo publication in the app.
+Check it well before you press **Publish**. Everyone can read the instructions, Worker types, connection choices and script code. Leave out account names, keys and private text. You cannot undo publication in the app.
 
 You can also hire a Manager that someone else published. Your agents follow its instructions, so read the whole page before you hire it.
 
@@ -5132,7 +5138,7 @@ What you can do now, with the newest first.
 - **Start work later, or again and again.** Ask The Boss or a Manager to schedule it: once, every day, or on chosen days of the week. **Schedules** in Settings shows each one. See Schedules.
 - **Change the steps of work that already runs.** Ask The Boss or a Manager to add or remove a stage that the Ticket has not reached. See Stages.
 - **Put a Manager away.** Archive one that you do not need now, and restore it later from **Archived** in Settings. You can also delete it. See Managers.
-- **Set up more in the app.** Settings now shows your devices, GitHub and Managers to hire. If an agent is missing, **Sign in** can install it. See AI accounts.
+- **Set up more in the app.** Settings now shows your devices, GitHub and Hire a Manager. If an agent is missing, **Sign in** can install it. See AI accounts.
 
 ### After this update
 
@@ -5210,7 +5216,7 @@ Not you, for now:
 
 - **Connection.** An account of yours that your agents can use. See Connections and What you can connect.
 - **Project.** Code from GitHub that Workers can copy and change. See Projects and code.
-- **Ready Manager.** A Manager you can hire with instructions and Worker types already in place. See Managers to hire.
+- **Ready Manager.** A Manager you can hire with instructions and Worker types already in place. See Hire a Manager.
 - **Schedule.** A time when a job starts, or a Manager wakes, without you. See Schedules.
 - **Script.** A small program of an agent that looks at a connected account on a timer. See Scripts that watch for you.
 - **Machine.** A computer that your agents work on. See More machines.

@@ -1,7 +1,9 @@
+import {when, warning} from "../src/lib/packages/setup";
 import { animate, face, load_characters, paint_characters, picture } from "./characters";
 import { html, Html, markdown } from "./html";
 import { example_cards, read_cards, read_inside, type Card, type Inside, type Stage, type Worker } from "./list";
 
+declare const SERVICE_NAMES: Record<string,string>;
 const DOWNLOAD = "https://github.com/regularstaff/regular-staff/releases/latest/download/Regular-Staff.dmg";
 const GUIDE = "./docs/install-it";
 const OWN = "own", INSTRUCTIONS = "instructions";
@@ -28,9 +30,9 @@ function draw_list(): void {
   const query = search.value.trim().toLowerCase();
   const found = cards.filter((card) => [card.title, card.line, ...card.workers].join(" ").toLowerCase().includes(query));
   const group = (title: string, members: Card[]) => members.length ? html`<h2>${title}</h2>${members.map(card_row)}` : null;
-  list.innerHTML = html`${group("By Regular Staff", found.filter((card) => card.official))}${group("Managers from the community", found.filter((card) => !card.official))}${
+  list.innerHTML = html`${group("By Regular Staff", found.filter((card) => card.official))}${group("By other people", found.filter((card) => !card.official))}${
     found.length ? null : html`<p class="none">Nothing here for “${search.value.trim()}”.</p>`}${
-    query ? null : row(OWN, html`<span class="face plus">${PLUS}</span>`, html`Share a Manager`, "Share how one of your Managers works.")}`.text;
+    query ? null : row(OWN, html`<span class="face plus">${PLUS}</span>`, html`Let others hire your Manager`, "It makes a copy of itself without your private things.")}`.text;
   paint_characters();
 }
 
@@ -58,8 +60,10 @@ const fold_row = (key: string, name: string, line = "", model = "") =>
   html`<div class="un" data-key="${key}"><button data-fold aria-expanded="false"><span class="n">${name}${line ? html`<small>${line}</small>` : null}</span>${model ? html`<span class="run">${model}</span>` : null}${DOWN}</button><div class="fold" inert></div></div>`;
 const worker_row = (worker: Worker, index: number) => fold_row(String(index), worker.name, worker.line, worker.model);
 const fact = (name: string, text: string) => html`<div><dt>${name}</dt><dd>${text}</dd></div>`;
-function inside_text({ how_it_works, responsible_for, workers, instructions }: Inside): Html {
-  return html`<dl class="facts">${fact("How it works", how_it_works)}${fact("Responsible for", responsible_for)}</dl>${
+function inside_text({ connections=[],scripts=[],how_it_works, responsible_for, workers, instructions }: Inside): Html {
+  return html`<dl class="facts">${fact("How it works", how_it_works)}${fact("Responsible for", responsible_for)}${scripts.length?fact("Runs",scripts.length+(scripts.length===1?" script":" scripts")+" on your computer"):null}</dl>
+  ${connections.length?html`<h2 class="kick">Connections</h2>${connections.map(job=>html`<p><b>${job.name}</b> ${job.optional?"Optional":""}<br>${job.purpose}<br>${job.services.map(id=>SERVICE_NAMES[id]??id).join(" or ")}</p>`)}`:null}
+  ${scripts.length?html`<h2 class="kick">Scripts</h2><p>${warning}</p>${scripts.map(script=>html`<details><summary>${script.name} · ${when(script.schedule)}. ${script.description}</summary><pre><code>${script.source}</code></pre></details>`)}`:null}${
     workers.length ? html`<h2 class="kick">Tasks</h2><div class="rows">${workers.map(worker_row)}</div>` : null}${
     instructions.length ? html`<div class="rows">${fold_row(INSTRUCTIONS, "Full instructions")}</div>` : null}`;
 }
@@ -67,13 +71,13 @@ function package_text(card: Card): Html {
   const soon = card.example?.coming_soon;
   return html`<div class="inside">${picture(card, 300, 2.9, "hero-pic")}<div class="ihead"><h2>${card.title}${seal(card)}</h2>${
     soon ? html`<span class="soon">Coming soon</span>` : html`<a class="felt-key" href="${DOWNLOAD}">Download for macOS</a>`}</div><p class="iline">${card.line}</p>${
-    soon ? null : html`<p class="have">For Apple Silicon Macs with macOS 15 or newer. On Linux? <a href="${GUIDE}">Read the install guide</a>.</p><p class="have">Already use Regular Staff? Hire this Manager in <b>Settings</b> → <b>Managers to hire</b>.</p>`}<div class="body"></div></div>`;
+    soon ? null : html`<p class="have">For Apple Silicon Macs with macOS 15 or newer. On Linux? <a href="${GUIDE}">Read the install guide</a>.</p><p class="have">Already use Regular Staff? Hire this Manager in <b>Settings</b> → <b>Hire a Manager</b>.</p>`}<div class="body"></div></div>`;
 }
-const MAKE = html`<div class="make"><h2>Share a Manager</h2><p>Send this message to one of your Managers in Regular Staff. It writes a draft. You decide whether to publish it for others to hire.</p><span class="say">Write a draft so other people can hire a Manager that works like you.</span></div>`;
+const MAKE = html`<div class="make"><h2>Let others hire your Manager</h2><p>Send this message to one of your Managers in Regular Staff. It writes a draft. You decide whether to publish it for others to hire.</p><span class="say">Write a draft so other people can hire a Manager that works like you.</span></div>`;
 async function draw_detail(): Promise<void> {
   const card = open_card();
   detail_drawn = true;
-  detail.innerHTML = html`<button class="back" data-back>${BACK}Managers to hire</button>${card ? package_text(card) : MAKE}`.text;
+  detail.innerHTML = html`<button class="back" data-back>${BACK}Hire a Manager</button>${card ? package_text(card) : MAKE}`.text;
   paint_characters();
   if (!card) return;
   const body = detail.querySelector(".body")!, read = await read_inside(card).catch(() => null);

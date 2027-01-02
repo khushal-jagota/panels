@@ -78,6 +78,7 @@ export function whatThisRowSays(row: TranscriptRow, ownSenderLabel: string): Hap
     case "system_notice":
     case "ticket_created":
     case "manager_created":
+    case "manager_setup":
     case "package_drafted":
     case "proposal_filed":
     case "proposal_decided":

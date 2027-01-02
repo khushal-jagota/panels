@@ -23,7 +23,7 @@
   {/if}
 {/snippet}
 
-<ConversationItem icon="background" label="Manager draft" preview={draft?.title ?? title} details={draft ? card : undefined} data-conversation-row="package_drafted" />
+<ConversationItem icon="background" label="Copy for others" preview={draft?.title ?? title} details={draft ? card : undefined} data-conversation-row="package_drafted" />
 
 <style>
   .draft { padding-right:4px; font-size:var(--type-small); color:var(--tone-tertiary); }

@@ -1,3 +1,4 @@
+import { catalog_ids } from '../connections/connected.ts';
 import { install_setup } from './install.ts';
 import { createHash } from 'node:crypto';
 import { rmSync } from 'node:fs';
@@ -80,7 +81,7 @@ export async function read_package(services: AreaServices, id: string): Promise<
   const found = shipped
     ? { official: true, package: shipped.package }
     : await read_listed(services.config.package_list_url, id);
-  const value = parse_package(found.package, shipped !== undefined);
+  const value = parse_package(found.package, shipped !== undefined, catalog_ids());
   return {
     id,
     official: found.official,
@@ -183,7 +184,7 @@ async function add_one(
     );
   const { fitted: renamed, reused } = database.read((sql) => fit_names(source, home_names(sql)));
   // Renaming a reference can make two choices or column names identical.
-  const fitted = parse_package(renamed, official);
+  const fitted = parse_package(renamed, official, catalog_ids());
   validate_manager_title(fitted.title);
   require_non_worker_backend(database.read(read_launch_defaults).employee_backend);
   const definitions = await Promise.all(

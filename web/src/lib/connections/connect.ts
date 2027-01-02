@@ -28,7 +28,7 @@ export type ConnectRequest = {
   found?: { machine_id: string; id: string };
   /** The address can hold the key itself. */
   keyOptional?: boolean;
-  onconnected?: () => void;
+  onconnected?: (id?: string | null) => void;
   /** Says why the person must do something here. */
   note?: string;
   /** The right on the Mac that `connected` waits for. Only for iMessage. */

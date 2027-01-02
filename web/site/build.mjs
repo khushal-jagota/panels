@@ -27,6 +27,11 @@ const files = new Map([["pictures/grain.png", readFileSync(resolve(here, "../src
 async function script(entry, root = "./") {
   const result = await build({
     configFile: false, root: here, logLevel: "warn",
+    define: entry === "packages.ts" ? { SERVICE_NAMES: JSON.stringify(Object.fromEntries(
+      JSON.parse(read("../../server/connections/catalog/services.json")).services.map(
+        (/** @type {{service:string, name:string}} */ item) => [item.service, item.name]
+      )
+    )) } : {},
     experimental: { renderBuiltUrl: (name) => ({ runtime: JSON.stringify(root + name) }) },
     build: {
       write: false, target: "es2022", modulePreload: false, assetsInlineLimit: 0,

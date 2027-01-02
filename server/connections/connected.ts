@@ -1,6 +1,7 @@
 /** The connected accounts of one service. Other areas ask here and never read the table. */
 import type { ReadSql } from '../core/database/contracts.ts';
 import type { AccountState } from '../shared/connections.ts';
+import { service_catalog } from './catalog/index.ts';
 import { list_accounts } from './accounts/data.ts';
 
 export interface ConnectedAccount {
@@ -28,3 +29,5 @@ export function job_accounts(sql: ReadSql) {
     'SELECT account_id,service,state,name,service_name FROM connection_accounts ORDER BY created_at,account_id',
   );
 }
+
+export const catalog_ids = () => new Set(service_catalog().services.map((s) => s.service));

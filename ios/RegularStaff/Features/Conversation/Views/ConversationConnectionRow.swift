@@ -271,3 +271,151 @@ struct ConnectionRequestFields<Value: View>: View {
         }
     }
 }
+
+private struct ManagerSetup: Decodable, Sendable {
+    struct Job: Decodable, Sendable {
+        struct Account: Decodable, Sendable { let state, serviceName: String }
+        let name, purpose: String
+        let services: [String]
+        let asked, declined: Bool
+        let selected: Account?
+    }
+    struct Script: Decodable, Sendable, Identifiable {
+        let id, name, text: String
+        let on: Bool
+        let hired: HiredScriptState
+        let everySeconds: Int
+        let timing: SavedSchedule.Timing?
+        var cadence: String { timing?.line ?? (everySeconds == 60 ? "Every minute" : "Every \(everySeconds / 60) minutes") }
+    }
+    let jobs: [Job]
+    let scripts: [Script]
+    let done: Bool
+}
+
+private struct SetupEdit: Encodable, Sendable {
+    var job: String?
+    var account: String?
+    var decline: Bool?
+    var script: String?
+    var text: String?
+    var on: Bool?
+    var done: Bool?
+}
+
+private extension APIClient {
+    func changeManagerSetup(_ manager: String, edit: SetupEdit) async throws {
+        let path = try url("/api/managers").appending(component: manager).appending(component: "setup")
+        var request = try self.request(path)
+        request.httpMethod = "POST"
+        request.timeoutInterval = RequestLimits.standard
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(edit)
+        let (data, response) = try await self.data(for: request)
+        try Self.validate(response, data: data)
+    }
+}
+
+struct ManagerSetupCards: View {
+    let manager: String
+    let title: String
+    let readOnly: Bool
+    @Environment(AppStore.self) private var store
+    @State private var action = SheetAction()
+    @State private var connecting: ConnectRequest?
+    @State private var selectedJob = ""
+    private var setup: ResourceHandle<ManagerSetup> {
+        store.resources.handle(ResourceRegistration<ManagerSetup>(key: "/api/managers/\(manager)/setup", versioned: false,
+            signalRefreshInterval: ResourceLimits.fallbackSeconds))
+    }
+    private var accounts: ResourceHandle<ConnectionAccounts> { store.resources.handle(ConnectionResources.accounts) }
+
+    private func save(_ edit: SetupEdit) {
+        action.start({
+            try await store.client.changeManagerSetup(manager, edit: edit)
+            await setup.refreshNow()
+            await store.resources.handle(WatchResources.all).refreshNow()
+        }, onSuccess: {})
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let value = setup.value {
+                ForEach(value.jobs.filter(\.asked), id: \.name) { job in connection(job) }
+                if !value.scripts.isEmpty { scripts(value) }
+            } else if setup.error != nil {
+                Button("Retry setup") { Task { await setup.refreshNow() } }
+            } else { ProgressView() }
+            if let error = action.error { Text(error).font(.footnote).foregroundStyle(RegularStaffTheme.Web.error) }
+        }
+        .disabled(action.busy)
+        .resourceDemand(setup).resourceDemand(accounts)
+        .task(id: store.baseURL) { await store.connectionCatalog.load(using: store.client) }
+        .sheet(item: $connecting) { request in
+            ConnectSheet(request, store: store, ending: { id in
+                AnyView(Color.clear.frame(height: 1).onAppear { save(SetupEdit(job: selectedJob, account: id)) })
+            })
+        }
+    }
+
+    @ViewBuilder private func connection(_ job: ManagerSetup.Job) -> some View {
+        let heading = "Connect your " + job.name.lowercased()
+        if job.declined {
+            Text(heading + " · Not connected").font(.footnote)
+        } else if let selected = job.selected, selected.state == "active" {
+            Text(heading + " · " + selected.serviceName + " is connected").font(.footnote)
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                PermissionCard(title: heading, subtitle: job.purpose)
+                if !readOnly {
+                    ForEach(job.services, id: \.self) { service in
+                        let listed = store.connectionCatalog.index?.byID[service]
+                        let name = listed?.name ?? service
+                        let matches = accounts.value?.accounts.filter { $0.service == service } ?? []
+                        ForEach(matches) { account in
+                            Button(account.name ?? name) {
+                                if account.state == "active" { save(SetupEdit(job: job.name, account: account.accountId)) }
+                                else { selectedJob = job.name; connecting = .again(account, in: listed) }
+                            }.buttonStyle(ReviewButtonStyle())
+                        }
+                        Button {
+                            selectedJob = job.name
+                            connecting = ConnectRequest(service: service, name: name, ways: listed?.ways ?? [])
+                        } label: {
+                            HStack {
+                                ConnectionIcon(service: service, name: name, size: 18)
+                                Text(matches.isEmpty ? name : "Another \(name) account")
+                            }
+                        }.buttonStyle(ReviewButtonStyle(primary: true))
+                    }
+                    Button("No") { save(SetupEdit(job: job.name, decline: true)) }.buttonStyle(ReviewButtonStyle())
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func scripts(_ value: ManagerSetup) -> some View {
+        let count = value.scripts.filter(\.on).count
+        if value.done {
+            Text("Scripts · " + (count == 0 ? "All off" : count == value.scripts.count ? "All on" : "\(count) of \(value.scripts.count) on")).font(.footnote)
+        } else {
+            VStack(alignment: .leading, spacing: 12) {
+                PermissionCard(title: "Switch on the scripts that you want", subtitle: HiredScriptState.warning)
+                ForEach(value.scripts) { script in
+                    DisclosureGroup {
+                        ScrollView(.horizontal) {
+                            Text(verbatim: script.text).font(.system(.footnote, design: .monospaced)).textSelection(.enabled).padding(10)
+                        }.background(RegularStaffTheme.raised, in: RoundedRectangle(cornerRadius: 8))
+                    } label: { Text(script.name).font(.headline) }
+                    Text(script.hired.state == "failed" ? "It is off. \(title) repairs it, and then you can switch it on." : script.cadence + ". " + script.hired.description).font(.footnote)
+                    Toggle(isOn: Binding(get: { script.on }, set: { save(SetupEdit(script: script.id, text: script.text, on: $0)) })) {
+                        Text(script.hired.label)
+                    }.accessibilityLabel(script.name).disabled(readOnly)
+                }
+                if !readOnly {
+                    Button("Done") { save(SetupEdit(done: true)) }.buttonStyle(ReviewButtonStyle(primary: true))
+                }
+            }
+        }
+    }
+}

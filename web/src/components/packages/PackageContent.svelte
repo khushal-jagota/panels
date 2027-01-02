@@ -10,12 +10,13 @@
   import { scrollerOf } from "../../lib/scroller";
   import type { WorkerTypeRecordStage } from "../../lib/types";
   import SettingsSection from "../settings/SettingsSection.svelte";
+  import ManagerSetup from "./ManagerSetup.svelte";
   import PackagePath from "./PackagePath.svelte";
   import PackageSection from "./PackageSection.svelte";
 
   /* What is inside a package: how it works, its types, and all its instructions. One part is open
      at a time. */
-  let { source }: { source: Package } = $props();
+  let { source,managerId=null,accounts,choose }: { source: Package; managerId?:string|null; accounts?:Record<string,string>; choose?:(name:string,id:string)=>void } = $props();
   const drivers = createQuery(() => queries.drivers());
   const backends = createQuery(() => queries.backends());
 
@@ -58,7 +59,11 @@
 
 <dl class="facts">
   {#each facts as [name, text] (name)}<div><dt>{name}</dt><dd><span {@attach lightsOnChange(() => text)}>{text}</span></dd></div>{/each}
+  {#if source.scripts?.length}<div><dt>Runs</dt><dd><button class="runs" onclick={(e)=>e.currentTarget.closest("dl")?.parentElement?.querySelector("[data-scripts]")?.scrollIntoView({block:"start"})}>{source.scripts.length} {source.scripts.length===1?"script":"scripts"} on your computer ›</button></dd></div>{/if}
 </dl>
+{#if source.connections?.length || source.scripts?.length || managerId}
+  <ManagerSetup {source} {managerId} title={source.title} {accounts} {choose} />
+{/if}
 {#if source.ticket_types.length}
   <div class="workers">
     <SettingsSection title="Tasks" first>
@@ -80,6 +85,7 @@
 </div>
 
 <style>
+  .runs { border:0;background:none;color:inherit;padding:0;cursor:pointer;font:inherit }
   .facts { display:grid; gap:var(--space-3); margin:var(--space-5) 0 0; }
   .facts > div { display:grid; grid-template-columns:132px minmax(0, 1fr); align-items:baseline; }
   .facts dt { color:var(--tone-tertiary); font-size:var(--type-row); }

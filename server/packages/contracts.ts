@@ -83,3 +83,26 @@ export interface ManagerPackageResponse {
   draft_revision: number;
   published: { id: string; revision: number; published_at: number } | null;
 }
+
+export interface ManagerSetup {
+  done: boolean;
+  jobs: Array<
+    PackageConnection & {
+      asked: boolean;
+      declined: boolean;
+      selected: {
+        account_id: string;
+        service: string;
+        service_name: string;
+        name: string | null;
+        state: 'active' | 'signed_out';
+      } | null;
+    }
+  >;
+  scripts: Array<
+    Pick<
+      import('../watches/contracts.ts').WatchSummary,
+      'name' | 'id' | 'on' | 'hired' | 'timing' | 'every_seconds'
+    > & { text: string }
+  >;
+}

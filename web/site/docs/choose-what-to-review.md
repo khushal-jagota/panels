@@ -16,7 +16,7 @@ At two of these moments, a word from you does the most:
 - **What Changes.** It says that new users must confirm their email address before they see anything. You did not want that. You say so in one sentence, and the Worker builds what you want.
 - **Implementation, before the merge.** You look at the screen and see that the button is hidden on a phone. The Worker moves it, and the screen goes in the way you like it.
 
-With the [[Managers to hire|Coding Manager]], the last stage does the merge, and you see its result after the merge. So give your yes on the finished change, the stage called **Implementation**. That is the last point before the change goes in.
+With the [[Hire a Manager|Coding Manager]], the last stage does the merge, and you see its result after the merge. So give your yes on the finished change, the stage called **Implementation**. That is the last point before the change goes in.
 
 ## Keep what only you can judge
 

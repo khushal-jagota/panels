@@ -218,7 +218,7 @@ private struct ScriptRow: View {
     var body: some View {
         if asking && !script.on { confirmation }
         else {
-            ScheduleRow(title: script.name, tag: "Script", description: script.line(), broken: script.broken != nil,
+            ScheduleRow(title: script.name, tag: "Script", description: [script.line(), script.hired?.label, script.hired != nil && !script.on ? HiredScriptState.warning : nil].compactMap { $0 }.joined(separator: " "), broken: script.broken != nil,
                         details: script.details(), problem: nil, on: script.on, change: script.change,
                         zone: script.schedule?.zone, editor: editor, askDelete: script.on ? nil : { asking = true })
         }

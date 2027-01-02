@@ -135,7 +135,7 @@
   function finish(accountId: string | null): void {
     connectedAccount = accountId;
     if (request?.service === null) connectedHost = new URL(address.trim()).host;
-    request?.onconnected?.();
+    request?.onconnected?.(connectedAccount);
     phase = "done"; entered = {}; pageUrl = ""; userCode = null;
   }
 
@@ -277,7 +277,7 @@
         {#if connectedAccount && request.connected}{@render request.connected(connectedAccount)}{/if}
         <Button variant="primary" class="wide" onclick={close}>Done</Button>
       {:else if request.service === IMESSAGE}
-        {#key request}<MessagesSetup {request} {close} connected={id => { connectedAccount = id; request?.onconnected?.(); }} />{/key}
+        {#key request}<MessagesSetup {request} {close} connected={id => { connectedAccount = id; request?.onconnected?.(connectedAccount); }} />{/key}
       {:else if phase === "reading"}
         <RowSkeletons rows={1} label="Loading…" />
       {:else if unread}

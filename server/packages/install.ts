@@ -1,10 +1,11 @@
+import { ManagerSetupEventPayload, type ConversationEventPayload } from '../conversation/events.ts';
 import { job_accounts } from '../connections/connected.ts';
 import { PlannerError, OWNER } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { is_record } from '../core/records.ts';
 import { choose, setup, store_setup, type Hired } from '../watches/hired.ts';
 import { save, show, switch_script, refresh_hired } from '../watches/data.ts';
-import type { PackageText } from './contracts.ts';
+import type { ManagerSetup, PackageText } from './contracts.ts';
 
 export function install_setup(
   tx: TransactionSql,
@@ -44,7 +45,7 @@ export function install_setup(
     );
   }
 }
-export function read_setup(sql: ReadSql, manager: string) {
+export function read_setup(sql: ReadSql, manager: string): ManagerSetup | null {
   const value = setup(sql, manager);
   if (!value) return null;
   const all = job_accounts(sql);
@@ -96,4 +97,25 @@ export function change_setup(
   store_setup(tx, manager, value);
   refresh_hired(tx, now, manager);
   return read_setup(tx, manager);
+}
+
+/** One saved row follows the first message. Both clients read its current choices from the home. */
+export function setup_after_message(
+  tx: TransactionSql,
+  conversation: string,
+  payloads: readonly ConversationEventPayload[],
+) {
+  if (!payloads.some((p) => p.kind === 'message_to_owner' && p.recipient.kind === 'owner'))
+    return [];
+  const row = tx.get<{ manager_id: string; title: string }>(
+    `SELECT p.manager_id,m.title FROM agents a
+    JOIN managers m ON a.agent_key='manager_'||m.id JOIN manager_packages p ON p.manager_id=m.id
+    WHERE a.conversation_id=? AND p.setup IS NOT NULL AND json_extract(p.setup,'$.shown') IS NULL`,
+    [conversation],
+  );
+  if (!row) return [];
+  tx.run("UPDATE manager_packages SET setup=json_set(setup,'$.shown',1) WHERE manager_id=?", [
+    row.manager_id,
+  ]);
+  return [new ManagerSetupEventPayload(row)];
 }

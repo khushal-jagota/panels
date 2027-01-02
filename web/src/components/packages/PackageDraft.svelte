@@ -36,7 +36,7 @@
   }
 </script>
 
-<PageLine facts={[...place, "Manager draft"]} />
+<PageLine facts={[...place, "Copy for others"]} />
 <div class="package-draft" data-package={`draft-${managerId}`}>
   <SettingsRead error={read.error} hasData={read.data !== undefined} onRetry={() => read.refetch()} loadingText="Loading the draft…">
     {#if read.data?.draft}
