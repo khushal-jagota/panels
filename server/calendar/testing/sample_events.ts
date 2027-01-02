@@ -305,7 +305,7 @@ const OF_THE_DESIGN: readonly SampleEvent[] = [
   }),
   event('print-run', 'ana', 'Print run', times('2027-01-11', '15:00', '16:00')),
   event('website', 'work', 'Website review', times('2027-01-12', '11:00', '11:45'), {
-    call: meet('web-revw-nls'),
+    call: { ...meet('web-revw-nls'), phones: [{ number: '+44 20 7946 0123', code: '482915' }] },
     reminders: own_reminders(10),
     guests: [mine, coming(ANA), coming(TOM, { answer: 'waiting' })],
     notes: 'Look at the new **gallery pages** together.\n- Speed on a phone\n- The price page',
@@ -473,7 +473,10 @@ const OF_THE_DESIGN: readonly SampleEvent[] = [
     ['2027-01-15', '16:30', '17:00'],
     'FREQ=WEEKLY;BYDAY=FR',
     on_weekdays(5),
-    { ...at_harbour('waiting'), call: teams('weekly') },
+    {
+      ...at_harbour('waiting'),
+      call: { ...teams('weekly'), phones: [{ number: '+44 20 7946 0456', code: null }] },
+    },
     {
       ...by_mara,
       changed: { '2027-02-19': { when: times('2027-02-18', '16:30', '17:00') } },

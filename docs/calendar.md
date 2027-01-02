@@ -20,6 +20,7 @@ Regular Staff keeps a fast copy of Google and Outlook calendars in the home. Goo
 - Notes are Markdown. A service turns them into its own form and back. A style that Markdown does not have is lost only if somebody changes the notes here.
 - A rule stays in the lines of the service. `editable_rule` is null when the editor cannot show it. The card then shows the days and says that the rule stays as it is.
 - An `other` call link stands in the place or in the notes. If the place holds nothing else, a screen shows it once, as the call.
+- A call holds the numbers that the service keeps at it, each with its code (`phones`). Google keeps those of Meet only there. Numbers in the place or in the notes stay there, and a screen finds them in the text.
 - The home keeps up to five reminders. Outlook holds one, and gets the one that is nearest to the start. If somebody changes that one in Outlook, it counts.
 - `colour_in_service` is the color of an event at the service. `colour_here` is a color that one person gives it only in Regular Staff. Nothing sets `colour_here` yet, because it is not decided if that color goes to Google. Colors of calendars stay in Regular Staff.
 - What a person can do with an event depends on who looks, so no table stores it. Each refusal says why.
@@ -38,7 +39,7 @@ A change of an event goes through the one way in of [`server/things/`](things.md
 - `tools_for` names each tool that a change can use, so that Connections lets exactly these through. Changes that go out as one entry need the tools of all of them.
 - `signed_out` and `try_later` mean that nothing went out. `cannot_tell` means that it perhaps did, and then nobody sends it again before `find` gave an answer.
 - `changed_since` gives a mark only with the last part. Only then can the home take an event away because it did not come, and only inside the dates of the mark.
-- What a service can never do stands in `cannot`, and a screen hides it. What one calendar cannot do stands at the calendar, such as `makes_calls`.
+- What a service can never do stands in `cannot`, and a screen hides it. One of them is a warning: with `keep_changed_days`, a new time or rule of a series takes away its changed and deleted days, and a screen says so before. What one calendar cannot do stands at the calendar, such as `makes_calls`.
 
 ## The sample
 

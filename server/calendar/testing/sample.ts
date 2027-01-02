@@ -106,6 +106,11 @@ function nearest(times: readonly OneTime[], zone: string): readonly OneTime[] {
     Math.abs(Date.parse(range_of(when, zone).from) - Date.parse(NOW));
   return times.toSorted((a, b) => far(a) - far(b));
 }
+/** An event that starts now is not over, also if it has no length. */
+const is_over = ({ when }: OneTime, zone: string): boolean => {
+  const { from, until } = range_of(when, zone);
+  return until <= NOW && from < NOW;
+};
 /** An event with no length counts at its start. */
 const meets = (one: TimeRange, other: TimeRange): boolean =>
   one.from < other.until && (one.until > other.from || one.from === other.from);
@@ -210,6 +215,7 @@ export class SampleHome {
                 'take_off_call',
                 'decline_while_away',
                 'hold_any_rule',
+                'keep_changed_days',
               ]
             : one.service === 'regular_staff'
               ? ['colour_events', 'make_calendars', 'follow_calendars', 'import_events']
@@ -237,11 +243,16 @@ export class SampleHome {
   }
 
   days(question: DaysQuestion): DaysAnswer {
-    const { dates, time_zone, at_most, organizer, guest, my_answer } = question;
+    const { dates, time_zone, not_over, at_most, organizer, guest, my_answer } = question;
     const calendars =
       question.calendar_ids ?? CALENDARS.filter(({ shown }) => shown).map(({ id }) => id);
     const words = question.words?.toLowerCase();
     const range = dates && in_zone(dates, time_zone);
+    const start = ({ when }: OneTime): Instant => range_of(when, time_zone).from;
+    const in_turn = (times: readonly OneTime[]): readonly OneTime[] =>
+      not_over
+        ? times.toSorted((a, b) => start(a).localeCompare(start(b)))
+        : nearest(times, time_zone);
     const found = EVENTS.filter(
       ({ calendar_id, other_calendar_ids, organizer: by, fields }) =>
         [calendar_id, ...other_calendar_ids].some((id) => calendars.includes(id)) &&
@@ -253,13 +264,14 @@ export class SampleHome {
             (text) => text?.toLowerCase().includes(words),
           )),
     ).flatMap((event) => {
-      const times = times_of(event).filter((time) => this.is_read(time, time_zone));
+      const times = times_of(event).filter(
+        (time) => this.is_read(time, time_zone) && !(not_over && is_over(time, time_zone)),
+      );
       if (range) return times.filter(({ when }) => meets(range_of(when, time_zone), range));
-      return nearest(times, time_zone).slice(0, 1);
+      return in_turn(times).slice(0, 1);
     });
-    const kept = at_most === undefined ? found : nearest(found, time_zone).slice(0, at_most);
     const whole = ({ when }: OneTime): number => (when.is === 'whole_days' ? 0 : 1);
-    const start = ({ when }: OneTime): Instant => range_of(when, time_zone).from;
+    const kept = at_most === undefined ? found : in_turn(found).slice(0, at_most);
     return {
       events: kept
         .toSorted((a, b) => whole(a) - whole(b) || start(a).localeCompare(start(b)))

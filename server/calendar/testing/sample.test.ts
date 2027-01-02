@@ -49,6 +49,19 @@ test('the day of the design has the events of the design', () => {
   ]);
 });
 
+test('what comes next leaves out what is over, and a series then gives its next day', () => {
+  expect(shown('2027-01-12', '2027-01-13', { at_most: 2 })).toContain('2027-01-12T09:30 Standup');
+  const next = { not_over: true, at_most: 3 };
+  expect(shown('2027-01-12', '2027-01-13', next)).toEqual([
+    '2027-01-11 Studio',
+    '2027-01-12T11:00 Website review',
+    '2027-01-12T13:00 Call the printer',
+  ]);
+  expect(shown('', '', { ...next, dates: null, words: 'standup' })).toEqual([
+    '2027-01-13T09:30 Standup',
+  ]);
+});
+
 test('a first import says which dates are missing', () => {
   const dates: DayRange = { from: '2027-01-18', until: '2027-01-25' };
   const question = { dates, time_zone: TIME_ZONE, calendar_ids: ['personal', 'work'] };

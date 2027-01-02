@@ -71,18 +71,36 @@ export interface EventColour {
   readonly colour: Colour;
   readonly name: string | null;
 }
-export type Call =
-  /** Made by the service of the calendar, so a person can take it off. */
-  | {
-      readonly is: 'of_service';
-      /** Null asks for a new one. It is also null while the service still makes it. */
-      readonly link: string | null;
-    }
+export type Call = CallPhones &
+  (
+    | {
+        /** Made by the service of the calendar, so a person can take it off. */
+        readonly is: 'of_service';
+        /** Null asks for a new one. It is also null while the service still makes it. */
+        readonly link: string | null;
+      }
+    | {
+        /**
+         * Each other link, such as Zoom. The home finds it in the place and then in the notes, and
+         * also writes it there, because a service has no field that we can write it to.
+         */
+        readonly is: 'other';
+        readonly link: string;
+      }
+  );
+export interface CallPhones {
   /**
-   * Each other link, such as Zoom. The home finds it in the place and then in the notes, and also
-   * writes it there, because a service has no field that we can write it to.
+   * The numbers that the service keeps at the call. Only the service sets them, so a change leaves
+   * them out. Numbers in the place or in the notes stay there.
    */
-  | { readonly is: 'other'; readonly link: string };
+  readonly phones?: readonly CallPhone[];
+}
+export interface CallPhone {
+  /** As the service writes it, such as `+44 20 7946 0123`. */
+  readonly number: string;
+  /** What a person types after the call starts. */
+  readonly code: string | null;
+}
 export interface Reminder {
   readonly minutes_before: number;
   /** The service sends a mail for this one. Regular Staff does not. */
@@ -305,6 +323,11 @@ export type Cannot =
   | 'move_events'
   /** It takes only what an `EditableRule` can say. */
   | 'hold_any_rule'
+  /**
+   * If the time or the rule of a series changes, the service drops each changed and each deleted
+   * day, and these days follow the rule again. A screen says so before the change.
+   */
+  | 'keep_changed_days'
   | 'make_calendars'
   | 'rename_calendars'
   | 'share_calendars'
@@ -418,7 +441,12 @@ export interface DaysQuestion {
   readonly my_answer?: Answer;
   /** Words in the title, the place, the notes or the names of guests. */
   readonly words?: string;
-  /** The nearest to now first. Without it, all. */
+  /**
+   * Only what runs now or is still to come. A series without `dates` then stands with its next day,
+   * or with the one that runs.
+   */
+  readonly not_over?: boolean;
+  /** The nearest to now first, and with `not_over` the earliest start first. Without it, all. */
   readonly at_most?: number;
 }
 export interface DaysAnswer {
