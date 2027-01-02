@@ -9,8 +9,8 @@ import { noteNavigationView, savedNavigationView } from '../savedSession';
 
 const applicationContext = Symbol('navigation application');
 
-export function provideNavigationApplication() {
-  const owner = createScopedNavigationOwner({ saved: savedNavigationView() });
+export function provideNavigationApplication(transport?: import("./views/transport").ViewTransport) {
+  const owner = createScopedNavigationOwner({ transport, saved: savedNavigationView() });
   let state = $state.raw<ScopedNavigationOwnerState>(owner.getState());
   const unsubscribe = owner.subscribe((next) => {
     state = next;

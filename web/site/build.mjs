@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { workspace } from "./workspace/build.mjs";
 import { build } from "vite";
 import { docs, slug } from "./docs.mjs";
 import { HELD, MOVED } from "./docs/list.mjs";
@@ -131,15 +132,16 @@ files.set("_redirects", Object.entries(MOVED).map(([old, title]) => {
 files.set("sitemap.xml", sitemap(pages.filter((page) => !HELD.includes(page.title))));
 for (const page of pages) files.set(`docs/${page.address === "./" ? "index" : page.slug}.html`, docs_page(page, pages));
 
+await workspace(files);
 const inline_scripts = [...files.keys()].filter((name) => name.endsWith(".html")).flatMap((name) =>
   [.../** @type {string} */ (files.get(name)).matchAll(/<script>([^]*?)<\/script>/g)].map(([, code]) =>
     `'sha256-${createHash("sha256").update(code).digest("base64")}'`));
 const POLICY = /^  Content-Security-Policy: .*$/m, headers = readFileSync(resolve(site, "_headers"), "utf8");
 if (!POLICY.test(headers)) throw new Error("site/_headers has no Content-Security-Policy");
 files.set("_headers", headers.replace(POLICY, () => `  Content-Security-Policy: ${[
-  "default-src 'none'",
+  "default-src 'none'", "frame-src 'self'",
   `script-src 'self' ${[...new Set(inline_scripts)].join(" ")}`,
-  "connect-src 'self' https://packages.regularstaff.com",
+  "connect-src 'self' data: https://packages.regularstaff.com",
   "style-src 'self' 'unsafe-inline'", "img-src 'self' data:", "font-src 'self' data:", "manifest-src 'self'",
   "base-uri 'none'", "form-action 'none'",
 ].join("; ")}`));
