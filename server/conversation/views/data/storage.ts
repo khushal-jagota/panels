@@ -4,7 +4,6 @@ import type { ReadSql } from '../../../core/database/contracts.ts';
 import { PlannerError } from '../../../core/contracts.ts';
 import { AnswerFate } from '../../contracts.ts';
 import * as event from '../../events.ts';
-import { canonical_json } from '../../record/codec.ts';
 import { BODY_CHUNK_BYTES, HISTORY_PAGE_BODY_BYTES, HISTORY_PAGE_ITEMS } from '../configuration.ts';
 import { VIEW_PROJECTION_VERSION, VIEW_PROTOCOL_VERSION } from '../contracts.ts';
 import type {
@@ -43,37 +42,39 @@ export class ViewPageStale extends Error {}
 /** The caller asked for a body, or a part of one, that no page ever names. */
 export class ViewBodyRequestInvalid extends Error {}
 
-function* wire_fragments(value: unknown): Generator<string> {
-  if (value === null || typeof value !== 'object') {
-    yield canonical_json(value);
+function assert_wire_serializable(value: unknown): void {
+  if (value === null) {
     return;
+  }
+  const kind = typeof value;
+  if (kind === 'string' || kind === 'boolean') {
+    return;
+  }
+  if (kind === 'number') {
+    if (!Number.isFinite(value)) {
+      throw new Error('non-finite event number');
+    }
+    return;
+  }
+  if (kind !== 'object') {
+    throw new TypeError('event JSON value is not serializable');
   }
   if (Array.isArray(value)) {
-    yield '[';
     for (let index = 0; index < value.length; index++) {
-      if (index) {
-        yield ',';
-      }
-      yield* wire_fragments(value[index]);
+      assert_wire_serializable(value[index]);
     }
-    yield ']';
     return;
   }
-  yield '{';
-  const entries = Object.entries(value);
-  for (let index = 0; index < entries.length; index++) {
-    const [key, child] = entries[index];
-    if (index) {
-      yield ',';
+  for (const key in value as Record<string, unknown>) {
+    if (Object.prototype.hasOwnProperty.call(value, key)) {
+      assert_wire_serializable((value as Record<string, unknown>)[key]);
     }
-    yield JSON.stringify(key) + ':';
-    yield* wire_fragments(child);
   }
-  yield '}';
 }
 
 export function encode_wire(value: unknown): string {
-  return [...wire_fragments(value)].join('');
+  assert_wire_serializable(value);
+  return JSON.stringify(value);
 }
 
 function raise_if_expired(sql: ReadSql, conversation_id: string, sequence: number): void {
@@ -653,15 +654,14 @@ export function body_content(
 }
 
 export function* iter_body_content(value: unknown): Generator<Buffer> {
-  for (const fragment of wire_fragments(value)) {
-    let start = 0;
-    while (start < fragment.length) {
-      let end = Math.min(start + Math.floor(BODY_CHUNK_BYTES / 4), fragment.length);
-      if (end < fragment.length && /[\uD800-\uDBFF]/.test(fragment[end - 1])) {
-        end--;
-      }
-      yield Buffer.from(fragment.slice(start, end));
-      start = end;
+  const encoded = Buffer.from(encode_wire(value), 'utf8');
+  let offset = 0;
+  while (offset < encoded.byteLength) {
+    let end = Math.min(offset + BODY_CHUNK_BYTES, encoded.byteLength);
+    while (end < encoded.byteLength && (encoded[end] & 0xc0) === 0x80) {
+      end--;
     }
+    yield encoded.subarray(offset, end);
+    offset = end;
   }
 }
