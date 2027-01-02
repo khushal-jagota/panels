@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { answer_tools } from '../agents/tools.ts';
 import { Readable } from 'node:stream';
 import {
   existsSync,
@@ -85,7 +86,7 @@ case "$name $1" in
       let body = "";
       for await (const part of request) body += part;
       if (request.url === "/token") return response.end(JSON.stringify({ access_token: body, expires_in: 60 }));
-      const tools = ["search", "search_by_image", "new_in_gbrain", "get_skill", "list_skills"].map((name) => ({ name }));
+      const tools = ["search", "search_by_image", "new_in_gbrain", "get_skill", "list_skills", "correct"].map((name) => ({ name }));
       if (body && JSON.parse(body).method === "tools/list") {
         require("fs").appendFileSync(process.argv[2], "tools/list\\n");
         return response.end(JSON.stringify({ result: { tools } }));
@@ -413,6 +414,26 @@ test('a reading adds its source once, and a stop ends it', async () => {
   const skill = await brain.use_for_learning('get_skill', { name: 'memory-care' });
   expect(skill.text).toContain('How to correct.');
   await Promise.all([brain.commands(), brain.use('search', {})]);
+  // No agent can make a rule, although GBrain offers the command.
+  const memory_agent = {
+    commands: () => brain.commands(),
+    use: brain.use_for_learning.bind(brain),
+  };
+  expect((await brain.commands()).map(({ name }) => name)).not.toContain('correct');
+  for (const refused of [
+    await brain.use('correct', { rule: 'Always rye.' }),
+    await brain.use_for_learning('correct', { rule: 'Always rye.' }),
+  ])
+    expect(refused).toMatchObject({ is_error: true, text: expect.stringContaining('no rules') });
+  const asked_by_agent = await answer_tools(
+    { ...memory_agent, skills_folder: null },
+    {
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'use_command', arguments: { name: 'correct' } },
+    },
+  );
+  expect(JSON.stringify(asked_by_agent)).toContain('Regular Staff has no rules');
   const lists = () => calls().filter((call) => call === 'tools/list');
   expect(lists()).toHaveLength(1);
   await brain.run({

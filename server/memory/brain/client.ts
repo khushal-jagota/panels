@@ -1,3 +1,4 @@
+import { NO_RULES } from '../commands.ts';
 import { clean_write } from '../secrets.ts';
 import type { AgentsLogin, MemoryCommandAnswer, MemoryCommandDescription } from '../contracts.ts';
 
@@ -79,14 +80,17 @@ export class GBrainClient {
         annotations?: { readOnlyHint?: boolean };
       }[];
     }>('tools/list', {}, signal);
-    return tools.map((tool) => ({
-      name: tool.name,
-      description: tool.description ?? '',
-      input_schema: tool.inputSchema,
-      only_reads: tool.annotations?.readOnlyHint === true,
-    }));
+    return tools
+      .filter((tool) => tool.name !== NO_RULES.command)
+      .map((tool) => ({
+        name: tool.name,
+        description: tool.description ?? '',
+        input_schema: tool.inputSchema,
+        only_reads: tool.annotations?.readOnlyHint === true,
+      }));
   }
   async use(name: string, input: unknown, signal?: AbortSignal): Promise<MemoryCommandAnswer> {
+    if (name === NO_RULES.command) return NO_RULES.answer;
     const args = clean_write(name, input);
     // The caller supplies checksums for the part and the assembled page.
     if (
