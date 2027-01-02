@@ -80,7 +80,7 @@ export function runs_on_first_account(sql: ReadSql, machine_id: string): boolean
   return machine_id === CLOUD_DESTINATION || uses_home_sign_ins(sql, machine_id);
 }
 
-/** Fill a new choice before saving it. */
+/** Only for the first message from an older iPhone app that changes programs. */
 export function initial_account(sql: ReadSql, program: string, runs_on?: string): string {
   if (runs_on !== undefined && runs_on_first_account(sql, runs_on)) return program;
   return read_rows(sql, 'backend_key=? AND is_default=1', program)[0]?.account_id ?? program;

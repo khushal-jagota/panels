@@ -1,3 +1,4 @@
+import { account_choice } from './choice.ts';
 import { expect, test } from 'vitest';
 import { fixture, now } from '../tests/ticket_fixture.ts';
 import { mark } from '../agent_sign_ins/data.ts';
@@ -17,8 +18,8 @@ import {
   list_accounts,
 } from './index.ts';
 
-// Risk: two accounts share one login folder, or a program loses the account that runs by default.
-test('each program has one default account, and only a program that keeps logins apart takes more', () => {
+// Risk: two accounts share one login folder, or a new choice silently picks a login.
+test('a legacy preference cannot fill an ambiguous choice of account', () => {
   const database = fixture();
   const names = (program: string) =>
     database.read((sql) => list_accounts(sql, program)).map((one) => [one.name, one.is_default]);
@@ -85,6 +86,9 @@ test('each program has one default account, and only a program that keeps logins
     ['Home', false],
     ['Work', true],
   ]);
+  expect(() => database.read((sql) => account_choice(sql, undefined, 'claude', null))).toThrow(
+    'Home, Work',
+  );
   expect(runs('claude')).toEqual({ account_id: work.account_id });
   expect(runs('claude', 'claude')).toEqual({ account_id: 'claude' });
   expect(runs('codex', work.account_id)).toEqual({

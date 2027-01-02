@@ -184,12 +184,12 @@ async function ensure_child(
     if (state.reserved_turn === reservation) state.recovered_failed_child = false;
     throw new SavedSessionMissing();
   }
-  const { account_id, ...previous } = state.record.resolved_start();
+  const { account_id: _wire_account, ...previous } = state.record.resolved_start();
 
   const machine_id = host.options.store.start_admission_database.read(
     (sql) => conversation_machine_id(sql, previous.conversation_id) ?? home_machine_id(sql),
   );
-  const target = message.selection_change?.account_id ?? account_id ?? program;
+  const target = message.selection_change?.account_id ?? state.record.account_id;
   const switching = target !== state.record.account_id;
   const database = host.options.store.start_admission_database;
   const account = database.read((sql) =>

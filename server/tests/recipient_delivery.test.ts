@@ -1523,15 +1523,18 @@ test('the Chief door makes each app body whole against what runs', async () => {
       starts.mockRestore();
       return request.account_id;
     };
+    // An older iPhone can change programs on its first message without an account field.
+    expect(await start_account({ backend_key: 'claude' as never, model: 'next-model' })).toBe(
+      'claude',
+    );
     // On another machine a changed model keeps the account.
     expect(await start_account({ ...same, model: 'next-model' })).toBe(work.account_id);
     // The Boss is now on a cloud computer, where that account cannot run.
     f.database.write((tx) => mark(tx, machine));
-    // The saved values name no choice, also when the iPhone sends them all. A person who changes
-    // one, or names the first account, takes the only account that runs there.
+    // The iPhone must name another account to change it, even on a different machine.
     expect(await start_account({})).toBe(work.account_id);
     expect(await start_account(same)).toBe(work.account_id);
-    expect(await start_account({ ...same, model: 'next-model' })).toBe(saved.employee_backend);
+    expect(await start_account({ ...same, model: 'next-model' })).toBe(work.account_id);
     expect(await start_account({ ...same, account_id: saved.employee_backend })).toBe(
       saved.employee_backend,
     );
