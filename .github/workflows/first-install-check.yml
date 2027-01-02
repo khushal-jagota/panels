@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       needed: ${{ steps.compare.outputs.needed }}
+      mac_group: ${{ steps.compare.outputs.mac_group }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -29,6 +30,10 @@ jobs:
       - id: compare
         name: Compare the merged files with the target
         run: |
+          # Keep the original queue so checks already in flight count toward the three Macs.
+          groups=(first-install-check-mac first-install-check-mac-2 first-install-check-mac-3)
+          echo "mac_group=${groups[${{ github.event.pull_request.number }} % 3]}" >> "$GITHUB_OUTPUT"
+
           status=0
           git diff --quiet HEAD^1 HEAD -- \
             server/installation server/environments/release \
@@ -62,13 +67,13 @@ jobs:
       system: linux
 
   mac:
-    # GitHub gives us five Macs and cannot put a release first, so these checks use one at a time.
+    # Leave two of the five Macs for releases and iPhone builds.
     # Without "queue: max", a newer pull request cancels the one that waits.
     needs: select
     if: needs.select.outputs.needed == 'true'
     permissions: {contents: read, actions: read}
     concurrency:
-      group: first-install-check-mac
+      group: ${{ needs.select.outputs.mac_group }}
       queue: max
     uses: ./.github/workflows/typescript-first-install.yml
     with:
@@ -77,22 +82,22 @@ jobs:
   mac-second-try:
     # GitHub ends a job that gets no Mac in about 15 minutes, with the undocumented result
     # "abandoned". The pull request must wait then, not fail.
-    needs: mac
+    needs: [select, mac]
     if: ${{ !cancelled() && needs.mac.result == 'abandoned' }}
     permissions: {contents: read, actions: read}
     concurrency:
-      group: first-install-check-mac
+      group: ${{ needs.select.outputs.mac_group }}
       queue: max
     uses: ./.github/workflows/typescript-first-install.yml
     with:
       system: darwin
 
   mac-third-try:
-    needs: mac-second-try
+    needs: [select, mac-second-try]
     if: ${{ !cancelled() && needs.mac-second-try.result == 'abandoned' }}
     permissions: {contents: read, actions: read}
     concurrency:
-      group: first-install-check-mac
+      group: ${{ needs.select.outputs.mac_group }}
       queue: max
     uses: ./.github/workflows/typescript-first-install.yml
     with:
