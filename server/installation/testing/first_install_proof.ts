@@ -1534,8 +1534,8 @@ try {
         machine_id: named[0].machine_id,
         through,
       });
-      // The public version keeps the name of this job. The next update gives the new one.
-      assert.equal(joined_job_now(), joined_job);
+      // This version gives the job of a joined computer its new name already. Its folder waits.
+      assert.equal(joined_job_now(), chosen ? joined_job : newest_joined_job);
       await absent(new_place);
       await absent(new_place + '.move');
       if (system === 'darwin') report.mac_jobs_before = await mac_jobs();
