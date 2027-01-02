@@ -56,7 +56,7 @@ export function enterSidebar(): boolean {
   from = location.hash || "#/review";
   const enter = (): void => {
     const all = rows();
-    const card = document.querySelector<HTMLAnchorElement>("[data-review-top-decisions] :is([data-open-ticket], [data-open-conversation])")?.getAttribute("href");
+    const card = document.querySelector<HTMLAnchorElement>("[data-review-top-decisions]:not([data-deck-leaving] *) :is([data-open-ticket], [data-open-conversation])")?.getAttribute("href");
     const last = card?.split("/").at(-1);
     cardRow = last ? all.find((row) => row.getAttribute("href")?.split("/").at(-1) === last) ?? null : null;
     on = true;

@@ -22,7 +22,7 @@ import {
 import { post } from './support/conversation.ts';
 
 const FRONT = '[data-deck-item]:not([data-deck-leaving])';
-const TOP_LINE = '[data-stage-top-line]';
+const TOP_LINE = `${FRONT} [data-stage-top-line]`;
 
 async function keyRequest(server: ServerHandle, headers: { Authorization: string }, conversationId: string): Promise<string> {
   const requestId = randomUUID();
@@ -82,7 +82,7 @@ test('test_a_managers_key_request_is_a_review_card_the_badge_counts', async ({ s
   const skip = page.locator(`${TOP_LINE} [data-skip]`);
   const options = page.locator(`${TOP_LINE} [data-page-actions]`);
   const positions = () => Promise.all([skip, options].map(control =>
-    control.evaluate(node => node.getBoundingClientRect().left)));
+    control.evaluate(node => node.getBoundingClientRect().left - node.closest('[data-deck-item]')!.getBoundingClientRect().left)));
   await options.click();
   await expect(page.locator('[data-page-action="settle"]')).toBeVisible();
   await expect(page.locator('[data-page-action="backlog"]')).toHaveCount(0);
@@ -91,6 +91,9 @@ test('test_a_managers_key_request_is_a_review_card_the_badge_counts', async ({ s
   await reviewTakesPresses(page);
   await skip.click();
   await expect(page.locator(`${FRONT} [data-review-ticket-card][data-ticket-id="${messaged}"]`)).toBeVisible();
+  const arriving = await positions();
+  arriving.forEach((left, index) => expect(left).toBeCloseTo(before[index], 2));
+  await settleAnimations(page);
   expect(await positions()).toEqual(before);
   await reviewTakesPresses(page);
   await skip.click();

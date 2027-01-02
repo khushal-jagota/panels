@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, untrack } from "svelte";
+  import { tick, untrack, type Snippet } from "svelte";
   import { contextMenu, pointerAnchor, type MenuPoint } from "../../lib/contextMenu";
   import { floatingPanel } from "../../lib/floatingPanel";
   import { popoverIn, popoverOut } from "../../lib/motion/popover";
@@ -17,7 +17,8 @@
   let folded = $state.raw<HTMLElement[]>([]);
   let point = $state<MenuPoint | null>(null);
   let menuOpen = $state(false);
-  const shown = $derived(shownTopLine());
+  let { children }: { children?: Snippet } = $props();
+  const shown = $derived(children ?? shownTopLine());
 
   function actions(root: HTMLElement): HTMLElement[] {
     const found = Array.from(root.querySelectorAll<HTMLElement>(`[data-top-line-actions] ${ACTION}`))
@@ -68,6 +69,11 @@
   });
 
   $effect(() => {
+    // The workspace line tracks the title even when Review draws its own controls.
+    if (children) {
+      stageTopLineName.titleGone = false;
+      return;
+    }
     if (!line) return;
     const panel = line.parentElement;
     if (!panel) return;

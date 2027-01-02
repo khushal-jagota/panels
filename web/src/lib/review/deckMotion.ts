@@ -109,12 +109,10 @@ export function swipeCard(card: HTMLElement, deck: Deck, skip: () => void): Move
     end(part, stays) {
       if (stays) { back(part); return; }
       deck.swiped = -xAt(part);
-      place.dataset.deckSwiped = "";
       skip();
       void tick().then(() => {
         deck.swiped = null;
         if (card.hasAttribute(LEAVING)) return;
-        delete place.dataset.deckSwiped;
         back(part);
       });
     },
