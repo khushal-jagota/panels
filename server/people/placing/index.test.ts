@@ -14,7 +14,6 @@ const context: Context = {
   time_zone: 'Europe/Berlin',
   own: [mine],
   pages: [{ id: 'alex', addresses: [address] }],
-  same_address: (a, b) => a.toLowerCase() === b.toLowerCase(),
   ties: [],
   deals: [],
 };
@@ -23,7 +22,7 @@ test('remove own addresses before matching domains, shared addresses and copies'
   const mail = {
     ...message,
     from: { address: mine.toUpperCase() },
-    to: [{ address }, { address: 'cc@example.org', role: 'cc' }],
+    to: [{ address: 'Alex <alex@team.example>' }, { address: 'cc@example.org', role: 'cc' }],
   };
   const pages = [
     ...context.pages,
@@ -41,13 +40,12 @@ test('remove own addresses before matching domains, shared addresses and copies'
   ).toEqual([]);
 });
 
-test('chat numbers use the supplied comparison and only direct carrying ties', () => {
+test('chat numbers match across formats and only direct carrying ties', () => {
   const chat = { ...message, from: { address: '+1 202 555 0100' } };
   expect(
     pages_for_message(chat, {
       ...context,
       pages: [{ id: 'alex', addresses: ['+12025550100'] }],
-      same_address: (a, b) => a.replaceAll(' ', '') === b.replaceAll(' ', ''),
       ties: [
         { from: 'alex', to: 'sister', kind: 'other' },
         { from: 'alex', to: 'flat', kind: 'carries_messages' },
@@ -107,4 +105,18 @@ test('a closing day overlaps the next deal without losing other lists or persona
   expect(
     place([old, { ...next, opened: '2027-02-01' }], { choices: [{ ...both, pages: ['next'] }] }),
   ).toEqual({ pages: ['alex', 'next'], unclear: [] });
+});
+
+test('identical local numbers and internal IDs never match pages', () => {
+  for (const value of ['2025550100', '123@lid']) {
+    expect(
+      pages_for_message(
+        { ...message, from: { address: value } },
+        {
+          ...context,
+          pages: [{ id: 'alex', addresses: [value] }],
+        },
+      ).pages,
+    ).toEqual([]);
+  }
 });

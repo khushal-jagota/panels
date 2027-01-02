@@ -1,3 +1,6 @@
+import { same_form } from '../../shared/contact_addresses.ts';
+import { other_addresses } from '../addresses/index.ts';
+
 // Days are YYYY-MM-DD in the same local calendar as the message.
 type Tie = {
   from: string;
@@ -12,7 +15,6 @@ type Context = {
   time_zone: string;
   own: readonly string[];
   pages: readonly { id: string; addresses: readonly string[] }[];
-  same_address: (left: string, right: string) => boolean;
   ties: readonly Tie[];
   deals: readonly Deal[];
   // A list choice replaces automatic placement, including when the choice is neither.
@@ -47,20 +49,24 @@ export function pages_for_message(
   context: Context,
 ) {
   const day = new Intl.DateTimeFormat('sv-SE', { timeZone: context.time_zone }).format(message.at);
-  const { own, same_address, ties, deals } = context;
-  const addresses = [message.from, ...message.to]
-    .map((contact) => contact.address)
-    .filter((address) => !own.some((mine) => same_address(address, mine)));
+  const { own, ties, deals } = context;
+  const addresses = other_addresses(
+    [message.from, ...message.to].map((contact) => contact.address),
+    own,
+  );
+  const domains = new Set<string>();
+  for (const key of addresses) {
+    const at = key.indexOf('@');
+    if (at >= 0) domains.add(key.slice(at));
+  }
   const direct = new Set<string>();
   for (const page of context.pages) {
     if (
-      page.addresses.some((value) =>
-        addresses.some((address) =>
-          value.startsWith('@')
-            ? address.slice(address.lastIndexOf('@')).toLowerCase() === value.toLowerCase()
-            : same_address(value, address),
-        ),
-      )
+      page.addresses.some((value) => {
+        if (value.startsWith('@')) return domains.has(value.toLowerCase());
+        const form = same_form(value);
+        return 'key' in form && addresses.has(form.key);
+      })
     )
       direct.add(page.id);
   }

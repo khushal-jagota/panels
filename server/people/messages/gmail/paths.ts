@@ -8,3 +8,9 @@ export const gmail_reads = {
   direct: [profile, history, messages, message('*')],
   tools: [download],
 };
+
+export const send_as = {
+  method: 'GET',
+  endpoint: '/users/me/settings/sendAs',
+  query: { fields: 'sendAs(sendAsEmail,verificationStatus)' },
+} as const;

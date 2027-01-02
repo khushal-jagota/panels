@@ -56,7 +56,14 @@ A built-in script that only reads has its own list in `permissions/logic/built_i
 
 The memory ([Self-improving staff](memory.md)) is a built-in script with a switch of its own, "Learn from this account". The list of approved scripts leaves it out, so that the page shows it one time. "Off" and the choices for each tool are for agents. They do not stop the memory, and only its own switch does.
 
-People needs separate approval for each account. Its built-in script can read the Gmail profile, history, messages and attachments. Only the caller can authorize a send.
+People needs separate approval for each account. The Gmail switch must say “Let People read this account’s profile, Send As addresses and verification status, history, messages and attachments.” Only the caller can authorize a send.
+
+People excludes the person's own addresses before it matches pages or finds new contacts. Each person supplies their own list of connected accounts with People on. Switching off or disconnecting an account removes its contribution on the next read.
+
+- Gmail supplies the profile address and verified Send As addresses. People asks only for the address and verification status from Send As. It does not collect signatures or mail server settings. An address that only receives mail can be missing.
+- Linked WhatsApp supplies the account's international number. A contact's internal ID cannot supply a number.
+- The Mac marks outgoing iMessages but gives no list of the person's addresses. Its account ID is not a contact address.
+- A future personal setting can let a person enter missing addresses, for example those selected in Messages settings on the Mac. These entries stay with the person when an account goes away. There is no entry screen yet.
 
 The Gmail adapter in `server/people/messages/gmail/` reads the current mark from the profile and follows mailbox history for received and sent mail. It searches older mail by sender and recipients. Treat marks, page tokens, message IDs and file IDs as opaque. An expired mark requires a fresh history read. The adapter skips newsletters with list or bulk headers before it requests bodies. Both reads skip spam, trash and drafts before fetching bodies. When a file opens, Connections streams separate attachments into temporary files. People reads the bytes and removes the temporary file.
 
@@ -287,6 +294,8 @@ Choose a joined Mac in Connections, or on the page of self-improving staff. It i
 - **Allow names** asks for Contacts. Without it, you see addresses and group titles.
 
 [Memory](memory.md#imessage-and-apple-contacts) learns from the same connection when the person turns that on. The person can remove the app’s permissions in Privacy & Security. If the home could read messages before and macOS now refuses, the card **iMessage stopped** stands above Review, and **Allow** opens the same setup. It goes when the reading is allowed again. Nobody who allowed only names or sending gets it. The home looks at least each 15 minutes.
+
+People has a separate read approval on the iMessage connection. Its reader starts at the current position on the Mac and reads older conversations by address. It opens files on demand. A missing Mac stops the read. The caller keeps its last position. People sends text through Connections with the permissions of the caller. An accepted text without confirmed delivery stays uncertain. The adapter never retries a send.
 
 Agents use the same permission choices and Review card as WhatsApp. Each call reads a page from the Mac. The home keeps no separate history. What an agent reads can stay in its conversation.
 

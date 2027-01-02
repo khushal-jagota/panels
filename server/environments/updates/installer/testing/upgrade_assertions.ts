@@ -2503,11 +2503,31 @@ const assertions: Record<string, UpgradeAssertion> = {
       ],
     };
   },
+  ts_20270320_people_tie_kinds(tx) {
+    if (tx.get("SELECT 1 FROM sqlite_schema WHERE name='people_ties'")) {
+      const kind = JSON.stringify({ forward: 'Rents', reverse: 'Tenants', carries_messages: true });
+      tx.run(
+        "INSERT INTO people_ties(id,from_page,to_page,kind_json) VALUES ('a','p','flat',?),('b','q','flat',?)",
+        [kind, kind],
+      );
+      return {
+        read: (sql) =>
+          sql.all(
+            "SELECT t.id,k.reverse,k.carries_messages FROM people_ties t JOIN people_tie_kinds k ON k.id=t.kind_id WHERE k.id='custom:a' ORDER BY t.id",
+          ),
+        expected: ['a', 'b'].map((id) => ({ id, reverse: 'Tenants', carries_messages: 1 })),
+      };
+    }
+    return {
+      read: (sql) => sql.all('SELECT id,forward,reverse,carries_messages FROM people_tie_kinds'),
+      expected: [],
+    };
+  },
   ts_20270319_people_ties() {
     return {
       read: (sql) =>
         sql.all(
-          'SELECT id, from_page, to_page, kind_json, start_day, end_day, note FROM people_ties',
+          'SELECT id, from_page, to_page, kind_id, start_day, end_day, note FROM people_ties',
         ),
       expected: [],
     };

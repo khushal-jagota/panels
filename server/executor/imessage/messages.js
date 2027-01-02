@@ -2,7 +2,7 @@
 (function messages(request, sql, contacts, openFile, send) {
   const { action, chat, offset = 0, query = '' } = request;
   const page = 50;
-  const names = new Map((action==='send' || action==='open_media' ? [] : contacts()).map(([address, name]) => [normalize(address), name]));
+  const names = new Map((action==='send' || action==='open_media' || action==='people_file' ? [] : contacts()).map(([address, name]) => [normalize(address), name]));
   function normalize(value) {
     return value.includes('@') ? value.toLowerCase() : value.replace(/[^0-9]/g, '');
   }
@@ -23,6 +23,75 @@
     if (chat.length > 254 || !/^(?:\+[1-9][0-9]{6,14}|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,63})$/.test(chat))
       return {error:'Use an exact iMessage email, a number with + and country code, or a chat ID from list_chats.'};
     return answer(who(chat),chat,'iMessage');
+  }
+  if (action === 'people_file') {
+    const { message, file } = JSON.parse(query);
+    const [item] = sql(
+      `SELECT a.filename AS path FROM message m JOIN message_attachment_join j ON j.message_id=m.ROWID
+       JOIN attachment a ON a.ROWID=j.attachment_id WHERE m.guid=? AND a.guid=?`, [message, file]);
+    return item?.path && openFile(item.path) ? { file: item.path.split('/').pop() }
+      : { error: 'This file is unavailable. Download it in Messages on the Mac.' };
+  }
+  if (action === 'people_messages') {
+    const { after, before, rooms, participants } = JSON.parse(query);
+    if (participants) {
+      const rows = sql(
+        `SELECT c.guid AS room, h.id AS address, c.chat_identifier AS peer FROM chat c
+         LEFT JOIN chat_handle_join j ON j.chat_id=c.ROWID
+         LEFT JOIN handle h ON h.ROWID=j.handle_id`, []);
+      return { result: { rows } };
+    }
+    if (after === null) {
+      const [{ mark }] = sql('SELECT COALESCE(MAX(ROWID),0) AS mark FROM message', []);
+      return { result: { messages: [], mark: String(mark) } };
+    }
+    const contact = address => {
+      const name = names.get(normalize(address));
+      return name ? { address, name } : { address };
+    };
+    const older = Array.isArray(rooms);
+    const messages = [];
+    let cursor = Number(older ? before ?? Number.MAX_SAFE_INTEGER : after);
+    if (!Number.isSafeInteger(cursor) || cursor < 0) return { error: 'Invalid Messages position.' };
+    // A row added by sync can have an old date. Page by insertion order.
+    const items = sql(
+      `SELECT m.ROWID AS position, m.guid AS id, m.text AS original,
+        CASE WHEN m.text IS NULL THEN m.attributedBody END AS body,
+        m.date/1000000+978307200000 AS at, m.is_from_me AS mine, m.is_delivered AS sent,
+        m.thread_originator_guid AS answers, m.destination_caller_id AS own, h.id AS sender, m.handle_id AS senderId,
+        c.ROWID AS room, c.guid AS conversation, c.display_name AS title, c.chat_identifier AS peer
+       FROM message m JOIN chat_message_join j ON j.message_id=m.ROWID
+       JOIN chat c ON c.ROWID=j.chat_id LEFT JOIN handle h ON h.ROWID=m.handle_id
+       WHERE ${older ? 'c.guid IN (SELECT value FROM json_each(?)) AND' : ''} m.ROWID ${older ? '<' : '>'} ? ORDER BY m.ROWID ${older ? 'DESC' : 'ASC'} LIMIT ?`,
+      [...(older ? [JSON.stringify(rooms)] : []), cursor, page+1]);
+    for (const item of items) {
+      const group = item.conversation.includes(';+;');
+      const peers = sql(
+        `SELECT h.id AS address FROM chat_handle_join j LEFT JOIN handle h ON h.ROWID=j.handle_id
+         WHERE j.chat_id=? AND j.handle_id IS NOT ? ORDER BY h.id`,
+        [item.room, !item.mine && group ? item.senderId || 0 : 0]).map(h => h.address || '');
+      if (!group && !peers.length && item.peer) peers.push(item.peer);
+      if (messages.length === page)
+        return { result: { messages, mark: String(cursor), next: String(cursor) } };
+      cursor = item.position;
+      const own = item.own || request.account || '';
+      const sender = item.mine ? own : item.sender || (!group && peers[0]) || '';
+      const to = item.mine ? peers : [own, ...(group ? peers : [])];
+      const files = sql(
+        `SELECT a.guid AS id,a.transfer_name AS name,a.filename AS path,a.mime_type AS type,a.total_bytes AS size
+         FROM attachment a JOIN message_attachment_join j ON j.attachment_id=a.ROWID
+         WHERE j.message_id=? ORDER BY a.ROWID`, [cursor]).map(f => ({
+        id: f.id, name: f.name || f.path?.split('/').pop() || 'File',
+        type: f.type || 'application/octet-stream', size: f.size || 0,
+      }));
+      messages.push({
+        id: item.id, conversation: item.conversation, at: item.at, direction: item.mine ? 'out' : 'in',
+        from: contact(sender), to: to.map(contact), text: item.original || item.body || '', files,
+        ...(item.answers && { answers: item.answers }), ...(group && { group: item.title || peers.map(who).join(', ') }),
+        sent: !!item.sent,
+      });
+    }
+    return { result: { messages, mark: String(cursor), next: null } };
   }
   const members = new Map();
   if (action === 'list_chats' || chat) {
