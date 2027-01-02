@@ -46,7 +46,7 @@ const RERUN: WorkerErrorWords["retry"] = { label: "Rerun", busyLabel: "Rerunning
  *  the first sentence is the red line, and the cure goes under it. The fixed agent failures of
  *  `server/conversation/backends/safe_failures.ts` name their own cure. */
 function startCure(cause: string, detail: string): Pick<WorkerErrorWords, "line" | "body" | "action" | "choosesAccount"> | null {
-  if (["output_line_limit", "resume_option_unsupported", "mac_folder_refused"].includes(cause))
+  if (cause === "output_line_limit" || cause === "resume_option_unsupported")
     return { line: "This task couldn’t start.", body: [detail] };
   if (cause === "account_removed")
     return { line: detail, body: ["Choose another account, then press Restart and retry."] };

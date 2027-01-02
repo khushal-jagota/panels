@@ -10,7 +10,6 @@ import type WebSocket from 'ws';
 import { applicationRootFromEnvironment } from '../../core/config.ts';
 import { MACHINE_WORKER_APP_ENV } from '../machine/configuration.ts';
 import { mac_installation_paths } from '../machine/platform.ts';
-import { refused_folders } from '../machine/protected_folders.ts';
 import { MachineRelay } from '../relay.ts';
 import { INSTALLED_NAMES } from '../../installation/names.ts';
 import { signed_by_our_team } from '../../installation/mac_signature.ts';
@@ -20,8 +19,6 @@ import type { OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
 import {
   EXPIRED,
   INSTALL_HELPER,
-  REFUSED_FOLDERS,
-  SHOW_FOLDERS,
   SHOW_FULL_DISK_ACCESS,
   read_packet,
   write_packet,
@@ -84,31 +81,19 @@ async function other_full_disk_access(children: OwnedOneShotChildren) {
   return code === 0 ? app : undefined;
 }
 
-/** Opens a page of System Settings on the Mac. */
-const open_settings = (page: string, children: OwnedOneShotChildren) =>
-  run_command(
-    children,
-    ['/usr/bin/open', `x-apple.systempreferences:com.apple.preference.security?${page}`],
-    SYSTEM,
-    { limit_seconds: 10 },
-  );
-
 const SETUP = new Set(['status', 'disk', 'contacts', 'automation']);
 /** Answers one request of the home. */
 export async function answer_home(
   request: Request,
   bytes: Buffer,
   children: OwnedOneShotChildren,
-  updates: string,
 ): Promise<Packet> {
-  if (request.action === SHOW_FOLDERS) await open_settings('Privacy_FilesAndFolders', children);
-  if ([REFUSED_FOLDERS, SHOW_FOLDERS].includes(request.action))
-    return { body: { folders: await refused_folders(updates) } };
   if (request.action === INSTALL_HELPER) return install_helper(bytes, children);
   const app = messages_app();
   if (!app) return { body: { error: unavailable } };
   if (request.action === SHOW_FULL_DISK_ACCESS) {
-    await open_settings('Privacy_AllFiles', children);
+    const page = 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles';
+    await run_command(children, ['/usr/bin/open', page], SYSTEM, { limit_seconds: 10 });
     request = { action: 'status' };
   }
   if (!SETUP.has(request.action)) return call_helper(app, children, request, bytes);

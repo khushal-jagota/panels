@@ -131,9 +131,6 @@ describe("a Worker step opener", () => {
       body: [unsupported],
       warn: null, retry: { label: "Restart and retry", busyLabel: "Restarting…", request: {} },
     });
-    const folder = "macOS did not let Regular Staff open the working folder. On the Mac, open System Settings → Privacy & Security → Files and Folders and allow it. Then try again.";
-    expect(workerErrorWords(`could not start (mac_folder_refused): ${folder}`, [], "Mac 1").body).toEqual([folder]);
-    expect(workerErrorWords(`The recovery prompt was refused (backend_did_not_start). ${folder}`, [], "Mac 1").body).toEqual(["macOS did not let Regular Staff open the working folder."]);
     expect(workerErrorWords(`the resume opener was refused (backend_did_not_start): ${lineLimit}`, [], "Mac 1")).toEqual({
       line: "This task is stuck.",
       body: ["It was interrupted, and it could not pick up its work again.", lineLimit],

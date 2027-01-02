@@ -492,12 +492,7 @@ export class MachineHostService {
             this.one_shot_children,
             async (asked, bytes) => {
               const had_helper = messages_app() !== null;
-              const answer = await answer_home(
-                asked,
-                bytes,
-                this.one_shot_children,
-                join(configuration.paths.root, 'updates'),
-              );
+              const answer = await answer_home(asked, bytes, this.one_shot_children);
               if (!had_helper && messages_app()) this.lease.wake();
               return answer;
             },

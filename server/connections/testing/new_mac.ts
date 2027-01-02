@@ -25,9 +25,6 @@ export async function check_helper_on_a_new_mac(
   const look = async () => (await macs.ask(machine_id, { action: 'status' })).body;
   const waits = [{ machine_id, name, is_away: false, needs_helper: true }];
   expect(macs.list()).toEqual(waits);
-  // The page of this Mac asks for the folders, and that question brings no helper.
-  expect((await macs.ask(machine_id, { action: 'folders' })).body.folders).toEqual([]);
-  expect(download).not.toHaveBeenCalled();
 
   const quiet = vi.spyOn(console, 'warn').mockImplementation(() => {});
   download.mockRejectedValueOnce(new UpdateProviderUnavailable('offline'));

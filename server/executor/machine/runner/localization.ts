@@ -28,8 +28,6 @@ import {
 } from '../../../conversation/contracts.ts';
 import type { ChildReference, StartRun } from '../../wire.generated.ts';
 import { safe_component } from '../files.ts';
-import { open_working_folder } from '../protected_folders.ts';
-import { MAC_FOLDER_REFUSED_REASON } from '../../../conversation/backends/safe_failures.ts';
 import {
   EXECUTOR_ROOT_ENV,
   EXECUTOR_CHILD_ID_ENV,
@@ -120,16 +118,12 @@ async function mapped_workspace(
     }
     if (!(await stat(workspace)).isDirectory())
       throw new Error('mapped workspace is not a directory');
-    await open_working_folder(workspace, options.workspace_home);
     if (resolved.workspace_path_policy === WorkspacePathPolicy.executor_default)
       within(resolve_path_sync(options.paths.root, { strict: true }), workspace);
     return workspace;
   } catch (error) {
     if (error instanceof ServerLifecycleError) throw error;
-    const reason = workspace_failure(error);
-    throw new BackendSpawnFailed(
-      reason === MAC_FOLDER_REFUSED_REASON ? reason : `Workspace unavailable: ${reason}`,
-    );
+    throw new BackendSpawnFailed(`Workspace unavailable: ${workspace_failure(error)}`);
   }
 }
 type LocalizationOptions = MachineNativeChildrenOptions &
