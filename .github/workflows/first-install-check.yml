@@ -34,7 +34,18 @@ jobs:
             server/installation server/environments/release \
             server/executor/machine/runtime server/platform_runtime \
             desktop/src/installation_names.ts scripts/regular_staff_install.py \
-            .github/workflows/first-install-check.yml .github/workflows/typescript-first-install.yml || status=$?
+            .github/workflows/first-install-check.yml .github/workflows/typescript-first-install.yml \
+            ':(exclude)*.test.ts' ':(exclude)*_test.py' || status=$?
+
+          # Git exclusions also remove explicit paths, so compare the tests run on staging separately.
+          if [ "$status" = 0 ]; then
+            git diff --quiet HEAD^1 HEAD -- \
+              scripts/regular_staff_install_test.py desktop/src/this_computer/setup.test.cjs \
+              server/machines/removal.test.ts server/ticket_workspaces/filesystem.test.ts \
+              server/installation/names.test.ts server/installation/home_control.test.ts \
+              server/executor/machine/runtime/machine_service.test.ts server/executor/machine/runtime/supervisor.test.ts \
+              server/executor/machine/server_move/runner.test.ts server/environments/updates/installer/safety.test.ts || status=$?
+          fi
           case "$status" in
             0) needed=false; echo 'This change does not touch the first install, so nothing is installed.' >> "$GITHUB_STEP_SUMMARY" ;;
             1) needed=true ;;
