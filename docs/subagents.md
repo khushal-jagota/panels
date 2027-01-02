@@ -12,7 +12,7 @@ A Worker, a Manager or The Boss runs `staff subagent start` with a program, a ti
 - **Its memory stays.** `staff subagent message` reaches it during its work. After a report the same command lets it go on. A program that takes no message during a turn gets it after the turn.
 - **A background task in the chat of the agent that asked.** So the web and the iPhone show it as they show every sub-agent, with its model before the title.
 
-An agent can have three at work at the same time. `staff subagent list` shows those and the last ten that started, and it says how many older ones it leaves out.
+`staff subagent list` shows those and the last ten that started, and it says how many older ones it leaves out.
 
 ## What it can do
 

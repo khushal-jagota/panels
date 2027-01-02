@@ -1,3 +1,4 @@
+import type { ScriptAgent } from '../agent_identity/scripts.ts';
 import type { Principal } from '../core/contracts.ts';
 import type { Observation, OutputMeasure } from '../measures/contracts.ts';
 import type { CandidateDatasetResult, OutputDataset } from '../datasets/contracts.ts';
@@ -119,6 +120,7 @@ export interface SourceRunDetail {
   test_dataset_results: NumericJSON<CandidateDatasetResult[]> | null;
 }
 export interface RunAdmission {
+  agent?: ScriptAgent;
   run: SourceRun;
   script_text: string;
   previous: Observation[];

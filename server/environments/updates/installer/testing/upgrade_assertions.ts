@@ -1023,7 +1023,7 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { tickets: 0 },
     };
   },
-  ts_20270313_message_history(tx) {
+  ts_20270314_message_history(tx) {
     const present = tx.get("SELECT 1 FROM sqlite_schema WHERE name='messages'");
     if (present) {
       tx.run(`INSERT INTO messages(message_id,recipient_kind,recipient_id,target,state,attempt_id,payload)
@@ -1041,6 +1041,31 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: present
         ? [[{ state: 'discarded' }], [{ state: 'waiting', error_reason: null }]]
         : [[], []],
+    };
+  },
+  ts_20270313_worker_type_accounts(tx) {
+    if (!tx.get("SELECT 1 FROM sqlite_schema WHERE name='agent_accounts'"))
+      return {
+        read: (sql) =>
+          sql.all(
+            "SELECT worker_type FROM worker_types WHERE json_extract(definition_json,'$.profile.default_backend') IS NOT NULL AND json_extract(definition_json,'$.profile.default_account_id') IS NULL",
+          ),
+        expected: [],
+      };
+    tx.run(`INSERT INTO agent_accounts(account_id,backend_key,name,owner_kind,owner_id,is_default,created_at)
+      VALUES ('nursery_work','nursery','Work','person','owner',1,1)`);
+    for (const [name, profile] of Object.entries({
+      nursery_a: { default_backend: 'nursery' },
+      nursery_b: { default_backend: 'nursery', default_account_id: 'nursery_other' },
+      nursery_c: { default_backend: 'farm' },
+    }))
+      tx.run('INSERT INTO worker_types VALUES(?,999,?,1)', [name, JSON.stringify({ profile })]);
+    return {
+      read: (sql) =>
+        sql.all(
+          "SELECT json_extract(definition_json,'$.profile.default_account_id') AS account FROM worker_types WHERE worker_type IN ('nursery_a','nursery_b','nursery_c') ORDER BY worker_type",
+        ),
+      expected: ['nursery_work', 'nursery_other', 'farm'].map((account) => ({ account })),
     };
   },
   ts_20270312_schedule_accounts(tx) {

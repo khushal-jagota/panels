@@ -109,7 +109,7 @@ function pickerBackends(input: ModelPickerInput, switchable: boolean): ModelPick
   const order = new Set(input.drivers?.map(driver => driver.driver_kind));
   for (const key of available) order.add(key);
   return [...order].filter(key => available.has(key)).flatMap(key => cards.filter(card => card.backend_key === key).map(card => ({
-    key: card.account_id, program: key, name: card.account_name ?? pickerLabel(key, input), account: card.account_name,
+    key: card.account_id, program: key, name: [pickerLabel(key, input), card.account_name].filter(Boolean).join(" "), account: card.account_name,
     ...(card.account_name === null ? {} : {
       detail: accountDetail(card),
       email: card.readiness.selectable ? accountEmail(card.identity?.account_label, [card.account_name]) : undefined

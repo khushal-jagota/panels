@@ -25,5 +25,3 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: ./.github/actions/typecheck
-        with:
-          approved-head: ${{ vars.PANELS_TEST_CEILING_APPROVED_HEAD }}

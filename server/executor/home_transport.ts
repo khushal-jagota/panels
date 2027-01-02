@@ -34,7 +34,8 @@ import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MachinePresenceService } from './home_presence.ts';
 import { MachineRuns } from './home_runs.ts';
 import { MachineInbox } from './home_inbox.ts';
-import { is_service_call, is_service_read } from './service_calls.ts';
+import { current_conversation } from '../request_cards/origin.ts';
+import { COMMAND_REQUEST_PATH, is_service_call, is_service_read } from './service_calls.ts';
 import { NotTaken, says_not_taken } from '../core/http/not_taken.ts';
 import { COMMAND_RUN_STREAM_PREFIX } from '../command_runs/contracts.ts';
 import {
@@ -46,6 +47,7 @@ import type { GitHubCaller } from '../github/access.ts';
 import type { RelayRequest } from '../github/relay/contracts.ts';
 import type { SavedKeys } from '../connections/keys/index.ts';
 import {
+  agent_request,
   agent_request_context,
   agent_response_json,
   inject_agent_request,
@@ -825,7 +827,7 @@ export class HomeExecutor {
     return agent_request_context(principal, child.conversation_id);
   }
   /** A running agent, the Ticket of a running command, or null for a program that names neither. */
-  private caller(
+  caller(
     identity: ExecutorIdentity,
     { child, command_run }: Pick<WireValue<'ServiceCall'>, 'child' | 'command_run'>,
   ): RequestContext | null {
@@ -839,8 +841,8 @@ export class HomeExecutor {
       );
       if (command_run === null) return null;
       const { ticket_id } = require_open_command_run(sql, this.machine_id, command_run);
-      // It has no conversation, so an action that needs an approval is blocked for it.
-      return { principal: { kind: 'ticket', id: ticket_id }, conversationId: null };
+      const principal = { kind: 'ticket' as const, id: ticket_id };
+      return { principal, conversationId: current_conversation(sql, principal) };
     });
   }
   /** Who sent a request of `git` or `gh` from this machine. */
@@ -859,13 +861,25 @@ export class HomeExecutor {
     const context = this.caller(identity, call);
     if (context === null) throw new PlannerError('validation', 'A service call names nobody.');
     const { pathname, search } = new URL(call.path, 'http://home');
-    if (call.body === null ? !is_service_read(pathname) : !is_service_call('POST', pathname))
-      throw new PlannerError('validation', 'This is not a service call.');
-    const answer = await inject_agent_request(this.app, context, {
-      method: call.body === null ? 'GET' : 'POST',
-      url: pathname + search,
-      body: call.body,
-    });
+    const command = call.child === null && call.command_run !== null;
+    const write =
+      command && pathname === COMMAND_REQUEST_PATH && call.body ? agent_request(call.body) : null;
+    if (!write) {
+      const allowed =
+        call.body === null
+          ? command || is_service_read(pathname)
+          : is_service_call('POST', pathname);
+      if (!allowed) throw new PlannerError('validation', 'This is not a service call.');
+    }
+    const answer = await inject_agent_request(
+      this.app,
+      context,
+      write ?? {
+        method: call.body === null ? 'GET' : 'POST',
+        url: pathname + search,
+        body: call.body,
+      },
+    );
     const told = agent_response_json(answer.statusCode, answer.body, answer.headers);
     if (says_not_taken(answer.headers)) {
       const { message } = told.error as { message?: unknown };

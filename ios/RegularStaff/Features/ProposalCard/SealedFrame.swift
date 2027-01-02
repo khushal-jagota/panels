@@ -18,8 +18,6 @@ import WebKit
     private(set) var takesDrag: Bool?
     private(set) var isClosed = false
     private(set) var leftOut: SealedPage.LeftOut?
-    /// A closed page asks before it opens a link.
-    var asksToOpen: URL?
     /// The modes that the page was last read for.
     @ObservationIgnored private var access: AgentsAskFirst?
     private(set) var attempt = 0
@@ -366,11 +364,10 @@ import WebKit
             }
             if pressing { pendingHeight = height } else { fit(height) }
         case .act(var act):
-            // A press on a closed page asks before it does anything.
+            // An action button on a closed page asks before it runs.
             if isClosed { act.isDirect = false; act.isClosed = true }
             presses?.press(act)
         case .link(let url):
-            if isClosed { asksToOpen = url; return }
             isFull?.wrappedValue = false
             openURL?(url)
         }

@@ -27,7 +27,7 @@ export const COMMAND_RUNS_DIRECTORY = 'command-runs';
 export const COMMAND_CONTEXT_ENVIRONMENT = 'REGULAR_STAFF_COMMAND_CONTEXT';
 /**
  * The read that `staff credential read` sends to its machine's gateway. Only a running command's
- * read of this path goes on to the home, and nothing else from a command does.
+ * read of this path can request a declared credential.
  */
 export const COMMAND_RUN_CREDENTIAL_READ_PATH = '/api/command-runs/credential';
 /** The result carries standard output up to this many bytes of JSON text. */

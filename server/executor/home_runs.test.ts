@@ -1411,7 +1411,7 @@ async function home_with_a_mac(restarted?: { database: Database; clock_skew: num
       return ticket;
     },
     start(ticket_id: string) {
-      // The line of starts is not under test here, and its pause would hold the second start.
+      // This fixture exercises delivery independently of start order.
       Object.assign(f.core.start_admission, { try_start: () => true, transfer: () => true });
       return start_ready_worker_step(ticket_id, step_options);
     },
@@ -1419,7 +1419,7 @@ async function home_with_a_mac(restarted?: { database: Database; clock_skew: num
 }
 
 // Risk: starts that wait in the mailbox lose their places in an absence, new ones take them and
-// wait behind the old ones for ever, or all waiting decisions of the User start at the same time.
+// wait behind the old ones for ever, or decisions lose priority on return.
 // Only the real mailbox, presence and runs show the order after a return.
 test('after an absence, starts with a turn go first, then his decisions, then automatic work', async () => {
   for (const home_restarts of [false, true]) {
@@ -1482,11 +1482,11 @@ test('after an absence, starts with a turn go first, then his decisions, then au
         mac = await mac.restart_home();
         mover = mac.mover();
       }
-      // The return gives the free places to others before the Mac fetches a command.
+      // All waiting starts can reach the mailbox before the Mac fetches a command.
       await mac.lease();
       await passes(3);
       // Also his decisions, because they waited for the Mac.
-      expect(waiting()).toBeLessThanOrEqual(3);
+      await vi.waitFor(() => expect(waiting()).toBe(6), 10_000);
       /** The kinds of programs that the Mac started after its return, in order. */
       const order = () =>
         mac.started_programs.slice(home_restarts ? 0 : 1).map((id) => {
@@ -1505,7 +1505,7 @@ test('after an absence, starts with a turn go first, then his decisions, then au
         expect(order()).toHaveLength(6);
       }, 20_000);
       expect(order()).toEqual(['placed', 'placed', 'decided', 'decided', 'automatic', 'automatic']);
-      // While the Mac is there, his decision does not wait for the pause after another start.
+      // While the Mac is online, both starts go in one pass.
       ticket('automatic');
       ticket('decided now', Math.ceil(mac.now_ms() / 1000));
       await passes(1);
