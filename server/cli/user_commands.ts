@@ -234,27 +234,10 @@ export const USER_COMMANDS: readonly UserCommand[] = [
     }),
   },
   {
-    path: 'account default',
-    description: 'Make an account the default of its agent program.',
-    inputs: [PROGRAM(), NAMED()],
-    request: async (inv, v) => ({
-      method: 'PATCH',
-      path: await account_path(inv, v),
-      body: { is_default: true },
-    }),
-  },
-  {
     path: 'account remove',
     description: 'Remove an account of an agent program and sign it out on each machine.',
-    inputs: [
-      PROGRAM(),
-      NAMED(),
-      may('new_default', '--new-default <NAME>', 'The next default, if this one is the default.'),
-    ],
-    request: async (inv, v) =>
-      post((await account_path(inv, v)) + '/remove', {
-        new_default: v.new_default == null ? null : await account(inv, v.program, v.new_default),
-      }),
+    inputs: [PROGRAM(), NAMED()],
+    request: async (inv, v) => post((await account_path(inv, v)) + '/remove', {}),
   },
   {
     path: 'account close-notice',

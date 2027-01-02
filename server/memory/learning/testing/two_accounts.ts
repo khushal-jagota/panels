@@ -247,7 +247,7 @@ echo '${
             database,
             conversations: { force_stop: async () => {} } as unknown as ConversationSystem,
           },
-          { account_id: work, new_default: backend_key, principal: OWNER, now: 5 },
+          { account_id: work, principal: OWNER, now: 5 },
         );
       announce();
     },

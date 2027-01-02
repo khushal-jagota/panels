@@ -151,15 +151,14 @@ describe("one row for each account", () => {
 });
 
 it("says only what a removal really does", () => {
-  const nothing: AccountUse = { running_agents: [], managers: [], open_ticket_count: 0, reviewing_agent_count: 0, new_default_choices: [], can_sign_out: true };
+  const nothing: AccountUse = { running_agents: [], managers: [], open_ticket_count: 0, reviewing_agent_count: 0, can_sign_out: true };
   const said = (use: Partial<AccountUse>) => removalLines({ ...nothing, ...use }).map(line => [line.strong, line.text].filter(Boolean).join(" "));
   expect(said({ running_agents: [{ title: "Fix the invoice export" }, { title: "Research" }], managers: [{ title: "Research" }], open_ticket_count: 3,
-    reviewing_agent_count: 1, new_default_choices: [{ account_id: "claude", name: "Personal" }] })).toEqual([
+    reviewing_agent_count: 1 })).toEqual([
     "Its 2 running agents stop at once: Fix the invoice export and Research.",
     "Research, 3 tasks and 1 reviewing agent use this account and cannot start until you choose another.",
     "Old conversations stay readable. Their text stays on the machine.",
-    "Its login and settings are deleted.",
-    "Personal becomes the default."]);
+    "Its login and settings are deleted."]);
   expect(said({ managers: [{ title: "Research" }], open_ticket_count: 3, schedule_count: 1, reviewing_agent_count: 1 })[0]).toBe(
     "Research, 3 tasks, 1 schedule and 1 reviewing agent use this account and cannot start until you choose another.");
   expect(said({ can_sign_out: false })).toEqual(["Old conversations stay readable. Their text stays on the machine.",

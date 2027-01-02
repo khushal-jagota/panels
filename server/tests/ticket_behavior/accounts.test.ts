@@ -59,13 +59,12 @@ test('a Ticket runs on its account, and a start or turn that the account ends sa
   });
   world.take();
 
-  // A change to the program default leaves the saved Worker type and its Workers on their account.
+  // A program-wide default cannot override the account of the Worker type.
   const plain = await create();
   await world.settle();
   expect(world.started_on(plain)).toEqual([null]);
   expect(await world.ticket(plain)).toMatchObject({ employee_account_id: 'codex' });
-  expect((await owner.make_default_account(work)).status).toBe(200);
-  expect((await owner.make_default_account(team)).status).toBe(200);
+  expect((await owner.make_default_account(work)).status).toBe(400);
   const later = await create();
   await world.settle();
   expect(world.started_on(later)).toEqual([null]);
@@ -118,7 +117,6 @@ test('a Ticket runs on its account, and a start or turn that the account ends sa
   world.take();
 
   // A removal stops the agent that runs. The Ticket does not wait in silence.
-  expect((await owner.make_default_account('codex')).status).toBe(200);
   expect(await world.ticket(ticket)).toMatchObject({ agent_state: 'working' });
   expect(await world.remove_running_account(team)).toMatchObject({ status: 200, body: {} });
   await refused('could not start (account_removed): The account "Team 2" was removed.');

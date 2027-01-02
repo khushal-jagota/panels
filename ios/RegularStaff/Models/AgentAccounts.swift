@@ -65,20 +65,16 @@ struct AgentAccounts: Decodable, Sendable {
 /// What a removal does, from `GET /api/agent-accounts/ID/use`.
 struct AccountUse: Decodable, Sendable {
     struct Named: Decodable, Sendable { let title: String }
-    struct Choice: Decodable, Sendable, Equatable, Identifiable { let accountId: String; let name: String; var id: String { accountId } }
     let runningAgents: [Named]
     let managers: [Named]
     let openTicketCount: Int
     let reviewingAgentCount: Int
-    /// Empty if the account is not the default. A person chooses only when there is more than one.
-    let newDefaultChoices: [Choice]
     var canSignOut: Bool? = nil
     /// Older homes omit it.
     var signOutWarning: String? = nil
     /// Older homes omit it.
     var scheduleCount: Int? = nil
 
-    var needsChoice: Bool { newDefaultChoices.count > 1 }
     var stops: (bold: String, names: String)? {
         guard !runningAgents.isEmpty else { return nil }
         let count = runningAgents.count
@@ -117,12 +113,9 @@ extension APIClient {
     func renameAccount(_ id: String, name: String) async throws {
         try await accountWrite("/\(id)", method: "PATCH", body: ["name": name])
     }
-    func makeDefaultAccount(_ id: String) async throws {
-        try await accountWrite("/\(id)", method: "PATCH", body: ["is_default": true])
-    }
     /// A second call for a removed account changes nothing and succeeds.
-    func removeAccount(_ id: String, newDefault: String?) async throws {
-        try await accountWrite("/\(id)/remove", body: newDefault.map { ["new_default": $0] } ?? [:])
+    func removeAccount(_ id: String) async throws {
+        try await accountWrite("/\(id)/remove", body: [String: String]())
     }
     func closeRemovalNotice(_ id: String) async throws {
         try await accountWrite("/removal-notices/\(id)/close", body: [String: String]())
