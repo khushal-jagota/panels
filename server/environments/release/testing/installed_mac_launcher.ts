@@ -52,6 +52,31 @@ async function inspect(app: string) {
 }
 type Signature = Awaited<ReturnType<typeof inspect>>;
 
+/** The test signature in place of the real one. A program that runs goes on from its old file. */
+export async function give_test_signature(app: string, original?: Signature): Promise<void> {
+  original ??= await inspect(app);
+  const temporary = await mkdtemp(join(dirname(app), '.qualification-'));
+  try {
+    const adapted = join(temporary, basename(app));
+    await run('/usr/bin/ditto', [app, adapted]);
+    await run('/usr/bin/codesign', [
+      '--force',
+      '--sign',
+      '-',
+      '--identifier',
+      original.id,
+      adapted,
+    ]);
+    const signature = await inspect(adapted);
+    assert.equal(signature.adhoc, true);
+    assert.equal(signature.code_sha256, original.code_sha256);
+    assert.equal(signature.info_sha256, original.info_sha256);
+    exchange_names(adapted, app);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+}
+
 export async function installed_mac_launcher(
   base: string,
   /** An update can give the app and the program folder new names. */
@@ -101,26 +126,7 @@ export async function installed_mac_launcher(
     );
   await save();
   if (mode === 'ad-hoc' && !original.adhoc) {
-    const temporary = await mkdtemp(join(dirname(paths.app), '.qualification-'));
-    try {
-      const adapted = join(temporary, basename(paths.app));
-      await run('/usr/bin/ditto', [paths.app, adapted]);
-      await run('/usr/bin/codesign', [
-        '--force',
-        '--sign',
-        '-',
-        '--identifier',
-        original.id,
-        adapted,
-      ]);
-      const signature = await inspect(adapted);
-      assert.equal(signature.adhoc, true);
-      assert.equal(signature.code_sha256, original.code_sha256);
-      assert.equal(signature.info_sha256, original.info_sha256);
-      exchange_names(adapted, paths.app);
-    } finally {
-      await rm(temporary, { recursive: true, force: true });
-    }
+    await give_test_signature(paths.app, original);
   }
   const joined = await inspect(paths.app);
   evidence.joined = joined;

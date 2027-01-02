@@ -40,7 +40,11 @@ import { accepted_lease } from '../../environments/linux_executor/logic/lease.ts
 import { earlier_executor_link_socket_path } from '../../core/http/executor_link.ts';
 import { credential_path, write_credential } from '../../executor/credential_file.ts';
 import { mac_installation_paths } from '../../executor/machine/platform.ts';
-import { installed_mac_launcher } from '../../environments/release/testing/installed_mac_launcher.ts';
+import {
+  give_test_signature,
+  installed_mac_launcher,
+} from '../../environments/release/testing/installed_mac_launcher.ts';
+import { MACHINE_WORKER_APP_ENV } from '../../executor/machine/configuration.ts';
 import { update_inside_the_app } from '../../environments/release/testing/update_before.ts';
 import { digest_machine_build } from '../../environments/release/machine_identity.ts';
 import { finish_home_setup } from '../../environments/release/testing/finish_home_setup.ts';
@@ -1544,6 +1548,16 @@ try {
     // The public update checks the real signature, so the one of the test comes after it.
     const launcher = system === 'darwin' ? await installed_mac_launcher(base, mac_now) : undefined;
     if (through && system === 'darwin') app_before = await digest_machine_build(mac_now().app);
+    if (through && system === 'darwin' && process.env.MAC_LAUNCHER_QUALIFICATION === 'ad-hoc') {
+      // An update compares the signer of this program too, and the build of this test has no team.
+      const program = await run('home-worker-program', [
+        ...['plutil', '-extract', 'EnvironmentVariables.' + MACHINE_WORKER_APP_ENV, 'raw'],
+        join(root, 'agents', service + '.machine.plist'),
+      ]);
+      await give_test_signature(dirname(dirname(dirname(program.trim()))));
+      report.signatures =
+        'The installed programs got the test signature after the public update. This test does not show an update between two releases with our real signature.';
+    }
     const old_names =
       current_candidate &&
       !chosen &&
@@ -1644,7 +1658,6 @@ try {
       },
     });
     await launcher?.verify_current();
-    helper?.finish();
     if (!chosen) await refuse_duplicate();
     // A manual replay can target two releases that predate the second name.
     if (current_candidate) await check_staff();
@@ -1655,6 +1668,18 @@ try {
       await check_place(false, ticket_folder);
       await turns_after_the_move(url, joined_id, 'workspace-after-hang');
     } else if (old_names) await home_goes_back_and_moves_again(ticket_folder, joined_id);
+    if (through && old_names)
+      for (const step of [
+        'home_move',
+        'home_way_back_first',
+        'move_hang',
+        'move_power',
+        'home_way_back_at_the_end',
+        'move_again',
+      ])
+        assert.ok(report[step], `The test left out ${step}`);
+    // All its checks are in the evidence already, so a wrong one stops no other step.
+    helper?.finish();
   } else {
     const workspace = join(base, 'conversation-workspace');
     await mkdir(workspace, { mode: 0o700 });
