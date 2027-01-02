@@ -1,0 +1,37 @@
+# Lists on the screen
+
+How a value of a page shows and how a person changes it. The table, the board and the calendar view of a list come next, in the same module. What a page, a field and a value are stands in [Pages and lists](notebook.md).
+
+**No screen uses it yet.**
+
+## One value
+
+`FieldValue` shows one field of one page and lets a person change it. A page shows its facts with it, and a list shows its cells with it.
+
+| It gets | What it is |
+|---|---|
+| `pageId`, `field`, `value` | As the home gives them. An empty field has no value |
+| `place` | `fact` beside its name on a page, `line` with the name of the field before it, or `table` |
+| `host` | What the place around it knows: how to send a change, and the names of things. The same one serves all values of a screen |
+| `label` | For a screen reader, such as "Stage of Joey Tan" |
+| `readOnly` | For a page in the Bin and for an older version |
+
+- **Words, numbers, money, mail and phone** open a field in place. Enter or a press elsewhere takes the words, and Escape leaves the value as it was.
+- **A date** opens the small month, which also takes typed dates. **A choice** opens a menu that finds and adds. **A check** changes with one press.
+- **A link** opens the thing. A press beside it opens a menu that finds things by name. If the field is narrowed to a list, the menu can make a new page there. A right click on a link opens it or takes it out.
+- **A value that does not fit its type** shows as it was written.
+- **A field that nobody can change here** only shows. That is a field without a writer, a date of a linked event, or a value that its part does not give for a change.
+
+## A change
+
+- **It shows in the first frame.** `meaning_of` in `server/shared/field_types.ts` reads the typed words, and the home uses the same function. The value stays until the home gives another one than before.
+- **What is new goes in the same act.** That is the choice or the page that the value takes. If another part writes the value, the new page goes first, in a call of its own.
+- **If the writer stops the change, the value asks in its place.** It shows the choices of the writer, or why the change did not go in. Typed words stay until the person decides. The question takes the focus only from the value itself, so it disturbs nobody who types elsewhere. Until there is an answer, the value has a ring, and a press opens the question again.
+
+## Code
+
+- `web/src/lib/lists/`: the module. Import only its `index.ts`.
+- `contracts.ts`: what the place around it hands in.
+- `valueEdit.svelte.ts`: one change from the press until the home has it.
+
+_Last verified: 2027-01-02._

@@ -29,6 +29,7 @@ Regular Staff is the workspace where the owner directs agents, reviews what they
 - [The setup of a new home](home-setup.md): how a home knows that it is new, and the step "Choose your agents".
 - [Design](design.md): visual principles and the shared page kit.
 - [Pages and lists](notebook.md): the tree of pages, labels, lists with their fields and views, and the calls for them.
+- [Lists on the screen](lists-on-the-screen.md): how a value shows and how a person changes it.
 - [The text of a page](page-text.md): what a page of the notebook can hold, and its Markdown.
 - [Live screens](live-updates.md): why an open screen moves after a write.
 - [Your month, wrapped](wrapped.md): the page that looks back at a month, and how it stays true.
