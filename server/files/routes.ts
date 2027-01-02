@@ -61,6 +61,7 @@ import {
 } from './contracts.ts';
 const REUSE_MEMORY_BOUND_BYTES = 2 * 1024 * 1024;
 const ETAG_CACHE_LIMIT = 512;
+const ETAG_CACHE_SETTLE_MS = 2_000;
 const etag_cache = new Map<string, string>();
 function remember_etag(key: string, etag: string): void {
   if (etag_cache.has(key)) etag_cache.delete(key);
@@ -101,16 +102,22 @@ async function serve(
     let modified = '';
     let original_etag: string | undefined;
     let cache_key: string | null = null;
+    let cacheable = false;
     const handle = await open(file, 'r');
     try {
+      const read_started_ms = Date.now();
       const info = await handle.stat();
       stat_size = info.size;
       modified = info.mtime.toUTCString();
       // A compressed answer has no length, and the Mac app reads this before it loads a page early.
       reply.headers(bothNames({ 'x-regular-staff-file-bytes': info.size }));
       if (info.size <= REUSE_MEMORY_BOUND_BYTES) {
+        // Cache tags only once the file's last change is clearly older than this read so a same-size
+        // rewrite within one filesystem timestamp tick can never serve a stale ETag.
+        const settled =
+          read_started_ms - Math.max(info.mtimeMs, info.ctimeMs) >= ETAG_CACHE_SETTLE_MS;
         cache_key = `${file}\0${info.dev}\0${info.ino}\0${info.size}\0${info.mtimeMs}\0${info.ctimeMs}`;
-        original_etag = etag_cache.get(cache_key);
+        original_etag = settled ? etag_cache.get(cache_key) : undefined;
         const named = request.headers['if-none-match'];
         let skip_read = false;
         if (original_etag !== undefined) {
@@ -153,7 +160,18 @@ async function serve(
             if (!read.bytesRead) break;
             length += read.bytesRead;
           }
-          if (length <= REUSE_MEMORY_BOUND_BYTES) body = bytes.subarray(0, length);
+          if (length <= REUSE_MEMORY_BOUND_BYTES) {
+            body = bytes.subarray(0, length);
+            if (settled && length === info.size) {
+              const after = await handle.stat();
+              cacheable =
+                after.dev === info.dev &&
+                after.ino === info.ino &&
+                after.size === info.size &&
+                after.mtimeMs === info.mtimeMs &&
+                after.ctimeMs === info.ctimeMs;
+            }
+          }
         }
       }
     } finally {
@@ -162,7 +180,7 @@ async function serve(
     if (body !== null || (original_etag !== undefined && request.method === 'HEAD')) {
       if (original_etag === undefined || (body !== null && length !== stat_size)) {
         original_etag = '"' + createHash('sha256').update(body!).digest('hex') + '"';
-        if (cache_key !== null && body !== null && length === stat_size)
+        if (cacheable && cache_key !== null && body !== null)
           remember_etag(cache_key, original_etag);
       }
       reply.header('content-type', contentType);
