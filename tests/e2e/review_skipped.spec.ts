@@ -356,8 +356,8 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ ser
   // Risk: the answers of one message end the other one too, or its card says that another device ended it.
   // The answers of large HTML go with the reply box. A small form has its own Send.
   const form = (name: string, height = 0) => `${name}?\n\n<div style="min-height:${height}px"><form data-answers><label><input type="checkbox" name="${name}" value="Yes">Yes</label><label><input type="checkbox" name="${name} later" value="Yes">Later</label></form></div>`;
-  await connectedMessage(server, conversation, ticketPrincipal(ticket), form('Ferns'));
-  await connectedMessage(server, conversation, ticketPrincipal(ticket), form('Mosses', 400));
+  await connectedMessage(server, conversation, ticketPrincipal(ticket), form('Ferns', 480));
+  await connectedMessage(server, conversation, ticketPrincipal(ticket), form('Mosses', 481));
   await startReviewNew(page);
   await inOneCard('Ferns?', 'Mosses?');
   const mosses = messages.filter({ hasText: 'Mosses?' }), ferns = messages.filter({ hasText: 'Ferns?' });
@@ -385,7 +385,7 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ ser
   await expect(final).toHaveText('All clear. Nothing to review.');
 
   // One answer must survive a reload without clearing a second form of the same message.
-  await connectedMessage(server, conversation, ticketPrincipal(ticket), form('Soil') + '\n\n' + 'Garden notes.\n\n'.repeat(40) + form('Water', 400));
+  await connectedMessage(server, conversation, ticketPrincipal(ticket), form('Soil') + '\n\n' + 'Garden notes.\n\n'.repeat(40) + form('Water', 481));
   await startReviewNew(page);
   const pages = cards.locator('[data-chat-page]');
   await pages.first().frameLocator('iframe').getByLabel('Yes').check();

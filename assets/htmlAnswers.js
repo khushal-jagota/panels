@@ -62,7 +62,7 @@
     const fresh = buttons.filter((one) => !seen.has(one));
     if (!fresh.length) return;
     const probe = document.body.appendChild(document.createElement("i"));
-    const ours = ["--fill", "--button-primary-fill"].map((name) => {
+    const ours = ["--fill", "--surface-selected"].map((name) => {
       probe.style.backgroundColor = `var(${name})`;
       return getComputedStyle(probe).backgroundColor;
     });

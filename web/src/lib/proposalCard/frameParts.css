@@ -82,8 +82,8 @@ form[data-answers] button[name] {
   color: var(--text);
 }
 form[data-answers] button[name][aria-pressed="true"] {
-  background: var(--button-primary-fill);
-  color: var(--on-strong);
+  background: var(--surface-selected);
+  color: var(--strong);
 }
 /* A page can give its buttons a fill of its own. The ring still says which one is chosen. */
 form[data-answers] button[name][aria-pressed="true"]:not(:focus-visible) {
@@ -125,10 +125,6 @@ form[data-answers] button[name]:where(:not([class], [style], [class] > *, [style
     border-radius: 50%;
     background: var(--field);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--quiet) 55%, transparent);
-  }
-  &[aria-pressed="true"] {
-    background: var(--fill);
-    color: var(--text);
   }
   &[aria-pressed="true"]::before {
     background: radial-gradient(circle, var(--on-strong) 3px, var(--strong) 3.6px);

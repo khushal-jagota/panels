@@ -69,6 +69,7 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
     'own.html': own, 'next.html': `<h1>Next</h1>${asks}${goes}`, 'look.css': 'h1 { color: rgb(1, 2, 3); }', 'fern.png': PIXEL,
     'own.js': "document.getElementById('ran').textContent = 'Run';",
     'drawing.svg': `<svg xmlns="http://www.w3.org/2000/svg"><script>fetch('${other}/drawing');fetch('/api/agent-access')</script><a href="${other}/svg"><text id="title" y="20">Ferns</text></a></svg>`,
+    'saucer.html': '<!doctype html><html><body style="background:white"><form data-answers><button name="Saucer">Round</button> <button name="Saucer">Square</button></form></body></html>',
     'paper.pdf': '%PDF-1.4\n%%EOF',
   })) writeFileSync(join(folder, name), content);
   const address = (name: string) => `/files/managers/${id}/artifacts/${name}`;
@@ -245,6 +246,12 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
   await expect(bubble.locator('[data-chat-page]').frameLocator('iframe').getByRole('button', { name: 'Clay' })).toBeVisible();
   await expect(bubble.getByRole('button', { name: /^Open/ })).toHaveCount(0);
   await expect(page.locator('[data-message-part="page"]').getByRole('button', { name: /^Open/ })).toHaveCount(1);
+  // A file arrives after the words. Its own document must still fit beside them.
+  await connectedMessage(server, 'ferns', managerPrincipal(String(id)), `Which saucer?\n\n![Shapes](${address('saucer.html')})\n\nEither works.`);
+  const saucer = page.locator('[data-message-part="words"]').filter({ hasText: 'Which saucer?' });
+  await expect(saucer.frameLocator('iframe').getByRole('button', { name: 'Round' })).toBeVisible();
+  await expect(saucer).toContainText('Either works.');
+  await expect(saucer.getByRole('button', { name: /^Open/ })).toHaveCount(0);
   outside.close();
 
   await test.step('a choice can clear an extra option and still toggle off', async () => {

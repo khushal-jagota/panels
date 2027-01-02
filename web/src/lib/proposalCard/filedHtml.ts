@@ -9,7 +9,7 @@ import { file_part_query, type FilePart, type FilmLinks } from "../../../../serv
 const KEPT = 40_000_000;
 /** A browser can hold no text that is much longer. */
 export const LONGEST_HTML = 500_000_000;
-const kept = new Map<string, string>();
+const kept = new Map<string, { html: string; size: number }>();
 /** The pages of agents that ask first, by address, as the last read said. */
 // Two frames can read different copies of the same address at once.
 const filmPages = new Map<string, {address: string; links: FilmLinks}>();
@@ -32,15 +32,15 @@ export function forgetHtml(): void {
 
 const dataOf = (address: string): string => decodeURIComponent(address.slice(address.indexOf(",") + 1));
 
-function keep(address: string, html: string): void {
+function keep(address: string, html: string, size: number): void {
   kept.delete(address);
-  kept.set(address, html);
+  kept.set(address, { html, size });
   let total = 0;
-  for (const text of kept.values()) total += text.length;
+  for (const text of kept.values()) total += text.html.length;
   for (const [old, text] of kept) {
     if (total <= KEPT) return;
     kept.delete(old);
-    total -= text.length;
+    total -= text.html.length;
   }
 }
 
@@ -55,8 +55,9 @@ export class HtmlRead {
   private films?: FilmLinks;
   constructor(readonly address: string) {
     // The sample of a part that nobody filed yet holds its own content.
-    this.text = address.startsWith("data:") ? dataOf(address) : kept.get(address) ?? null;
-    if (this.text !== null) this.size = this.text.length;
+    const cached = kept.get(address);
+    this.text = address.startsWith("data:") ? dataOf(address) : cached?.html ?? null;
+    this.size = cached?.size ?? this.text?.length ?? null;
   }
   /** Null until all of it is here, and again after a change of the access. */
   get html(): string | null {
@@ -94,15 +95,19 @@ export class HtmlRead {
       this.text=html.replace(/(?:panels|regular-staff)-film:([a-f0-9-]{36}\.[a-z0-9]+)/g,(marker,name)=>links.urls["panels-film:"+name]??links.urls["regular-staff-film:"+name]??marker);
     } else {
       this.text = html;
-      keep(this.address, html);
+      keep(this.address, html, part.size);
     }
   }
 }
 
-export async function filedHtml(address: string): Promise<string> {
+export async function filedHtml(address: string, onSize?: (bytes: number) => void): Promise<string> {
   const read = new HtmlRead(address);
   for (;;) {
     const { html } = read;
+    if (onSize && read.size !== null) {
+      onSize(read.size);
+      onSize = undefined;
+    }
     if (html !== null) return html;
     if (read.tooLong) throw new Error("This HTML is too long to stand in a design.");
     await read.more();
