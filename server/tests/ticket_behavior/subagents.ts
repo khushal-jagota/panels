@@ -182,19 +182,13 @@ export async function check_subagents(
     ),
   );
 
-  // Three at a time.
+  // Start a fourth while three work, then resume one that already reported.
   await start('Third');
   await start('Fourth');
-  expect(
-    (
-      await worker.request('POST', '/subagents', {
-        program: 'codex',
-        account_id: 'codex',
-        title: 'x',
-        task: 'x',
-      })
-    ).status,
-  ).toBe(400);
+  await start('Another look');
+  await soon(async () => expect(await works()).toHaveLength(4));
+  await ok(worker.request('POST', `/subagents/${one.subagent_id}/message`, { text: 'Again.' }));
+  await soon(async () => expect(await works()).toHaveLength(5));
 
   // A stop of the agent that asked ends them all, and so does the end of its Ticket.
   // Their open cards end too, because a late answer would start them again.

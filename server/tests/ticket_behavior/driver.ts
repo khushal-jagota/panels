@@ -211,7 +211,7 @@ export interface World {
   /** Every prompt delivered so far, in order. */
   readonly deliveries: readonly Delivery[];
   /** How many times start admission refused a supervisor notice, so far. */
-  refused_notice_starts(): number;
+  refuse_next_notice_start(): void;
   /** The prompts delivered since the last call. */
   take(): Delivery[];
   /** Every command run the home sent to the Ticket's machine, in order. */
@@ -590,17 +590,18 @@ export async function open_world(): Promise<World> {
       recorder_failures.push(error);
     }
   };
-  // Start admission's answers to supervisor notices, as the mover asked for them.
-  let refused_notice_starts = 0;
+  let refuse_notice = false;
   const try_start = AutomaticStartAdmission.prototype.try_start;
   vi.spyOn(AutomaticStartAdmission.prototype, 'try_start').mockImplementation(function (
     this: AutomaticStartAdmission,
     request,
+    decision,
   ) {
-    const admitted = try_start.call(this, request);
-    if (!admitted && request.identity.startsWith(NOTICE_SUBMISSION_PREFIX))
-      refused_notice_starts += 1;
-    return admitted;
+    if (refuse_notice && request.identity.startsWith(NOTICE_SUBMISSION_PREFIX)) {
+      refuse_notice = false;
+      return false;
+    }
+    return try_start.call(this, request, decision);
   });
   // Conversations whose next prompt the backend refuses, as a provider refusal does.
   const refusals: string[] = [];
@@ -923,7 +924,9 @@ export async function open_world(): Promise<World> {
       );
       return command_run_credential_value(read, saved_keys());
     },
-    refused_notice_starts: () => refused_notice_starts,
+    refuse_next_notice_start: () => {
+      refuse_notice = true;
+    },
     take() {
       const fresh = deliveries.slice(taken);
       taken = deliveries.length;

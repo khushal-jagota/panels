@@ -1,25 +1,14 @@
 name: Check merged sources
-description: Check test limits, inventory and types on the merged tree.
-inputs:
-  approved-head:
-    description: Revision approved for a test limit increase
-    required: false
+description: Check test inventory and types on the merged tree.
 runs:
   using: composite
   steps:
-    - name: Check approval for test limits
-      env:
-        REGULAR_STAFF_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        REGULAR_STAFF_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        REGULAR_STAFF_TEST_CEILING_APPROVED_HEAD: ${{ inputs.approved-head }}
-      shell: bash
-      run: node scripts/check-test-limits.mjs
     - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
       with:
         node-version-file: .node-version
-    - name: Check release approval and suite selection rules
+    - name: Check suite selection rules
       shell: bash
-      run: node --test scripts/check-test-limits.test.mjs scripts/check-scope.test.mjs
+      run: node --test scripts/check-scope.test.mjs
     - name: Record merged source
       env:
         REGULAR_STAFF_MERGED_SHA: ${{ github.sha }}

@@ -167,7 +167,7 @@ test('shutdown waits for upload settlement and a disconnect records Python inter
     expect(unreadable.statusCode).toBe(400);
     expect(unreadable.json()).toEqual({ detail: 'The recording could not be read.' });
     expect(voice_calls).toHaveLength(1);
-    // The real silence step behind that route. It is here to stay inside the server test limit.
+    // The real silence step behind that route.
     await prove_silence_step();
     expect(voice_key(saved_keys, config)).toBe('synthetic-voice-key');
     // After the User removes it, the old setting does not come back.
