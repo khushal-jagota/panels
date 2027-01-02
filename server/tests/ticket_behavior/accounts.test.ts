@@ -59,7 +59,7 @@ test('a Ticket runs on its account, and a start or turn that the account ends sa
   });
   world.take();
 
-  // Without a named account, a new conversation takes the default of that moment and keeps it.
+  // A change to the program default leaves the saved Worker type and its Workers on their account.
   const plain = await create();
   await world.settle();
   expect(world.started_on(plain)).toEqual([null]);
@@ -68,9 +68,9 @@ test('a Ticket runs on its account, and a start or turn that the account ends sa
   expect((await owner.make_default_account(team)).status).toBe(200);
   const later = await create();
   await world.settle();
-  expect(world.started_on(later)).toEqual([team]);
+  expect(world.started_on(later)).toEqual([null]);
   expect(await world.ticket(plain)).toMatchObject({ employee_account_id: 'codex' });
-  expect(await world.ticket(later)).toMatchObject({ employee_account_id: team });
+  expect(await world.ticket(later)).toMatchObject({ employee_account_id: 'codex' });
   world.take();
 
   // An agent that reviews names an account too. The supervisor hears why it could not start.

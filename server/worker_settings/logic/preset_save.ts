@@ -17,12 +17,15 @@ function with_defaults(
   definition: WorkerTypeDefinition,
   defaults: ManagedWorkerLaunchDefaults,
 ): WorkerTypeDefinition {
+  const { default_account_id: _account, ...profile } = definition.worker_profile;
   return {
     ...definition,
     worker_profile: {
-      ...definition.worker_profile,
+      ...profile,
       default_backend: defaults.employee_backend,
-      default_account_id: defaults.employee_account_id ?? undefined,
+      ...(defaults.employee_account_id == null
+        ? {}
+        : { default_account_id: defaults.employee_account_id }),
       default_model: defaults.employee_launch_model,
       default_reasoning_effort: defaults.employee_launch_reasoning_effort,
     },
