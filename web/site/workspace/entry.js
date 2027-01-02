@@ -1,7 +1,7 @@
 import "./local";
 import { setAppearance } from "../../src/lib/appearance.svelte";
 import { sampleSettings } from "./settings";
-import icon from "../../../server/drivers/codex/icon.svg?inline";
+import { drivers, boss, managers } from "./models";
 import { mount } from "svelte";
 import Desk from "./Desk.svelte";
 import { queryClient } from "../../src/lib/queryClient";
@@ -15,6 +15,7 @@ const team = [
   "Hire a designer",
 ].map((title, i) => ({
   title,
+  run: i ? managers[i - 1] : boss,
   id: i ? "m" + i : "chief",
   avatar: {
     character: ["centurion", "wizard", "toadstool", "diver", "officer"][i],
@@ -26,11 +27,7 @@ queryClient.setDefaultOptions({
   queries: { enabled: false, retry: false, staleTime: Infinity, refetchOnMount: false },
 });
 queryClient.setQueryData(queries.avatars().queryKey, { body: { chief: team[0], managers: team.slice(1) } });
-queryClient.setQueryData(["drivers"], {
-  drivers: [
-    { driver_kind: "codex", label: "Codex", worker_only: false, icon: { url: icon, monochrome: true } },
-  ],
-});
+queryClient.setQueryData(["drivers"], { drivers });
 team.forEach((m, i) => {
   m.recap = [
     "Two decisions are ready for review.",

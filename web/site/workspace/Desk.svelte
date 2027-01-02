@@ -2,7 +2,7 @@
   import { onDestroy, onMount } from "svelte";
   import { Deck } from "../../src/lib/review/deckMotion";
   import { startPhoneTravel, closeSidebar } from "../../src/lib/pageMove/travel.svelte";
-  import { backend, model, effort } from "./models";
+  import { backends, workers, launchDefaults } from "./models";
   import { queries } from "../../src/lib/queryCatalogue";
   import { reviewSeams } from "../../src/lib/stage/seams";
   import { newOnPage, stopMissedPresses, tooEarly } from "../../src/lib/review/pressAim";
@@ -61,7 +61,8 @@
   let locationPage = $state.raw(parseShellDestination("#/review"));
   let address = $derived(locationPage.workspace || empty);
 
-  let { team, client } = $props();
+  let { team: initialTeam, client } = $props();
+  const team = $state(initialTeam);
 
   const user = { kind: "owner", id: "owner" };
   const stages = ["brief", "changes", "implementation", "consequences", "done"];
@@ -115,7 +116,7 @@
       note: "",
       house: 0,
       reviewers: { ...(stage && { changes: user }), implementation: user, consequences: user },
-      model,
+      run: workers[i],
       proposal: stage
         ? { field: stage, body: summary, created_at: 1700000000 + i, proposal_id: i + 1 }
         : null,
@@ -139,11 +140,16 @@
         workflow: { stages: stages.map((id) => ({ id, is_terminal: id === "done" })) },
       },
     });
-    const values = { workspace_folder: null, backend_key: "codex", model, reasoning_effort: effort };
+    const values = {
+      workspace_folder: null,
+      backend_key: t.run.backendKey,
+      model: t.run.model,
+      reasoning_effort: t.run.reasoningEffort,
+    };
     client.setQueryData(queries.ticketConversationStartValues(t.id).queryKey, { body: values });
-    client.setQueryData(queries.ticketBackends(t.id, "home", "vps", values).queryKey, { body: [backend] });
+    client.setQueryData(queries.ticketBackends(t.id, "home", "vps", values).queryKey, { body: backends });
   }
-  setContext("sample-tasks", tasks);
+  setContext("sample-agents", new Map([...team, ...tasks].map((agent) => [agent.id, agent])));
   provideNavigationApplication(sampleTransport(team, tasks, labels));
   let page = $state("home"),
     manager = $state(team[0]),
@@ -250,9 +256,7 @@
     stage_reviewers: task.reviewers,
     review_notes: task.reviewNotes,
     pending_proposal: task.proposal,
-    employee_backend: "codex",
-    employee_launch_model: task.model,
-    employee_launch_reasoning_effort: task.effort ?? effort,
+    ...launchDefaults(task.run),
     machine_id: "home",
     locale: "vps",
   });
@@ -649,6 +653,7 @@
   </div>
 {/snippet}
 {#snippet dock(person)}
+  {@const backend = backends.find((b) => b.backend_key === person.run.backendKey)}
   <div class="local-dock" class:opened>
     <ConversationDockRow
       {opened}
@@ -660,19 +665,14 @@
       </div>{/if}
     <ConversationComposer
       draftKey={person.id}
-      backendKey="codex"
-      current={{
-        backendKey: "codex",
-        model: person.model ?? model,
-        reasoningEffort: person.effort ?? effort,
-      }}
+      backendKey={person.run.backendKey}
+      current={person.run}
       models={backend.available_models}
-      backends={[backend]}
+      {backends}
       effortOptions={backend.reasoning_effort_options}
       worker={page === "task"}
       onSend={async (content, mode, run) => {
-        if (run?.model) person.model = run.model;
-        if (run?.reasoningEffort) person.effort = run.reasoningEffort;
+        if (run) person.run = run;
         draft = content
           .filter((piece) => piece.piece === "text")
           .map((piece) => piece.text)

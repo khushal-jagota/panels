@@ -1,6 +1,6 @@
 import { coding } from "./settings";
 import { CODING_PACKAGE } from "../../../server/packages/coding/package";
-import { backend } from "./models";
+import { backends } from "./models";
 
 // The app also preloads details on hover. Only embedded artwork leaves the local adapter.
 const read = window.fetch.bind(window);
@@ -51,11 +51,11 @@ window.fetch = async (url, options) => {
       next_offset: null,
     });
   if (pathname === "/api/conversation/backends") {
-    if (!searchParams.has("versioned")) return Response.json({ backends: [backend] });
+    if (!searchParams.has("versioned")) return Response.json({ backends });
     const id = options?.body && JSON.parse(options.body).ticket_id;
     return Response.json({
       key: "/api/conversation/backends" + (id ? "?ticket_id=" + id : ""),
-      body: { backends: [backend] },
+      body: { backends },
       epoch: "sample",
       revision: "1",
     });

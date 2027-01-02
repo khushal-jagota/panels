@@ -1,15 +1,11 @@
 import { queries } from "../../src/lib/queryCatalogue";
-import { backend, model, effort } from "./models";
+import { backends, boss, managers, workers as sampleWorkers, launchDefaults } from "./models";
 
 import { NOTIFICATION_SUBJECTS, NOTIFICATION_TYPE_BY_ID } from "../../../server/notifications/contracts";
 import types from "../../../server/worker_types/shipped_worker_types.json";
 import { CODING_PACKAGE } from "../../../server/packages/coding/package";
 import { selfImprovingStaffIsShown } from "../../src/lib/memory/shown";
-const defaults = {
-  employee_backend: "codex",
-  employee_launch_model: model,
-  employee_launch_reasoning_effort: effort,
-};
+const defaults = launchDefaults(sampleWorkers[0]);
 const machine = {
   machine_id: "home",
   name: "Home",
@@ -39,7 +35,7 @@ export function sampleSettings(client) {
       ...data.body,
       label: "The Boss",
       machine_id: "home",
-      launch_defaults: defaults,
+      launch_defaults: launchDefaults(boss),
       skill: skill("panels-chief-of-staff", "Coordinate the Managers and bring decisions to the User."),
     },
   }));
@@ -76,8 +72,8 @@ export function sampleSettings(client) {
     ],
   });
   seed(queries.startingFiles(), { starting_files: [] });
-  seed(queries.managerLaunchDefaults(), defaults);
-  seed(queries.backends(), [backend]);
+  seed(queries.managerLaunchDefaults(), launchDefaults(managers[0]));
+  seed(queries.backends(), backends);
   seed(queries.agentAccounts(), { accounts: [] });
   seed(queries.dangerousMode(), { enabled: false });
   seed(queries.agentSignIns(), { sign_ins: [] });
