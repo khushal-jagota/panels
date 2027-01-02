@@ -20,7 +20,7 @@ export class CalendarResources implements ResourceProvider {
     const { pathname, searchParams } = new URL(key, 'http://comparison.invalid');
     const now = this.events.now();
     const revision = String(
-      sql.get<{ number: number }>('SELECT number FROM calendar_revision')!.number,
+      sql.get<{ number: number }>('SELECT number FROM calendar_revision')?.number ?? 0,
     );
     // A sign-in and its end change an account, and nothing in the calendar.
     const accounts = () =>

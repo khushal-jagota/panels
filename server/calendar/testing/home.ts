@@ -1,7 +1,6 @@
 /** A home with invented services behind the real Connections, for the tests of the copy. */
 import { vi } from 'vitest';
 import { create_connections } from '../../connections/compose.ts';
-import type { Connector } from '../../connections/connector/process.ts';
 import { ConversationHttpWriteScope } from '../../conversation/http/writes.ts';
 import { FIRST_PERSON } from '../../core/authority/person.ts';
 import { loadConfig } from '../../core/config.ts';
@@ -12,6 +11,8 @@ import { setup } from '../../tests/conversation_core_fixture.ts';
 import type { Act, By } from '../../things/index.ts';
 import { Events } from '../index.ts';
 import type { EventsRuntime } from '../index.ts';
+import { InventedGoogle } from '../services/google/invented.ts';
+import { google_calendar_reads } from '../services/google/reads.ts';
 import { calendar_services } from '../services/index.ts';
 import { apply_without_record } from '../without_record.ts';
 import type { ServiceCalendar } from '../services/contracts.ts';
@@ -24,16 +25,20 @@ import { service_calendars, service_found } from './sample_service.ts';
 export const PERSON = FIRST_PERSON;
 export const BY_PERSON: By = { who: PERSON, for_whom: null };
 
-/** Keeps the logins that a test connects. No tool of it is ever used here. */
-function invented_connector() {
+type Connector = ReturnType<Parameters<typeof create_connections>[2] & object>;
+/** Keeps the logins that a test connects. Only an account in `google` answers a tool. */
+function invented_connector(google: ReadonlyMap<string, InventedGoogle>) {
   const logins: Array<Record<string, unknown>> = [];
+  const listed = google_calendar_reads.tools.map((name) => ({
+    ...{ name, description: name, operationType: 'read', inputSchema: {} },
+  }));
   const said = (status: number, body: object) => ({
     ...{ status, body: JSON.stringify(body), refusal: null, unanswered: false },
   });
-  const call: Connector['call'] = async (_, { method, path, body }) => {
+  const call: Connector['call'] = async (_, { method, path, headers, body }) => {
     const sent = body === null ? {} : JSON.parse(body);
     const data = (value: unknown) => said(200, { success: true, data: value });
-    if (path.startsWith('/api/providers/')) return said(200, { actions: [] });
+    if (path.startsWith('/api/providers/')) return said(200, { actions: listed });
     if (path.endsWith('/connect/api-key')) {
       const id = `login-${logins.length}`;
       const login = { id, service: path.split('/')[3]!, authType: 'oauth2', alias: id };
@@ -45,9 +50,29 @@ function invented_connector() {
     if (path.startsWith('/v1/connections/by-id/'))
       return data(logins.find(({ id }) => path.endsWith(`/${String(id)}`)));
     if (method === 'DELETE') return said(200, {});
+    const login = logins.find(({ id }) => id === headers['x-oo-connector-app-id']);
+    const account = google.get(String(login?.displayName));
+    if (account) {
+      const [, tool] = /^\/v1\/actions\/googlecalendar\.(\w+)$/.exec(path) ?? [];
+      const answer = tool
+        ? await account.request({ tool, input: sent.input })
+        : await account.request(instances_at(sent));
+      if (answer.state === 'failed') throw new Error(answer.message);
+      return data(tool ? answer.result : { status: 200, headers: {}, data: answer.result });
+    }
     throw new Error(`unexpected ${method} ${path}`);
   };
   return { call, rest: async () => {}, stop: async () => {} };
+}
+/** The one read that goes to an address and not to a tool of the connector. */
+function instances_at({ method, endpoint, query }: Record<string, any>) {
+  const [, calendar, event] = /^\/calendars\/([^/]+)\/events\/([^/]+)\/instances$/.exec(endpoint)!;
+  if (method !== 'GET') throw new Error(`unexpected ${method} ${endpoint}`);
+  const ids = {
+    calendarId: decodeURIComponent(calendar!),
+    eventId: decodeURIComponent(event!),
+  };
+  return { tool: 'list_event_instances', input: { ...query, ...ids } };
 }
 
 export interface TestHome {
@@ -60,6 +85,8 @@ export interface TestHome {
   writes: number;
   /** The services, by the address of each account. */
   readonly outside: Map<string, InventedAccount>;
+  /** Accounts that the real service for Google reads, through the real Connections. */
+  readonly google_accounts: Map<string, InventedGoogle>;
   connect(service: string, address: string): Promise<string>;
   /** Lets this time go by, and waits until the home read all that was due. */
   wait(seconds: number): Promise<void>;
@@ -71,6 +98,7 @@ export function test_home(accounts_to_come: number, now = NOW): TestHome {
   const { core, database, database_path } = setup();
   const db_path = `${database_path}.home/db.sqlite`;
   let now_ms = Date.parse(now) - accounts_to_come * 1000;
+  const google_accounts = new Map<string, InventedGoogle>();
   const connections = create_connections(
     {
       ...{ database, core, now: () => Math.trunc(now_ms / 1000) },
@@ -80,7 +108,7 @@ export function test_home(accounts_to_come: number, now = NOW): TestHome {
       saved_keys: saved_keys_at(database, db_path),
     },
     {},
-    () => invented_connector(),
+    () => invented_connector(google_accounts),
   );
   const outside = new Map<string, InventedAccount>();
   const { accounts } = new SampleHome().setup();
@@ -110,7 +138,7 @@ export function test_home(accounts_to_come: number, now = NOW): TestHome {
     return events;
   };
   const home = {
-    ...{ database, connections, outside, acts },
+    ...{ database, connections, outside, google_accounts, acts },
     writes: 0,
     events: undefined! as Events,
     async connect(service: string, person: string) {

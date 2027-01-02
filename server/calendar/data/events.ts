@@ -262,6 +262,9 @@ export function with_revision<T>(tx: TransactionSql, work: () => T): T {
   const changes = () => tx.get<{ count: number }>('SELECT total_changes() AS count')!.count;
   const before = changes();
   const result = work();
-  if (changes() !== before) tx.run('UPDATE calendar_revision SET number=number+1');
+  // A new home has no row yet.
+  if (changes() !== before)
+    tx.run(`INSERT INTO calendar_revision VALUES (1,1)
+      ON CONFLICT(singleton) DO UPDATE SET number=number+1`);
   return result;
 }

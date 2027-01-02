@@ -1028,9 +1028,8 @@ const assertions: Record<string, UpgradeAssertion> = {
     return {
       read: (sql) =>
         sql.all(`SELECT (SELECT count(*) FROM calendar_accounts) AS accounts,
-          (SELECT count(*) FROM calendar_events) AS events,
-          (SELECT number FROM calendar_revision) AS revision`),
-      expected: [{ accounts: 0, events: 0, revision: 0 }],
+          (SELECT count(*) FROM calendar_events) AS events`),
+      expected: [{ accounts: 0, events: 0 }],
     };
   },
   ts_20270317_wrapped_writer() {

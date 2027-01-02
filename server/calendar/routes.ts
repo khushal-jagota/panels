@@ -19,10 +19,12 @@ const colour = {
 } as const;
 const clock = { type: 'string', pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' } as const;
 const one = (is: string, properties: Record<string, object>) => ({
-  type: 'object',
-  additionalProperties: false,
-  required: ['is', ...Object.keys(properties)],
-  properties: { is: { const: is }, ...properties },
+  if: { properties: { is: { const: is } } },
+  then: {
+    additionalProperties: false,
+    required: Object.keys(properties),
+    properties: { is: {}, ...properties },
+  },
 });
 const CHOICES = {
   type: 'object',
@@ -45,26 +47,31 @@ const CHOICES = {
     },
   },
 } as const;
+/** With `oneOf`, Fastify takes the fields away that the other forms do not know. */
+const FORMS = [
+  one('account_on', { account_id: id, on: yes_or_no }),
+  one('account_colour', { account_id: id, colour }),
+  one('calendar_colour', { calendar_id: id, colour }),
+  one('shown', { calendar_ids: { type: 'array', maxItems: 500, items: id }, shown: yes_or_no }),
+  one('counts_as_my_time', { calendar_id: id, counts: yes_or_no }),
+  one('choices', { choices: CHOICES }),
+  one('make', { account_id: id, name: text }),
+  one('follow', { account_id: id, address: text }),
+  one('rename', { calendar_id: id, name: text }),
+  one('import', { calendar_id: id, file: { type: 'string' } }),
+  one('share', {
+    ...{ calendar_id: id, contact_address: text },
+    access: { enum: ['nothing', 'busy_times', 'see', 'change', 'own'] },
+  }),
+  one('delete', { calendar_id: id }),
+  one('stop_following', { calendar_id: id }),
+];
 const CHANGE = {
-  oneOf: [
-    one('account_on', { account_id: id, on: yes_or_no }),
-    one('account_colour', { account_id: id, colour }),
-    one('calendar_colour', { calendar_id: id, colour }),
-    one('shown', { calendar_ids: { type: 'array', maxItems: 500, items: id }, shown: yes_or_no }),
-    one('counts_as_my_time', { calendar_id: id, counts: yes_or_no }),
-    one('choices', { choices: CHOICES }),
-    one('make', { account_id: id, name: text }),
-    one('follow', { account_id: id, address: text }),
-    one('rename', { calendar_id: id, name: text }),
-    one('import', { calendar_id: id, file: { type: 'string' } }),
-    one('share', {
-      ...{ calendar_id: id, contact_address: text },
-      access: { enum: ['nothing', 'busy_times', 'see', 'change', 'own'] },
-    }),
-    one('delete', { calendar_id: id }),
-    one('stop_following', { calendar_id: id }),
-  ],
-} as const;
+  type: 'object',
+  required: ['is'],
+  properties: { is: { enum: FORMS.map((form) => form.if.properties.is.const) } },
+  allOf: FORMS,
+};
 
 /** `question` in the address holds the question as JSON, so that the cache of a screen can name it. */
 export function create_calendar_routes(events: Events): FastifyPluginAsync<AreaServices> {
@@ -114,6 +121,7 @@ export function create_calendar_routes(events: Events): FastifyPluginAsync<AreaS
     app.post<{ Body: { change: SetupChange } }>(
       '/calendar/setup',
       {
+        attachValidation: true,
         schema: {
           body: {
             type: 'object',
@@ -123,7 +131,11 @@ export function create_calendar_routes(events: Events): FastifyPluginAsync<AreaS
           },
         },
       },
-      async (request) => events.set_up(by(request), request.body.change),
+      async (request) => {
+        const wrong = request.validationError;
+        if (wrong) throw new PlannerError('validation', wrong.message);
+        return events.set_up(by(request), request.body.change);
+      },
     );
     /** An open calendar calls this each minute, and once when it opens. */
     app.post('/calendar/open', async (request) => {

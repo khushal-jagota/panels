@@ -86,6 +86,5 @@ export const calendar_step: SchemaStepBody = {
     tx.run(
       'CREATE TABLE calendar_revision (singleton INTEGER PRIMARY KEY, number INTEGER NOT NULL)',
     );
-    tx.run('INSERT INTO calendar_revision VALUES (1, 0)');
   },
 };

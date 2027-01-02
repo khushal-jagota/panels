@@ -30,7 +30,7 @@ const connection_doors: Readonly<Record<string, RegExp | null>> = {
   /** Only the sign-ins of the home read its private texts. */
   'private_texts.ts': /^server\/(?:agent_sign_ins\/|core\/server_services\.ts$)/,
   'home_files.ts': /^server\/(?:environments\/(?:backup|server_state)|server_move)\//,
-  'compose.ts': /^server\/core\/server_services\.ts$/,
+  'compose.ts': /^server\/(?:core\/server_services|calendar\/testing\/home)\.ts$/,
   'routes.ts': /^server\/core\/server_services\.ts$/,
   'found_routes.ts': /^server\/core\/server_services\.ts$/,
   'found_marks.ts': /^server\/core\/server_services\.ts$/,
