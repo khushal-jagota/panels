@@ -32,6 +32,7 @@ test('test_driver_marks_load_from_the_live_server_routes', async ({ signalServer
   snapshots.backend_models = { codex: ['office-only'] };
   const office = await snapshots.snapshot(parse_backend_instance_id('codex'));
   withDatabase(server, (db) => db.write((tx) => {
+    tx.run("UPDATE machine_presence SET lease_json=json_set(lease_json,'$.agent_accounts',json('true')) WHERE machine_id=?", [HOME_MACHINE_ID]);
     const account = add_account(tx, { program: 'codex', name: 'Office', now: 1 });
     save_machine_model_list(tx, HOME_MACHINE_ID, office, account.account_id);
   }));

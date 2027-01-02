@@ -107,7 +107,7 @@
     if (!preferUsedProviders || showAllProviders) return view.backends;
     const used = new Set(snapshots.filter(card => card.used_in_conversation).map(card => card.backend_key));
     if (!used.size) return view.backends;
-    return view.backends.filter(row => row.key === activeBackendKey || used.has(row.program));
+    return view.backends.filter(row => row.program === view.program || used.has(row.program));
   });
   let usageChecking = $derived(showUsage && cards.some((snapshot) => snapshot.cached_usage?.checking === true));
   let usageBusy = $derived(refreshing || usageChecking);
