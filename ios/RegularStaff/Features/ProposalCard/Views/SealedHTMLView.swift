@@ -55,7 +55,6 @@ struct SealedHTMLView<Instead: View>: View {
             catch { if !Task.isCancelled { wait.fail(error) } }
         }
         .task(id: access) { await frame.follow(access) { try await read(.init(scheme)) } }
-        .asksToOpen(Binding(get: { inFull ? nil : frame.asksToOpen }, set: { frame.asksToOpen = $0 })) { openURL($0) }
         .onAppear {
             frame.isFull = $isFull
             frame.openURL = openURL
@@ -81,7 +80,6 @@ struct SealedHTMLView<Instead: View>: View {
                     .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { isFull = false } } }
             }
-            .asksToOpen($frame.asksToOpen) { isFull = false; openURL($0) }
         }
     }
 
@@ -158,17 +156,6 @@ struct LeftOutLine: View {
     var body: some View {
         Text(leftOut.words).regularStaffScaledFont(size: 13).foregroundStyle(RegularStaffTheme.Web.tertiary)
             .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("page-left-out")
-    }
-}
-
-extension View {
-    /// The page of an agent that asks first can put a text in an address. So the person sees the whole address before it opens.
-    func asksToOpen(_ link: Binding<URL?>, open: @escaping (URL) -> Void) -> some View {
-        alert("Open \(link.wrappedValue?.host(percentEncoded: true) ?? "this link")?",
-              isPresented: Binding(get: { link.wrappedValue != nil }, set: { if !$0 { link.wrappedValue = nil } }), presenting: link.wrappedValue) { url in
-            Button("Open") { open(url) }
-            Button("Cancel", role: .cancel) {}
-        } message: { Text(OutsideLink.shown($0)) }
     }
 }
 

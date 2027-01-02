@@ -49,7 +49,7 @@
     <form autocomplete="off" onsubmit={event => { event.preventDefault(); if (action && !action.disabled && !busy) action.press(); }}>
       {@render children?.()}
       {#if error}<p class="error" role="alert">{error}</p>{/if}
-      <div class="buttons" data-deck-still>
+      <div class="buttons">
         {#if start}<span class="start">{@render start()}</span>{/if}
         {#if onDecline}<button type="button" class="button button--secondary" disabled={busy} data-need-decline onclick={onDecline}>Decline</button>{/if}
         {#if action}<button type="submit" class="button button--primary" disabled={busy || action.disabled} data-need-action>{action.label}</button>{/if}

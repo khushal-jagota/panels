@@ -55,7 +55,7 @@ A restore keeps the home's move number, its address and the credential of its ow
 
 ## Starts and presence
 
-Each machine has its own automatic-start capacity and pacing. These limits cover preparation and delivery until positive acceptance, not the number of running turns. Each machine keeps priority and one start slot for supervisors, and a supervisor start counts against its own machine. An away or occupied destination cannot consume another destination's start capacity.
+Each machine orders its own waiting starts. Supervisors have priority. Ready starts can run together.
 
 Presence comes from leases, judged by the home clock. A silent machine becomes away. Its running Tickets pause in the home's view. The machine keeps its output and delivers all of it in order when it returns, however long it was away. Work never moves to another destination because a lease expires.
 
@@ -323,7 +323,7 @@ Leases carry one machine's bounded state and update offer. Command polls carry a
 - `server/machines/`: destinations and credentials.
 - `server/server_link/`: server identity, address checks, and the machine’s durable move floor.
 - `server/server_move/`: the move run on both servers. `server/executor/machine/server_move/`: its steps on the new machine. `server/installation/move.ts`: the installer's move mode.
-- `server/conversation/start_admission/`: automatic-start capacity and pacing.
+- `server/conversation/start_admission/`: start order and activity tracking.
 - `server/conversation/deploy_interruptions/`: retained adoption and interrupted-turn recovery.
 - `server/stalls/`: wait checks and watchdog.
 - `server/environments/linux_executor/`: Linux executor archive, installation, systemd user service, and private enrollment entry.

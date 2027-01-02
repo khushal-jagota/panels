@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { render } from "svelte/server";
 import UsageRings from "../src/components/conversation/UsageRings.svelte";
 import { removalLines, type AccountUse } from "../src/lib/agentAccounts";
@@ -78,12 +78,12 @@ describe("one row for each account", () => {
     const selection = applyComposerRunSelectionIntent(input({ backends: [card] }), { intent: "choose_model", model: "large", reasoningEffort: "high" });
     expect(resolveComposerRunControls(input({ backends: [card], selection })).carriedRunSelection).toEqual({ backendKey: "claude", model: "large", reasoningEffort: "high" });
 
-    // The server names the agents that offer a second account. An older server names none.
+    // Adding an account must work even when switching accounts in a chat is unavailable.
     const shown = (more: object) => addAccountIsShown({ ...DRIVERS[1]!, ...more });
-    const each = () => [shown({ several_accounts: true, offers_add_account: true }), shown({ several_accounts: true }), shown({})];
-    expect(each()).toEqual([true, false, false]);
-    vi.stubGlobal("localStorage", { getItem: (key: string) => key === "show-add-account" ? "yes" : null });
-    try { expect(each()).toEqual([true, true, false]); } finally { vi.unstubAllGlobals(); }
+    expect(shown({ several_accounts: true })).toBe(true);
+    expect(shown({ several_accounts: true, offers_add_account: true })).toBe(true);
+    expect(shown({ offers_add_account: true })).toBe(false);
+    expect(addAccountIsShown(null)).toBe(false);
   });
 
   it("sends the chosen account with the same model and reasoning in new and running chats", () => {

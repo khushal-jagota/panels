@@ -55,7 +55,7 @@
     <div class="column">
       <h2 data-review-final-status role="status"><span class="lead">{status[0]}</span> <span class="detail">{status[1]}</span></h2>
       {#if count !== null && count > 0}
-        <div class="review-final-return" data-deck-still>
+        <div class="review-final-return">
           {#if reviewNew}
             <Button variant="primary" class="review-final-return-button" data-review-return="new"
               {...shortcutAttributes(reviewNew.shortcut, reviewNew.label)} disabled={reviewNew.disabled} onclick={reviewNew.run}>{reviewNew.label}<KeyMark glyph="↩" /></Button>

@@ -337,7 +337,7 @@ struct SealedPage: Sendable {
             if (written.startsWith("#") && !written.startsWith("#/")) return;
             if (!["http:", "https:"].includes(whole.protocol)) return;
             event.preventDefault();
-            if (event.isTrusted) webkit.messageHandlers.\(linkDoor).postMessage({ kind: "link", closed: isClosed(), whole: whole.href, direct: event.detail > 0 && link === downOn });
+            if (event.isTrusted) webkit.messageHandlers.\(linkDoor).postMessage({ kind: "link", whole: whole.href, direct: event.detail > 0 && link === downOn });
             return true;
           };
           // The home's own script in a closed page takes each press, so this one goes before it.
@@ -474,12 +474,4 @@ struct SealedPage: Sendable {
       });
     })();
     """
-}
-
-enum OutsideLink {
-    static let limit = 600
-    static func shown(_ url: URL) -> String {
-        let address = url.absoluteString
-        return address.count <= limit ? address : "\(address.prefix(limit))… and \(address.count - limit) more characters"
-    }
 }
