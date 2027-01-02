@@ -1,29 +1,25 @@
 <script lang="ts">
-  /** The sidebar's bottom bar: the places outside the list, as two cards side by side. The Review
-   *  card is the link to Review and reads as the Review page's own sentence: how many wait, "to
-   *  review", and its icon, or "All clear". Settled, Usage and Settings are icons in the card
-   *  beside it. Each opens upward in one card above both, to the height of its own content, with
-   *  one motion. When the sidebar has less room than that, the card takes the room and its content
-   *  scrolls. One is open at a time, and the same icon closes it. The Settings section links
-   *  open their pages. */
-  import type { Snippet } from "svelte";
   import DestinationIcon from "../DestinationIcon.svelte";
-  import UsageCard from "../usage/UsageCard.svelte";
   import SettingsSectionList from "../settings/SettingsSectionList.svelte";
   import type { SettingsSection } from "../../lib/settings/address";
-  import { stageSidebar, toggleStageSidebar, type StageDrawer } from "../../lib/stage/frame.svelte";
+  import { tick } from "svelte";
+  import type { StageDrawer } from "../../lib/stage/frame.svelte";
   import { chooseInSidebar, phonePlace } from "../../lib/pageMove/travel.svelte";
-  import { registerEscapeCloser, registerShortcut } from "../../lib/keyboard/layer.svelte";
+  import { registerEscapeCloser } from "../../lib/keyboard/layer.svelte";
   import { shortcutAttributes } from "../../lib/keyboard/shortcuts";
 
-  let { place, reviewCount, onReview, selectReview, settingsSection, settledCount, settled, drawer = $bindable(null) }: {
+  const destinations = [
+    ["customers", "Customers"], ["calendar", "Calendar"], ["docs", "Docs and files"], ["mail", "Mail"]
+  ] as const;
+  type Destination = typeof destinations[number][0];
+  let more: HTMLButtonElement;
+  let { place, reviewCount, onReview, selectReview, settingsSection, pages = {}, drawer = $bindable(null) }: {
     place: string;
     reviewCount: number;
     onReview: boolean;
     selectReview: (event: MouseEvent) => void;
     settingsSection: SettingsSection | null;
-    settledCount: number | null;
-    settled: Snippet;
+    pages?: Partial<Record<Destination, string>>;
     drawer?: StageDrawer | null;
   } = $props();
 
@@ -50,47 +46,30 @@
     return () => sizes.disconnect();
   });
 
-  function toggle(kind: "settled" | "usage"): void {
-    drawer = drawer === kind ? restingDrawer() : kind;
-  }
-
-  // The page's address closes the card. With Usage already on screen the address stays the same,
-  // so the press closes it. A press that opens a new tab or window leaves the card open.
-  function fullUsagePressed(event: MouseEvent): void {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    if (settingsSection === "usage") drawer = restingDrawer();
-  }
-
-  $effect(() => {
-    const stops = [
-      registerShortcut({ id: "usage", run: () => {
-        if (stageSidebar.hidden) toggleStageSidebar();
-        toggle("usage");
-      } }),
-      registerEscapeCloser(() => {
-        if (drawer !== "settled" && drawer !== "usage") return false;
-        toggle(drawer);
-        return true;
-      }),
-    ];
-    return () => { for (const stop of stops) stop(); };
-  });
+  $effect(() => registerEscapeCloser(() => {
+    if (!drawer) return false;
+    if (content?.contains(document.activeElement)) more.focus();
+    drawer = null;
+    return true;
+  }));
 
   let review = $state<HTMLElement | null>(null);
   let reviewNumber = $state<HTMLElement | null>(null);
   let reviewWords = $state<HTMLElement | null>(null);
-  let wordsWidth = $state(0);
-  let wordsFit = $state(true);
+  let numberWidth = $state(0);
+  let wordsFit = $state(false);
+  let compact = $state(false);
   const WORDS_GAP = 6, ICON_GAP = 8;
   $effect(() => {
     if (!review || !reviewWords) return;
     const card = review, number = reviewNumber, words = reviewWords;
     const measure = () => {
-      const style = getComputedStyle(card);
-      const room = card.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      // The expanded card has 14px on the left and 13px on the right.
+      const room = card.clientWidth - 27;
+      numberWidth = number?.offsetWidth ?? 0;
+      compact = card.clientWidth < 96 || room < numberWidth + 26;
       const icon = card.querySelector(".stage-review-icon")?.getBoundingClientRect().width ?? 0;
-      wordsWidth = words.scrollWidth;
-      wordsFit = (number ? number.offsetWidth + WORDS_GAP : 0) + wordsWidth + ICON_GAP + icon <= room;
+      wordsFit = (number ? numberWidth + WORDS_GAP : 0) + words.scrollWidth + ICON_GAP + icon <= room;
     };
     const sizes = new ResizeObserver(measure);
     sizes.observe(card);
@@ -99,11 +78,15 @@
     return () => sizes.disconnect();
   });
 
-  function settingsPressed(): void {
+  async function settingsPressed(event: MouseEvent): Promise<void> {
     if (phonePlace.on) {
       chooseInSidebar("#/settings");
     } else {
       drawer = drawer === "settings" ? null : "settings";
+      if (drawer && event.detail === 0) {
+        await tick();
+        content?.querySelector<HTMLElement>("a")?.focus();
+      }
     }
   }
 </script>
@@ -112,25 +95,20 @@
   <div class="stage-drawer" style:height={drawer ? `${contentHeight}px` : "0px"} inert={!drawer} aria-hidden={!drawer} data-stage-drawer-box
     ontransitionend={(event) => { if (event.propertyName === "height" && !drawer) shown = null; }}>
     <div class="stage-drawer-content" bind:this={content}><div class="stage-drawer-card stage-card">
-      {#if shown === "settled"}
-        <div class="stage-drawer-head"><span>Settled</span>{#if settledCount !== null}<small data-settled-count>{settledCount}</small>{/if}</div>
-        {@render settled()}
-      {:else if shown === "usage"}
-        <UsageCard onOpenFull={fullUsagePressed} />
-      {:else if shown === "settings"}
+      {#if shown}
         <div class="stage-drawer-scroll"><SettingsSectionList section={settingsSection} /></div>
       {/if}
     </div></div>
   </div>
   <div class="stage-bottom-row" data-stage-bottom-row>
     <a href="#/review" class="stage-review stage-card" data-screen="review" onclick={selectReview} aria-current={onReview ? "page" : undefined}
-      class:stage-review--together={!wordsFit} bind:this={review} {...shortcutAttributes("review", "Review")}>
+      style:--number-width={`${numberWidth}px`} title="Review" aria-label={reviewCount ? `Review, ${reviewCount} waiting` : "Review, all clear"} class:stage-review--together={!wordsFit && (compact || !reviewCount)} bind:this={review} {...shortcutAttributes("review", "Review")}>
       <span class="stage-review-space stage-review-space--lead"></span>
       {#if reviewCount > 0}
         <span class="stage-review-count" data-review-badge bind:this={reviewNumber}>{reviewCount}</span>
-        <span class="stage-review-words" class:stage-review-words--gone={!wordsFit} style:--words-width={`${wordsWidth}px`} bind:this={reviewWords}>to review</span>
+        <span class="stage-review-words" class:stage-review-words--gone={!wordsFit} bind:this={reviewWords}>to review</span>
       {:else}
-        <span class="stage-review-words stage-review-clear" class:stage-review-words--gone={!wordsFit} style:--words-width={`${wordsWidth}px`} bind:this={reviewWords}>All clear</span>
+        <span class="stage-review-words stage-review-clear" class:stage-review-words--gone={!wordsFit} bind:this={reviewWords}>All clear</span>
       {/if}
       <span class="stage-review-space stage-review-space--mid"></span>
       <!-- A new element when the count comes or goes, so its colour changes at once, as the number does. -->
@@ -138,15 +116,30 @@
       <span class="stage-review-space stage-review-space--tail"></span>
     </a>
     <div class="stage-places stage-card">
-      <button type="button" class="stage-place" aria-label="Settled" title="Settled" aria-expanded={drawer === "settled"} data-stage-place="settled"
-        onclick={() => toggle("settled")}><DestinationIcon name="settled" /></button>
-      <button type="button" class="stage-place" aria-label="Usage" {...shortcutAttributes("usage")} aria-expanded={drawer === "usage"} data-stage-place="usage"
-        onclick={() => toggle("usage")}><DestinationIcon name="usage" /></button>
-      <button type="button" class="stage-place" aria-label="Settings" {...shortcutAttributes("settings")} aria-expanded={drawer === "settings"} data-stage-place="settings"
-        onclick={settingsPressed}><DestinationIcon name="settings" /></button>
+      {#each destinations as [key, label] (key)}
+        {@const href = pages[key]}
+        {#if href}
+          <a class="stage-place" {href} aria-label={label} title={label} data-stage-place={key} aria-current={place === href ? "page" : undefined}>
+            {@render icon(key)}
+          </a>
+        {/if}
+      {/each}
+      <button type="button" class="stage-place" bind:this={more} aria-label="More" title="More" {...shortcutAttributes("settings")} aria-expanded={drawer === "settings"} data-stage-place="settings"
+        onclick={settingsPressed}>{@render icon("more")}</button>
     </div>
   </div>
 </div>
+
+{#snippet icon(key: Destination | "more")}
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    {#if key === "customers"}<circle cx="9.25" cy="8.75" r="3"/><path d="M3.5 18.75a5.75 5.75 0 0 1 11.5 0"/><path d="M15.25 5.95a3 3 0 0 1 0 5.6M17.25 13.6a5.75 5.75 0 0 1 3.25 5.15"/>
+    {:else if key === "calendar"}<rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.25 3.75v3.5M15.75 3.75v3.5"/>
+    {:else if key === "docs"}<path d="M7.25 4h6.5L18.5 8.75v9.5A1.75 1.75 0 0 1 16.75 20h-9.5a1.75 1.75 0 0 1-1.75-1.75V5.75A1.75 1.75 0 0 1 7.25 4z"/><path d="M13.5 4.25V9h4.75M9 13h6M9 16.25h4"/>
+    {:else if key === "mail"}<rect x="3.75" y="5.75" width="16.5" height="12.5" rx="2"/><path d="M4.5 7.5l7.5 5.75 7.5-5.75"/>
+    {:else if key === "more"}<path d="M6.5 12h.01M12 12h.01M17.5 12h.01" stroke-width="2.4"/>
+    {/if}
+  </svg>
+{/snippet}
 
 <style>
   .stage-bottom-card { --stage-row-height:44px; position:relative; z-index:4; flex:none; margin:0 var(--stage-gap) var(--stage-gap);
@@ -167,21 +160,22 @@
      It reaches 4px past its rows at each side, so it does not cut their focus rings. */
   .stage-drawer :global(.stage-drawer-scroll) { min-height:0; margin-inline:calc(-1 * var(--space-1)); padding-inline:var(--space-1); overflow-x:hidden; overflow-y:auto; scrollbar-width:none; }
   .stage-drawer :global(.stage-drawer-scroll::-webkit-scrollbar) { display:none; }
-  .stage-drawer :global(.stage-drawer-head) { display:flex; align-items:center; justify-content:space-between; flex:none; height:30px; padding:0 9px; font-size:var(--type-small); font-weight:500; color:var(--tone-tertiary); }
-  .stage-drawer :global(.stage-drawer-head small) { font-size:inherit; font-weight:var(--weight-small); font-variant-numeric:tabular-nums; }
-  .stage-bottom-row { display:flex; gap:var(--stage-gap); height:var(--stage-row-height); }
+  /* If the count and icons cannot share a line, keep both at their full size. */
+  .stage-bottom-row { display:flex; flex-wrap:wrap; gap:var(--stage-gap); }
+  .stage-bottom-row > * { height:var(--stage-row-height); }
   /* The spacers' flex-grow moves between 0.0001 and 1, never 0, so the change eases rather than
    * jumps. */
-  .stage-review { flex:1; min-width:0; display:flex; align-items:center; padding:0 13px 0 14px; color:var(--tone-secondary); font-size:var(--type-row); font-weight:500; text-decoration:none; white-space:nowrap; overflow:hidden;
+  .stage-review { flex:1; min-width:calc(var(--number-width) + 44px); display:flex; align-items:center; padding:0 13px 0 14px; color:var(--tone-secondary); font-size:var(--type-row); font-weight:500; text-decoration:none; white-space:nowrap; overflow:hidden;
     transition:color var(--motion-fast) var(--motion-ease); }
   .stage-review-space { flex:0.0001 1 0px; min-width:0; transition:flex-grow var(--timing-move-duration) var(--timing-ease); }
   .stage-review-space--mid { flex-grow:1; }
+  .stage-review--together { padding:0 10px; }
+  .stage-review--together .stage-review-icon { margin-left:6px; }
   .stage-review--together .stage-review-space--lead, .stage-review--together .stage-review-space--tail { flex-grow:1; }
   .stage-review--together .stage-review-space--mid { flex-grow:0.0001; }
   .stage-review-count { flex:none; font-size:var(--type-page-section); font-weight:var(--weight-title); letter-spacing:-0.01em; font-variant-numeric:tabular-nums; }
-  .stage-review-words { flex:none; display:inline-block; overflow:hidden; max-width:var(--words-width); margin-left:6px; color:var(--tone-secondary); font-weight:var(--weight-small); opacity:1;
-    transition:max-width var(--timing-move-duration) var(--timing-ease), margin var(--timing-move-duration) var(--timing-ease), opacity var(--motion-base) var(--motion-ease), color var(--motion-fast) var(--motion-ease); }
-  .stage-review-words--gone { max-width:0; margin-left:0; opacity:0; }
+  .stage-review-words { flex:none; margin-left:6px; color:var(--tone-secondary); font-weight:var(--weight-small); }
+  .stage-review-words--gone { position:absolute; visibility:hidden; }
   .stage-review-clear { margin-left:0; }
   .stage-review-icon { flex:none; display:block; width:18px; height:18px; margin-left:8px; color:var(--tone-tertiary);
     transition:opacity var(--motion-base) var(--motion-ease) var(--motion-fast), color var(--motion-fast) var(--motion-ease), margin var(--timing-move-duration) var(--timing-ease); }
@@ -189,25 +183,25 @@
   /* Something waits: the number and the icon take one colour, here and on the Review page. */
   .stage-review-count, .stage-review-count ~ .stage-review-icon { color:var(--review-pending); }
   .stage-review--together .stage-review-clear + .stage-review-space--mid + .stage-review-icon { margin-left:0; }
-  .stage-card > .stage-review-words { transition:max-width var(--timing-move-duration) var(--timing-ease), margin var(--timing-move-duration) var(--timing-ease), opacity var(--motion-base) var(--motion-ease) var(--motion-base), color var(--motion-fast) var(--motion-ease); }
   .stage-review:is(:hover, :active, [data-key="down"], [aria-current="page"]) {
     background-color:var(--place-tile-review);
     & :is(.stage-review-count, .stage-review-words) { color:var(--place-tile-review-ink); }
     & .stage-review-icon { color:var(--place-tile-review-glyph); }
   }
   .stage-review[aria-current="page"]:active { translate:0 calc(2 * var(--key-sink)); }
-  .stage-places { flex:none; display:flex; align-items:center; gap:2px; padding:6px; }
+  .stage-places { margin-left:auto; flex:none; display:flex; align-items:center; gap:2px; padding:6px; }
   .stage-place { position:relative; flex:none; display:grid; place-items:center; width:32px; height:32px; padding:0; border:0; border-radius:var(--radius-md); background:transparent; color:var(--tone-secondary); cursor:pointer; transition:background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease), opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
   .stage-place :global(svg) { width:18px; height:18px; }
-  .stage-place:hover { background:var(--wash-hover); color:var(--tone-strong); }
-  .stage-place[data-stage-place="settled"]:is(:hover, [aria-expanded="true"]) { background:var(--place-tile-settled); color:var(--place-tile-settled-glyph); }
-  .stage-place[data-stage-place="usage"]:is(:hover, [aria-expanded="true"]) { background:var(--place-tile-usage); color:var(--place-tile-usage-glyph); }
-  .stage-place[data-stage-place="settings"]:is(:hover, [aria-expanded="true"]) { background:var(--place-tile-settings); color:var(--place-tile-settings-glyph); }
+  .stage-place[data-stage-place="customers"] { --tile:var(--place-tile-settled); --glyph:var(--place-tile-settled-glyph); }
+  .stage-place[data-stage-place="calendar"] { --tile:#d8262c; --glyph:#fbf3e1; }
+  .stage-place[data-stage-place="docs"] { --tile:var(--place-tile-usage); --glyph:var(--place-tile-usage-glyph); }
+  .stage-place[data-stage-place="mail"] { --tile:#6b2fd6; --glyph:#ffd23f; }
+  .stage-place[data-stage-place="settings"] { --tile:var(--place-tile-settings); --glyph:var(--place-tile-settings-glyph); }
+  .stage-place:is(:hover, :active, [aria-current], [aria-expanded="true"]) { background:var(--tile); color:var(--glyph); }
   /* Open: the place keeps its colour and stays pushed in. */
-  .stage-review:is(:active, [data-key="down"], [aria-current="page"]), .stage-place[aria-expanded="true"] { box-shadow:var(--key-bright-press-shadow); translate:0 var(--key-sink); }
+  .stage-review:is(:active, [data-key="down"], [aria-current="page"]), .stage-place:is(:active, [aria-current], [aria-expanded="true"]) { box-shadow:var(--key-bright-press-shadow); translate:0 var(--key-sink); }
   :is(.stage-review, .stage-place):focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:0; }
-  @media (prefers-reduced-motion: reduce) { .stage-drawer, .stage-review, .stage-review-words, .stage-review-space, .stage-review-icon, .stage-place, .stage-card > *, .stage-card > .stage-review-words { transition:none; } }
-  @media (max-width: 265px) { .stage-review-count ~ .stage-review-icon { display:none; } }
+  @media (prefers-reduced-motion: reduce) { .stage-drawer, .stage-review, .stage-review-words, .stage-review-space, .stage-review-icon, .stage-place, .stage-card > * { transition:none; } }
   @media (max-width: 720px) {
     /* One Manager stays in view over an open drawer. */
     .stage-bottom-card { --stage-drawer-most:calc(100cqh - var(--stage-row-height) - 3 * var(--stage-gap) - 104px); margin-bottom:max(var(--stage-gap), env(safe-area-inset-bottom)); }

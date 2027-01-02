@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import SettingsPage from "../components/settings/SettingsPage.svelte";
+  import { untrack, type Snippet } from "svelte";
   import { keepsPage } from "../lib/keptPage.svelte";
   import type { SettingsSection } from "../lib/settings/address";
   import AppearanceSettings from "../components/settings/AppearanceSettings.svelte";
@@ -23,13 +24,14 @@
   import { parseUsageSelection } from "../lib/usageAddress";
 
   /* The Settings page. Its section list opens in the sidebar's bottom card. */
-  let { section = "notifications", detail = null }: { section?: SettingsSection; detail?: string | null } = $props();
+  let { section = "notifications", detail = null, settled }: { settled: Snippet; section?: SettingsSection; detail?: string | null } = $props();
   // The tabs of Usage are one page.
   keepsPage(untrack(() => section === "usage" || detail === null ? `settings:${section}` : `settings:${section}/${detail}`));
 </script>
 
 <div class="settings-screen" data-screen="settings" data-settings-section={section}>
-  {#if section === "appearance"}<AppearanceSettings />
+  {#if section === "settled"}<SettingsPage title="Settled">{@render settled()}</SettingsPage>
+  {:else if section === "appearance"}<AppearanceSettings />
   {:else if section === "notifications"}<NotificationSettings />
   {:else if section === "agents"}<AgentSettings {detail} />
   {:else if section === "projects"}<ProjectSettings {detail} />

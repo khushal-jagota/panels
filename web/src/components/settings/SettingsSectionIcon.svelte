@@ -6,7 +6,7 @@
 </script>
 
 {#if section === "usage"}<DestinationIcon name="usage" />
-{:else if section === "archived"}<DestinationIcon name="settled" />
+{:else if section === "settled" || section === "archived"}<DestinationIcon name="settled" />
 {:else if section === "machines"}<DestinationIcon name="vps" />
 {:else}
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
