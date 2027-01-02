@@ -12,7 +12,6 @@
     task: string;
     agent: string;
     settled?: string | null;
-    inChat?: boolean;
     delivery?: RequestDelivery | null;
     readOnly?: boolean;
     busy?: boolean;
@@ -27,6 +26,6 @@
 </script>
 
 {#snippet icon()}<MachineSymbol icon="cloud" />{/snippet}
-<NeedCard {icon} label="Needs a setup" name="Cloud computers" {settled} {...answer}
+<NeedCard {icon} label="Set up cloud computers" {settled} {...answer}
   reason={done > 0 ? `${done} of ${steps.length} done. “${task}” starts by itself after the last one.` : `“${task}” waits for this. You do it once, for all tasks.`}
   action={{ label: done > 0 ? "Continue" : "Set up", press: () => { onanswer?.(); setUpCloud({ agent, waiting: task }); } }} />

@@ -286,12 +286,12 @@ final class ConversationOperationTests: XCTestCase {
 
         let cards = app.descendants(matching: .any).matching(identifier: "credential-card")
         XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 5), "A pending key request draws no card in Chat")
-        func openKey(_ provider: String) {
-            let line = item("Needs a key, \(provider) API key")
-            XCTAssertTrue(line.waitForExistence(timeout: 5))
-            line.tap()
+        func findKey(_ provider: String) {
+            let title = item("Add a key from \(provider)")
+            for _ in 0..<5 where !title.isHittable { app.swipeDown() }
+            XCTAssertTrue(title.waitForExistence(timeout: 5))
         }
-        openKey("GitHub")
+        findKey("GitHub")
         XCTAssertTrue(app.readableText("Read pull request counts for the Chief page charts.").waitForExistence(timeout: 5))
         let secret = app.secureTextFields["credential-secret"].firstMatch
         XCTAssertTrue(secret.waitForExistence(timeout: 5))
@@ -302,10 +302,10 @@ final class ConversationOperationTests: XCTestCase {
         capture(app, "credential-key-entered")
         XCTAssertTrue(save.isEnabled)
         save.tap()
-        XCTAssertTrue(item("API key saved, GitHub").waitForExistence(timeout: 8))
+        XCTAssertTrue(item("Add a key from GitHub, API key saved").waitForExistence(timeout: 8))
 
         // The fields request asks for each named value and a file for the private key.
-        openKey("App Store Connect")
+        findKey("App Store Connect")
         let keyID = app.secureTextFields["credential-field-key_id"]
         XCTAssertTrue(keyID.waitForExistence(timeout: 5))
         keyID.tap(); keyID.typeText("ABC123")
@@ -329,14 +329,14 @@ final class ConversationOperationTests: XCTestCase {
         let saveFields = app.buttons["credential-save"].firstMatch
         XCTAssertTrue(saveFields.isEnabled, "Every field and the file are entered")
         saveFields.tap()
-        XCTAssertTrue(item("API key saved, App Store Connect").waitForExistence(timeout: 8))
+        XCTAssertTrue(item("Add a key from App Store Connect, API key saved").waitForExistence(timeout: 8))
 
-        openKey("PostHog")
+        findKey("PostHog")
         let decline = app.buttons["credential-decline"].firstMatch
         XCTAssertTrue(decline.waitForExistence(timeout: 5))
         if !decline.isHittable { app.swipeUp() }
         decline.tap()
-        XCTAssertTrue(item("API key declined, PostHog").waitForExistence(timeout: 8))
+        XCTAssertTrue(item("Add a key from PostHog, API key declined").waitForExistence(timeout: 8))
         XCTAssertFalse(app.secureTextFields["credential-secret"].exists)
         capture(app, "credential-cards-settled")
 

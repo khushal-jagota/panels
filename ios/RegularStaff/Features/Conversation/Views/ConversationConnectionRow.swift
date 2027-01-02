@@ -1,47 +1,237 @@
 import SwiftUI
 
-/// A connection card in the thread: a sign-in to make, an ask, its end, or a change of permissions.
-/// The open ask has its answers above the message box.
+struct PermissionCard: View {
+    let title: String
+    let subtitle: String?
+    var connection: ConversationBody?
+    var command: String?
+    var key = false
+    var review = false
+    var result: String?
+    var failure: String?
+    var failed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.conversationRowTap) private var rowTap
+    @State private var expanded: Bool?
+    @State private var all = false
+    @State private var height: CGFloat = 0
+    @State private var labelWidth: CGFloat = 0
+
+    private var card: ConnectionCard? { connection?.card }
+    private var parts: [PermissionPart] {
+        if card?.type == "subagent_ask", let detail = card?.detail { return PermissionPart.agentRequest(title: title, detail: detail) }
+        if let connection { return connection.requestParts }
+        return PermissionPart.agentRequest(title: title, detail: command)
+    }
+    private var reply: [String: Any]? {
+        guard let card, card.tool == "write_answer", ["whatsapp_personal", "imessage"].contains(card.service),
+              let input = card.input else { return nil }
+        return (try? JSONSerialization.jsonObject(with: Data(input.utf8))) as? [String: Any]
+    }
+
+    private var animation: Animation? { reduceMotion ? nil : .easeOut(duration: 0.25) }
+    private var limit: CGFloat { review ? 360 : 180 }
+    private var open: Bool { expanded ?? (result == nil || failed || failure != nil) }
+    private var cut: Bool { !all && height > limit }
+    private var hasData: Bool { reply != nil || !parts.isEmpty }
+    private var canExpand: Bool { hasData || failure != nil || (result != nil && subtitle?.isEmpty == false) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: result == nil ? 16 : 4) {
+            if canExpand {
+                Button { rowTap?.hold(); withAnimation(animation) { expanded = !open } } label: { header }
+                    .buttonStyle(.plain)
+                    .accessibilityValue(open ? "Expanded" : "Collapsed")
+                    .accessibilityIdentifier("review.ask.data")
+            } else { header }
+            if open {
+                if result != nil, let subtitle { Text(subtitle).font(.footnote).foregroundStyle(RegularStaffTheme.Web.secondary) }
+                if let failure { Text(failure).font(.footnote).foregroundStyle(RegularStaffTheme.Web.error) }
+                if hasData { request }
+            }
+        }
+        .animation(animation, value: result)
+        .onChange(of: result) { _, _ in expanded = nil; all = false }
+        .onChange(of: failure) { _, problem in if problem != nil { expanded = true } }
+    }
+
+    @ViewBuilder private var mark: some View {
+        if let card, !card.service.isEmpty {
+            ConnectionIcon(service: card.service, name: card.serviceName, size: result == nil ? 22 : 16)
+        } else if card?.type == "cloud_setup" || title == "Use the internet" {
+            Image(systemName: card?.type == "cloud_setup" ? "cloud" : "globe")
+        } else {
+            ConversationItemIcon(mark: .icon(key ? .key : title == "Change files" ? .edit : .exec), size: result == nil ? 18 : 16)
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: result == nil ? 12 : 8) {
+            mark.foregroundStyle(RegularStaffTheme.Web.secondary)
+                .frame(width: result == nil ? 36 : 16, height: result == nil ? 36 : 16)
+                .background(result == nil ? RegularStaffTheme.Web.code : .clear, in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                if let result {
+                    (Text(title).fontWeight(.medium).foregroundColor(RegularStaffTheme.Web.strong) +
+                        Text("  " + result).foregroundColor(failed ? RegularStaffTheme.Web.error : RegularStaffTheme.Web.secondary)).font(.footnote)
+                        .accessibilityLabel(title + ", " + result)
+                } else {
+                    Text(title).regularStaffScaledFont(size: 16, weight: .semibold).foregroundStyle(RegularStaffTheme.Web.strong)
+                    if let subtitle, !subtitle.isEmpty {
+                        Text(subtitle).font(.footnote).foregroundStyle(RegularStaffTheme.Web.secondary)
+                    }
+                }
+            }.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+            if canExpand {
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(RegularStaffTheme.Web.tertiary)
+                    .rotationEffect(.degrees(open ? 90 : 0)).accessibilityHidden(true)
+            }
+        }.frame(minHeight: 44).contentShape(Rectangle())
+    }
+
+    private var request: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                if let reply { bubbles(reply) }
+                else {
+                    let parts = parts
+                    ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
+                        if let row = part.row {
+                            field(row, part)
+                        } else if let strong = part.strong { Text(strong).fontWeight(.medium) }
+                        else {
+                            VStack(alignment: .leading, spacing: 2) {
+                                if let label = part.label, !label.isEmpty { Text(label).font(.footnote).foregroundStyle(RegularStaffTheme.Web.secondary) }
+                                Text(part.code ?? part.text ?? "").font(part.code != nil || part.mono == true ? .system(.footnote, design: .monospaced) : .subheadline)
+                            }
+                            .padding(.top, index > 0 && (parts[index - 1].row != nil || parts[index - 1].text != nil) ? 6 : 0)
+                        }
+                    }
+                }
+            }
+            .font(.subheadline).foregroundStyle(RegularStaffTheme.Web.text).textSelection(.enabled)
+            .padding(.horizontal, 14).padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            .frame(maxHeight: all ? nil : limit, alignment: .top).clipped()
+            .mask {
+                if cut { VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 48) } }
+                else { Color.black }
+            }
+            if cut {
+                Button { rowTap?.hold(); withAnimation(animation) { all = true } } label: {
+                    Text("Show all").font(.footnote)
+                        .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain).foregroundStyle(RegularStaffTheme.Web.secondary)
+            }
+        }
+        .background(RegularStaffTheme.Web.recessed, in: RoundedRectangle(cornerRadius: 10))
+        .accessibilityElement(children: .contain).accessibilityIdentifier("review.ask.detail")
+    }
+
+    private func field(_ row: String, _ part: PermissionPart) -> some View {
+        let file = title == "Change files" && (card == nil || card?.type == "subagent_ask")
+        let branch = title.hasPrefix("Push to ") && (part.v == "New commits" || part.v == "Deleted")
+        let item = file || branch || card?.type == "permission_change" || card?.isCommand == true
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        return layout {
+            if item {
+                HStack(spacing: 6) {
+                    if file { Image(systemName: "doc").accessibilityHidden(true) }
+                    if branch { Image(systemName: "arrow.triangle.branch").accessibilityHidden(true) }
+                    if let service = part.serviceId { ConnectionIcon(service: service, name: row, size: 16) }
+                    else if card?.isCommand == true, part.v == "Key" { ConversationItemIcon(mark: .icon(.key), size: 16) }
+                    Text(row)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text(row).font(.footnote).foregroundStyle(RegularStaffTheme.Web.secondary)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { labelWidth = max(labelWidth, min($0, 110)) }
+                    .frame(minWidth: typeSize.isAccessibilitySize ? nil : labelWidth, alignment: .leading)
+            }
+            Text(part.value()).font(item ? .footnote : .subheadline)
+                .foregroundStyle((file || branch) && part.v == "Deleted" ? RegularStaffTheme.Web.error : RegularStaffTheme.Web.text)
+                .frame(maxWidth: item ? nil : .infinity, alignment: .leading)
+        }.accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func bubbles(_ reply: [String: Any]) -> some View {
+        if let original = reply["original"] as? String, !original.isEmpty {
+            Text(HiddenCharacters.visible(original)).padding(10).background(RegularStaffTheme.Web.cardFill, in: RoundedRectangle(cornerRadius: 14))
+                .padding(.trailing, 32).accessibilityLabel((reply["author"] as? String ?? "In reply to") + ", " + HiddenCharacters.visible(original))
+        }
+        if let file = reply["fileId"] as? String {
+            let name = HiddenCharacters.visible(reply["filename"] as? String ?? "File")
+            ConversationFileTile(piece: .init(piece: "file", text: nil, fileName: name), conversationID: nil, connectionFile: file)
+            if let size = reply["size"] { Text(verbatim: "\(size) bytes").font(.footnote) }
+        }
+        if let answer = reply["reply"] as? String, !answer.isEmpty {
+            Text(HiddenCharacters.visible(answer)).foregroundStyle(RegularStaffTheme.Web.surface)
+                .padding(10).background(RegularStaffTheme.Web.text, in: RoundedRectangle(cornerRadius: 14))
+                .padding(.leading, 32).frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
+}
+
+struct CloudSetupLink: View {
+    let ticket: String
+    @Environment(AppStore.self) private var store
+    var body: some View {
+        if let url = URL(string: "#/workspace/" + ticket, relativeTo: store.baseURL)?.absoluteURL {
+            Link("Set up", destination: url).buttonStyle(ReviewButtonStyle(primary: true))
+        }
+    }
+}
+
 struct ConversationConnectionRow: View {
     let row: ConversationBody
     let model: ConversationModel
     let readOnly: Bool
-    @Binding var open: Bool
-    /// The home's answer to a press here, until the thread brings the same.
     @State private var answered: ConversationBody?
     @State private var action = SheetAction()
     @State private var connecting: ConnectRequest?
     @State private var tooLate: String?
     @Environment(AppStore.self) private var store
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    private var body_: ConversationBody { answered ?? row }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if let card = body_.card, let words = body_.words {
-            let waits = body_.state == "pending"
-            let failed = body_.delivery?.status == "refused"
-            let mark: ConversationItemMark = if failed { .icon(.info) }
-                else if body_.state == "allowed_by_dangerous_mode" { .icon(.shield) }
-                else if card.isCommand { .icon(.exec) }
-                else if card.isKnown { .service(card.service, card.serviceName) }
-                else { .icon(.regularStaff) }
-            let line = ConversationItemLine(mark: mark, status: waits ? .waiting : .done,
-                                            label: label(card, words), preview: preview(card, words),
-                                            ended: failed ? "Not delivered" : nil, failed: failed)
-            ConversationItemRow(line: line, open: $open) {
-                VStack(alignment: .leading, spacing: 4) {
-                    details(card, words, waits: waits, fallback: line.words)
-                    if card.isKnown, failed, !readOnly {
-                        note("The result did not reach the agent.", color: RegularStaffTheme.PageKit.attention)
-                        Button("Retry delivery") { press { try await store.client.retryConnectionDelivery(row.cardId ?? "") } }
-                            .buttonStyle(ThreadKeyButtonStyle()).padding(.leading, 24)
+        let current = answered ?? row
+        if let card = current.card, let words = current.words {
+            let refused = current.delivery?.status == "refused"
+            let failed = card.outcome == "failed" || current.state == "canceled"
+            let note = CredentialRequestEntry.deliveryNote(current)?.text
+            let result = words.settled.map { [$0, note].compactMap { $0 }.joined(separator: " ") }
+            VStack(alignment: .leading, spacing: 12) {
+                PermissionCard(title: words.title, subtitle: words.line ?? card.reason, connection: current,
+                               result: result, failure: failed ? words.detail : nil, failed: failed || refused)
+                if current.state == "pending", !card.isKnown { Text(ConnectionCard.elsewhere).font(.footnote) }
+                if !readOnly {
+                    if current.state == "pending", card.type == "sign_in" || card.type == "cloud_setup" {
+                        ReviewButtonRow {
+                            Button("No") { press { try await store.client.answerConnectionCard(row.cardId ?? "", answer: "decline") } }
+                                .buttonStyle(ReviewButtonStyle()).accessibilityIdentifier("connection-decline")
+                            if let ticket = card.ticketId { CloudSetupLink(ticket: ticket) }
+                            else {
+                                Button("Connect") { Haptics.play(.press); connecting = store.connectRequest(card) }
+                                    .buttonStyle(ReviewButtonStyle(primary: true)).accessibilityIdentifier("connection-connect")
+                            }
+                        }
                     }
-                    if let tooLate { note(tooLate, color: RegularStaffTheme.PageKit.attention) }
-                    if let error = action.error { note(error, color: RegularStaffTheme.error) }
+                    if current.state == "changed" {
+                        Button("Undo") { press { try await store.client.undoConnectionChange(row.cardId ?? "") } }
+                            .buttonStyle(ReviewButtonStyle()).accessibilityIdentifier("connection-undo")
+                    }
+                    if card.isKnown, refused {
+                        Button("Retry") { press { try await store.client.retryConnectionDelivery(row.cardId ?? "") } }
+                            .buttonStyle(ReviewButtonStyle())
+                    }
                 }
+                if let tooLate { Text(tooLate).font(.footnote).foregroundStyle(RegularStaffTheme.Web.error) }
+                if let error = action.error { Text(error).font(.footnote).foregroundStyle(RegularStaffTheme.Web.error) }
             }
             .disabled(action.busy)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: result)
             .accessibilityElement(children: .contain).accessibilityIdentifier("connection-card")
             .sheet(item: $connecting) { ConnectSheet($0, store: store) }
             .onChange(of: row) { _, _ in answered = nil }
@@ -49,72 +239,8 @@ struct ConversationConnectionRow: View {
         }
     }
 
-    @ViewBuilder private func details(_ card: ConnectionCard, _ words: ConnectionCardWords, waits: Bool, fallback: String) -> some View {
-        if !card.isKnown {
-            ConversationItemWords(words.detail ?? words.line ?? words.title)
-            if waits { note(ConnectionCard.elsewhere, color: RegularStaffTheme.Item.system) }
-        } else if card.type == "sign_in", waits, !readOnly {
-            ConversationItemWords(card.reason ?? words.line ?? words.title)
-            buttons {
-                Button("Decline") { press { try await store.client.answerConnectionCard(row.cardId ?? "", answer: "decline") } }
-                    .buttonStyle(ThreadKeyButtonStyle()).accessibilityIdentifier("connection-decline")
-                Button("Connect") { Haptics.play(.press); connecting = store.connectRequest(card) }
-                    .buttonStyle(ThreadKeyButtonStyle(primary: true)).accessibilityIdentifier("connection-connect")
-            }
-        } else if card.type == "permission_change" {
-            ConversationItemWords(words.detail ?? fallback)
-            if body_.state == "changed", !readOnly {
-                buttons {
-                    Button("Undo") { press { try await store.client.undoConnectionChange(row.cardId ?? "") } }
-                        .buttonStyle(ThreadKeyButtonStyle()).accessibilityIdentifier("connection-undo")
-                }
-            }
-        } else if let text = card.text {
-            ConversationItemWords { RegularStaffSelectableTextWrapper(text: HiddenCharacters.visible(text), monospaced: true) }
-        } else {
-            let details = [words.detail, words.line].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n")
-            let fields = ConnectionRequestData(card).fields
-            ConversationItemWords {
-                VStack(alignment: .leading, spacing: 8) {
-                    if !details.isEmpty { RegularStaffSelectableTextWrapper(text: details) }
-                    else if fields.isEmpty { RegularStaffSelectableTextWrapper(text: fallback) }
-                    ConnectionRequestFields(fields) { RegularStaffSelectableTextWrapper(text: $0) }
-                }
-            }
-        }
-    }
-
-    private func label(_ card: ConnectionCard, _ words: ConnectionCardWords) -> String {
-        switch card.type {
-        case "sign_in": words.settled ?? "Needs a sign-in"
-        case "cloud_setup": words.settled ?? "Needs a setup"
-        case "permission_change": words.title
-        case "action", "script", "command": words.settled ?? UserAttentionLabel.permission
-        default: words.settled ?? words.title
-        }
-    }
-    private func preview(_ card: ConnectionCard, _ words: ConnectionCardWords) -> String? {
-        switch card.type {
-        case "sign_in": card.serviceName
-        case "cloud_setup": words.title
-        case "permission_change": words.settled ?? words.line
-        case "action", "script", "command": words.title
-        default: words.settled == nil ? words.line : nil
-        }
-    }
-    private func note(_ text: String, color: Color) -> some View {
-        Text(text).regularStaffScaledFont(size: RegularStaffTheme.Item.metaSize, relativeTo: .footnote).foregroundStyle(color)
-            .fixedSize(horizontal: false, vertical: true).padding(.leading, 24)
-    }
-    private func buttons<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-        return layout { content() }
-            .frame(maxWidth: .infinity, alignment: typeSize.isAccessibilitySize ? .leading : .trailing)
-            .padding(.leading, 24).padding(.trailing, 8).padding(.bottom, 8)
-    }
     private func press(_ work: @escaping () async throws -> ConversationBody) { action.start({ answered = try await work() }, onSuccess: {}) }
 
-    /// An answer that waited on this phone and reached a closed card.
     private func readTooLate() {
         guard let id = model.conversationID, let card = row.cardId else { return }
         tooLate = (try? LocalStore.shared.outgoing.summaries(server: LocalStore.server(store.baseURL), conversationID: id))?

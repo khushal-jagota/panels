@@ -72,7 +72,11 @@ A caller of `run` can say `only_reads`. Then each tool that does not say that it
 
 The card of a [sub-agent](subagents.md) stands in the chat of the agent that asked, and it names the sub-agent. The result goes to the sub-agent, and the card shows what became of it there, also after a restart.
 
-Each card brings its own words from `server/connections/cards/logic/card_words.ts`, so the web and the iPhone app say the same. "Needs a sign-in" and "Needs a key" share one shape, `connections/NeedCard.svelte`. A connection ask counts in Review, alerts and shows on the Lock Screen like a permission ask, and a sign-in request does so like a key request. All chats that wait for one sign-in are one card in Review and one alert, but each of them still says that it needs an answer. The sign-in ends the cards of all of them, and so does Decline, and each agent hears it. Decline counts only for the cards that wait at the press. If one card cannot be saved, it stays open, and the agents of the other cards still hear the end.
+Review and chat open the same permission card. Press the title to hide or show the request. A long request has “Show all”. After an answer the title and result stay together. A failure opens the card and shows the reason. A wider grant, such as “Always allow”, is in the menu on the main button.
+
+The home names the action in `server/connections/cards/logic/card_words.ts`. The web, iPhone, Slack and Telegram share the request lines from `server/shared/connection_answers.ts`. A listed tool keeps its own name in words. A tool at an added address keeps its exact name. A direct request starts with the method and path. Its lines include the query, body, headers, nested lists and empty values. Hidden characters appear as codes. A Git push shows each branch with “New commits” or “Deleted”. A script that asks to use an account shows its name and account without repeating its ID. A command or script that Regular Staff runs shows its text, accounts and key names.
+
+All chats that wait for one sign-in are one card in Review and one alert, but each of them still says that it needs an answer. The sign-in ends the cards of all of them, and so does “No”. Each agent hears the result. “No” counts only for the cards that wait at the press. If one card cannot be saved, it stays open, and the agents of the other cards still hear the end.
 
 A card stays open after the turn of the agent ends. After "Allow once", the home checks again that the account is there and the tool is not Off. Then it does exactly that action one time and tells the agent the result. A `git push` is different, because the home does not have the files. The agent hears that it can do the same again, and that fits only the same request, one time. If the connector stops in the middle, or the home has a fault after the action began, the card says that the outcome is not known, and the home does not try again. If the fault came before, the card says that nothing was done.
 
@@ -250,7 +254,7 @@ The old file stays after the move, because a backup from before the update can o
 
 - `server/command_runs/home.ts`: the checks of the home when a command run reads a key. `server/command_runs/redaction.ts`: the redaction of the values that it read.
 - `server/conversation/backends/known_keys.ts`: the key forms. `server/executor/machine/runner/logic/key_redaction.ts`: the redaction of agent events.
-- `web/src/components/connections/KeyRequestCard.svelte`: the web card for a key, in the chat and in Review. `NeedCard.svelte` beside it is the shape that it shares with a sign-in.
+- `web/src/components/connections/KeyRequestCard.svelte`: the web card for a key, in the chat and in Review. It uses the same permission card as a sign-in.
 - `ios/RegularStaff/Features/Conversation/Views/ConversationCredentialCard.swift` and `ios/RegularStaff/Features/Conversation/Logic/CredentialRequestEntry.swift`: the iPhone card.
 
 ## WhatsApp

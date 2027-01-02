@@ -19,6 +19,7 @@ extension View {
 struct ConversationFileTile: View {
     let piece: ConversationBody.Piece
     let conversationID: String?
+    var connectionFile: String? = nil
     @Environment(AppStore.self) private var store
     @State private var original: ConversationMediaFile?
     @State private var error: String?
@@ -32,6 +33,7 @@ struct ConversationFileTile: View {
     private var requestIdentity: String { "\(store.baseURL)|\(url?.absoluteString ?? name)" }
 
     private func fileURL() throws -> URL {
+        if let connectionFile { return store.baseURL.appending(path: "files/connections").appending(component: connectionFile) }
         guard let conversationID, let id = piece.storedFileId else { throw APIError(status: 0, message: "This attachment is unavailable.") }
         return try store.client.conversationFileURL(conversationID, storedFileID: id)
     }

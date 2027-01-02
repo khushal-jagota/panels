@@ -963,8 +963,22 @@
        "failure": null
       },
       "words": {
-       "title": "Send email in Gmail",
-       "line": "With sam@example.com.",
+       "title": "Send email",
+       "parts": [
+        {
+         "strong": "Hello"
+        },
+        {
+         "row": "To",
+         "v": "sam@example.com"
+        },
+        {
+         "text": "One\nTwo",
+         "label": "",
+         "mono": false
+        }
+       ],
+       "line": "Gmail, sam@example.com",
        "detail": null,
        "settled": null,
        "about": "Hello",
@@ -1004,10 +1018,11 @@
        "reason": "Read the calendar"
       },
       "words": {
-       "title": "Needs a sign-in",
-       "line": "Gmail",
+       "title": "Connect Gmail",
+       "line": "Read the calendar",
        "detail": null,
        "settled": "Gmail connected",
+       "parts": [],
        "about": null,
        "recipients": null
       },
@@ -1054,10 +1069,16 @@
        ]
       },
       "words": {
-       "title": "Changed permissions",
-       "line": "sam@example.com: Delete email is on Off",
-       "detail": "Before: custom.\nDelete email: Off",
+       "title": "The Boss changed a permission",
+       "line": "Gmail, sam@example.com",
+       "detail": null,
        "settled": null,
+       "parts": [
+        {
+         "row": "Delete email",
+         "v": "Default → Off"
+        }
+       ],
        "about": null,
        "recipients": null
       },
@@ -1091,7 +1112,7 @@
     }
    }
   ],
-  "body_bytes": 6972,
+  "body_bytes": 7109,
   "older": null,
   "newer": null
  },
@@ -2059,8 +2080,22 @@
        "failure": null
       },
       "words": {
-       "title": "Send email in Gmail",
-       "line": "With sam@example.com.",
+       "title": "Send email",
+       "parts": [
+        {
+         "strong": "Hello"
+        },
+        {
+         "row": "To",
+         "v": "sam@example.com"
+        },
+        {
+         "text": "One\nTwo",
+         "label": "",
+         "mono": false
+        }
+       ],
+       "line": "Gmail, sam@example.com",
        "detail": null,
        "settled": null,
        "about": "Hello",
@@ -2100,10 +2135,11 @@
        "reason": "Read the calendar"
       },
       "words": {
-       "title": "Needs a sign-in",
-       "line": "Gmail",
+       "title": "Connect Gmail",
+       "line": "Read the calendar",
        "detail": null,
        "settled": "Gmail connected",
+       "parts": [],
        "about": null,
        "recipients": null
       },
@@ -2150,10 +2186,16 @@
        ]
       },
       "words": {
-       "title": "Changed permissions",
-       "line": "sam@example.com: Delete email is on Off",
-       "detail": "Before: custom.\nDelete email: Off",
+       "title": "The Boss changed a permission",
+       "line": "Gmail, sam@example.com",
+       "detail": null,
        "settled": null,
+       "parts": [
+        {
+         "row": "Delete email",
+         "v": "Default → Off"
+        }
+       ],
        "about": null,
        "recipients": null
       },
@@ -2187,7 +2229,7 @@
     }
    }
   ],
-  "body_bytes": 6972,
+  "body_bytes": 7109,
   "older": null,
   "newer": null
  },
@@ -3640,8 +3682,22 @@
        "failure": null
       },
       "words": {
-       "title": "Send email in Gmail",
-       "line": "With sam@example.com.",
+       "title": "Send email",
+       "parts": [
+        {
+         "strong": "Hello"
+        },
+        {
+         "row": "To",
+         "v": "sam@example.com"
+        },
+        {
+         "text": "One\nTwo",
+         "label": "",
+         "mono": false
+        }
+       ],
+       "line": "Gmail, sam@example.com",
        "detail": null,
        "settled": null,
        "about": "Hello",
@@ -3681,10 +3737,11 @@
        "reason": "Read the calendar"
       },
       "words": {
-       "title": "Needs a sign-in",
-       "line": "Gmail",
+       "title": "Connect Gmail",
+       "line": "Read the calendar",
        "detail": null,
        "settled": "Gmail connected",
+       "parts": [],
        "about": null,
        "recipients": null
       },
@@ -3731,10 +3788,16 @@
        ]
       },
       "words": {
-       "title": "Changed permissions",
-       "line": "sam@example.com: Delete email is on Off",
-       "detail": "Before: custom.\nDelete email: Off",
+       "title": "The Boss changed a permission",
+       "line": "Gmail, sam@example.com",
+       "detail": null,
        "settled": null,
+       "parts": [
+        {
+         "row": "Delete email",
+         "v": "Default → Off"
+        }
+       ],
        "about": null,
        "recipients": null
       },
@@ -3768,7 +3831,7 @@
     }
    }
   ],
-  "body_bytes": 7414,
+  "body_bytes": 7551,
   "older": null,
   "newer": null
  },
@@ -4830,8 +4893,22 @@
        "failure": null
       },
       "words": {
-       "title": "Send email in Gmail",
-       "line": "With sam@example.com.",
+       "title": "Send email",
+       "parts": [
+        {
+         "strong": "Hello"
+        },
+        {
+         "row": "To",
+         "v": "sam@example.com"
+        },
+        {
+         "text": "One\nTwo",
+         "label": "",
+         "mono": false
+        }
+       ],
+       "line": "Gmail, sam@example.com",
        "detail": null,
        "settled": null,
        "about": "Hello",
@@ -4871,10 +4948,11 @@
        "reason": "Read the calendar"
       },
       "words": {
-       "title": "Needs a sign-in",
-       "line": "Gmail",
+       "title": "Connect Gmail",
+       "line": "Read the calendar",
        "detail": null,
        "settled": "Gmail connected",
+       "parts": [],
        "about": null,
        "recipients": null
       },
@@ -4921,10 +4999,16 @@
        ]
       },
       "words": {
-       "title": "Changed permissions",
-       "line": "sam@example.com: Delete email is on Off",
-       "detail": "Before: custom.\nDelete email: Off",
+       "title": "The Boss changed a permission",
+       "line": "Gmail, sam@example.com",
+       "detail": null,
        "settled": null,
+       "parts": [
+        {
+         "row": "Delete email",
+         "v": "Default → Off"
+        }
+       ],
        "about": null,
        "recipients": null
       },
@@ -4958,7 +5042,7 @@
     }
    }
   ],
-  "body_bytes": 7414,
+  "body_bytes": 7551,
   "older": null,
   "newer": null
  },
@@ -6693,8 +6777,22 @@
        "failure": null
       },
       "words": {
-       "title": "Send email in Gmail",
-       "line": "With sam@example.com.",
+       "title": "Send email",
+       "parts": [
+        {
+         "strong": "Hello"
+        },
+        {
+         "row": "To",
+         "v": "sam@example.com"
+        },
+        {
+         "text": "One\nTwo",
+         "label": "",
+         "mono": false
+        }
+       ],
+       "line": "Gmail, sam@example.com",
        "detail": null,
        "settled": null,
        "about": "Hello",
@@ -6734,10 +6832,11 @@
        "reason": "Read the calendar"
       },
       "words": {
-       "title": "Needs a sign-in",
-       "line": "Gmail",
+       "title": "Connect Gmail",
+       "line": "Read the calendar",
        "detail": null,
        "settled": "Gmail connected",
+       "parts": [],
        "about": null,
        "recipients": null
       },
@@ -6784,10 +6883,16 @@
        ]
       },
       "words": {
-       "title": "Changed permissions",
-       "line": "sam@example.com: Delete email is on Off",
-       "detail": "Before: custom.\nDelete email: Off",
+       "title": "The Boss changed a permission",
+       "line": "Gmail, sam@example.com",
+       "detail": null,
        "settled": null,
+       "parts": [
+        {
+         "row": "Delete email",
+         "v": "Default → Off"
+        }
+       ],
        "about": null,
        "recipients": null
       },
@@ -6821,7 +6926,7 @@
     }
    }
   ],
-  "body_bytes": 8285,
+  "body_bytes": 8422,
   "older": null,
   "newer": null
  },
@@ -8165,8 +8270,22 @@
        "failure": null
       },
       "words": {
-       "title": "Send email in Gmail",
-       "line": "With sam@example.com.",
+       "title": "Send email",
+       "parts": [
+        {
+         "strong": "Hello"
+        },
+        {
+         "row": "To",
+         "v": "sam@example.com"
+        },
+        {
+         "text": "One\nTwo",
+         "label": "",
+         "mono": false
+        }
+       ],
+       "line": "Gmail, sam@example.com",
        "detail": null,
        "settled": null,
        "about": "Hello",
@@ -8206,10 +8325,11 @@
        "reason": "Read the calendar"
       },
       "words": {
-       "title": "Needs a sign-in",
-       "line": "Gmail",
+       "title": "Connect Gmail",
+       "line": "Read the calendar",
        "detail": null,
        "settled": "Gmail connected",
+       "parts": [],
        "about": null,
        "recipients": null
       },
@@ -8256,10 +8376,16 @@
        ]
       },
       "words": {
-       "title": "Changed permissions",
-       "line": "sam@example.com: Delete email is on Off",
-       "detail": "Before: custom.\nDelete email: Off",
+       "title": "The Boss changed a permission",
+       "line": "Gmail, sam@example.com",
+       "detail": null,
        "settled": null,
+       "parts": [
+        {
+         "row": "Delete email",
+         "v": "Default → Off"
+        }
+       ],
        "about": null,
        "recipients": null
       },
@@ -8293,7 +8419,7 @@
     }
    }
   ],
-  "body_bytes": 8285,
+  "body_bytes": 8422,
   "older": null,
   "newer": null
  },

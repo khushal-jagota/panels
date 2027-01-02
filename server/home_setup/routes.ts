@@ -26,7 +26,9 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       return read_home_setup(db_path);
     },
   );
-  app.put<{ Body: { backend_key: string; model: string; after_setup?: boolean } }>(
+  app.put<{
+    Body: { backend_key: string; model: string; account_id?: string; after_setup?: boolean };
+  }>(
     '/home-setup/agent',
     {
       schema: {
@@ -34,6 +36,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           ...body({
             backend_key: { type: 'string' },
             model: { type: 'string' },
+            account_id: { type: 'string' },
             after_setup: { type: 'boolean' },
           }),
           required: ['backend_key', 'model'],
@@ -45,7 +48,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       // A setup page that stayed open on another device must not undo a later choice. The page of
       // The Boss changes the agent on purpose, until his first conversation.
       if (after_setup ? first_task.read() : read_home_setup(db_path).unfinished_step) {
-        choose_agent(services, backend_key, model);
+        choose_agent(services, backend_key, model, request.body.account_id);
         first_task.agent_changed();
       }
       return read_home_setup(db_path);

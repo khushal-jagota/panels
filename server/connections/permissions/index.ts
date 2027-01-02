@@ -719,8 +719,8 @@ export class Permissions {
     const { database, cards, now } = this.runtime;
     const row = database.read((sql) => read_account(sql, account_id));
     const names = Object.keys(change.choices);
+    const known = names.length ? await this.runtime.tools(account_id, names) : [];
     if (names.length) {
-      const known = await this.runtime.tools(account_id, names);
       const missing = names.filter((name) => !known.some(({ tool }) => tool === name));
       if (missing.length) throw invalid(`${row.service_name} has no tool ${missing.join(', ')}.`);
     }
@@ -762,7 +762,10 @@ export class Permissions {
         after: after.permission,
         tools: names.map((tool) => ({
           tool,
-          before: before.choices[tool] ?? null,
+          before: tool_choice(before, {
+            name: tool,
+            effect: known.find((item) => item.tool === tool)!.effect,
+          }),
           after: change.choices[tool]!,
         })),
       };

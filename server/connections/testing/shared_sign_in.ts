@@ -375,7 +375,8 @@ async function home(chats: number, managers = 0) {
               service_name: 'Meadow',
               account_id: 'other',
               account_name: null,
-              script_id: 's',
+              // Review must still show the request if it cannot fit in the navigation record.
+              script_id: 'work/'.repeat(900) + 'report.sh',
               script_name: 'report.sh',
               script_sha256: 'a',
             } as unknown as ConnectionCard,
