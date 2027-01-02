@@ -1,4 +1,5 @@
 import { leavePictures, forgetPictures } from "../packages/pictureFlight";
+import { changedGroupVisit, visitGroups } from "../groupsLeft";
 import { pageAt } from "../pageSwipe/pageAddress";
 import { tick, untrack } from "svelte";
 import { parseShellDestination, type ShellDestination } from "../shellDestination";
@@ -11,6 +12,7 @@ export function currentPage(): ShellDestination {
   let destination = parseShellDestination(window.location.hash);
   if (untrack(() => phonePlace.on) && destination.workspace?.selection.kind === "none") destination = parseShellDestination("#/review");
   replaceAddress(destination.hash);
+  visitGroups(pageAt(destination.hash));
   rememberPlace(destination.hash);
   return destination;
 }
@@ -42,7 +44,14 @@ export function followPages(show: (page: ShellDestination) => void): () => void 
     if (event.type === "currententrychange" && phonePlace.on) return;
     // Layer steps can keep the same address. A traversal can send both events.
     lookAtPhoneHistory(event);
-    if (location.hash === hash) return;
+    if (location.hash === hash) {
+      // History can jump straight between two visits to the same Manager.
+      if (changedGroupVisit()) {
+        prepare?.(hash, hash, true, entries?.currentEntry?.key);
+        visitGroups(pageAt(hash));
+      }
+      return;
+    }
     leftPage(hash, location.hash);
     window.dispatchEvent(new Event("page-leave"));
     const type = (event as Event & { navigationType?: string }).navigationType;

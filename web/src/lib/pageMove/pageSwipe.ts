@@ -6,8 +6,9 @@
  *  A page without a copy slides in empty and fills. There is no other movement: a new kind of page or
  *  content changes what a copy shows (`pageCopies.ts`), never how the page moves.
  *
- *  A click changes the page at once. Every page comes back as the reader left it. */
+ *  A click changes the page at once. History restores the visit that the reader left. */
 import { desktopBridge } from "../../desktop/bridge";
+import type { GroupVisit } from "../groupsLeft";
 import { pageAt } from "../pageSwipe/pageAddress";
 import { blockScroll } from "../pageKit/blockScroll.svelte";
 import { isTextBox } from "../keyboard/shortcuts";
@@ -86,7 +87,7 @@ export function frameScroll(event: WheelEvent): FrameScroll | null {
  *  and `layer` holds the copies. `readAhead` starts the reads of the page at an address, and
  *  `copyStands` says whether that page still opens as its copy shows it. */
 export function startPageReturns(parts: {
-  frame: HTMLElement; page: HTMLElement; layer: HTMLElement; readAhead: (hash: string) => void; copyStands: (hash: string) => boolean;
+  frame: HTMLElement; page: HTMLElement; layer: HTMLElement; readAhead: (hash: string, groups?: GroupVisit) => void; copyStands: (hash: string, groups?: GroupVisit) => boolean;
 }): () => void {
   const { frame, page, layer, readAhead, copyStands } = parts;
   const bridge = desktopBridge();
@@ -291,7 +292,7 @@ export function startPageReturns(parts: {
   function start(direction: SwipeDirection, step: Step | null): Swipe {
     settle?.();
     if (!step) return nowhere(direction);
-    if (step.hash !== null) readAhead(step.hash);
+    if (step.hash !== null) readAhead(step.hash, lastSeen(step.hash, step.key)?.groups);
     return slide(direction, step);
   }
 

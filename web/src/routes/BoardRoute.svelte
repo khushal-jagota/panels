@@ -59,7 +59,7 @@
   import type { SettingsSection } from "../lib/settings/address";
   import { layoutChangesJump } from "../lib/pageMove/artifactViewer.svelte";
   import { createSidebarMotion } from "../lib/stage/sidebarMotion";
-  import { userGroupsSinceLeft } from "../lib/groupsLeft";
+  import { userGroupsSinceLeft, type GroupVisit } from "../lib/groupsLeft";
   import { startPageReturns } from "../lib/pageMove/pageSwipe";
   import { leaveFile } from "../lib/pageMove/steps";
   import { takeFromReview } from "../lib/review/ownActs";
@@ -249,16 +249,16 @@
   let pageCopies = $state<HTMLElement | null>(null);
   const sidebarMotion = createSidebarMotion(() => shellElement, () => pageFrame);
   /** Whether a page still opens as its copy shows it. */
-  const copyStands = (hash: string): boolean => {
+  const copyStands = (hash: string, groups?: GroupVisit): boolean => {
     if (hash.startsWith("#/review")) return reviewCopyStands(hash);
     const selection = parseWorkspaceAddress(hash)?.selection;
     if (selection?.kind !== "manager" && selection?.kind !== "chief") return true;
     const owner = selection.kind === "chief" ? { kind: "chief" as const, id: "chief" } : { kind: "manager" as const, id: selection.id };
-    return !userGroupsSinceLeft(workspace, owner).length;
+    return !!groups && !userGroupsSinceLeft(workspace, owner, groups).length;
   };
   onMount(() => startPageReturns({ frame: pageFrame!, page: pageElement!, layer: pageCopies!,
     copyStands,
-    readAhead: (hash) => { const place = parseWorkspaceAddress(hash); if (place) readPage(whatTheAddressOpens(place), navigation); } }));
+    readAhead: (hash, groups) => { const place = parseWorkspaceAddress(hash); if (place) readPage(whatTheAddressOpens(place), navigation, groups); } }));
   let scrimElement = $state<HTMLElement | null>(null);
   $effect(() => {
     if (!phonePlace.on || !railElement || !scrimElement || !pageFrame || !pageElement || !pageCopies) return;

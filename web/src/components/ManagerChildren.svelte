@@ -20,8 +20,7 @@
   import type { ManagerPrincipal } from "../lib/types";
   import type { ViewWindow } from "../lib/navigation/contracts";
   import { navigationWindow } from "../lib/navigation/presentation";
-  import { choicesOn } from "../lib/keptPage.svelte";
-  import { groupsLeft, seeUserGroups } from "../lib/groupsLeft";
+  import { groupVisit, groupsLeft, seeUserGroups } from "../lib/groupsLeft";
   import LongList from "./LongList.svelte";
   import { createHeldRows, DRAWN_PAGES, type DrawnRows, type HeldRows } from "../lib/longList/heldRows";
   import { nextStart, type RowRange } from "../lib/longList/longList";
@@ -47,12 +46,12 @@
   let owner = $derived({ kind: chief ? "chief" as const : "manager" as const, id: principal.id });
   const staffWorking = $derived(shared?.workingTickets?.some(ticket =>
     ticket.parent_kind === owner.kind && ticket.parent_id === owner.id && ticket.group === "agent") ?? false);
-  const page = untrack(() => choicesOn(chief ? "chief" : scope));
-  let opened = $state.raw(untrack(() => groupsLeft(shared, owner)));
-  let starts = $state<Record<string, number>>({ ...page.get("group-starts") as Record<string, number> | undefined });
+  const visit = untrack(() => groupVisit(owner));
+  let opened = $state.raw(untrack(() => groupsLeft(shared, owner, visit)));
+  let starts = $state<Record<string, number>>({ ...visit.starts });
   /** Where each long group is scrolled to. */
-  const tops: Record<string, number> = { ...page.get("group-tops") as Record<string, number> | undefined };
-  $effect(() => { page.set("groups", opened); page.set("group-starts", { ...starts }); page.set("group-tops", tops); });
+  const tops: Record<string, number> = { ...visit.tops };
+  $effect(() => { visit.opened = opened; visit.starts = { ...starts }; visit.tops = tops; });
   const isOpen = (key: string) => ticketsCardGroupOpen(key, opened);
   let closing = $state<Record<string, boolean>>({});
   const isShown = (key: string) => isOpen(key) || closing[key] === true;
@@ -84,7 +83,7 @@
   // A group that empties and fills again is new, so an earlier choice ends with it.
   $effect(() => {
     if (!countsKnown) return;
-    seeUserGroups(shared, owner);
+    seeUserGroups(shared, owner, visit);
     const present = Object.entries(opened).filter(([key]) => groups.some((group) => group.key === key));
     if (present.length < Object.keys(opened).length) opened = Object.fromEntries(present);
   });
