@@ -1,3 +1,4 @@
+import { askTheBoss } from "../conversation/askTheBoss";
 import { ARRIVAL_WAIT_MS } from "../pageSwipe/config";
 import { backInWindow } from "./visit";
 import { COMPACT_LAYOUT_MEDIA_QUERY } from "../compactLayout";
@@ -386,7 +387,10 @@ export function hearFileLinks(frame: HTMLIFrameElement, open: (hash: string) => 
       const home = regularStaffOrigin();
       const link = frameLink(press.href, home);
       if (!link) return;
-      if (link.kind === "page") return open(link.href);
+      if (link.kind === "page") {
+        if (!askTheBoss(link.href, open)) open(link.href);
+        return;
+      }
       const file = link.kind === "file" && managedFileTargetFromLinkHref(link.href);
       if (file) return openFile(previewHashHref(file));
       window.open(new URL(link.href, home).href, "_blank", "noopener,noreferrer");

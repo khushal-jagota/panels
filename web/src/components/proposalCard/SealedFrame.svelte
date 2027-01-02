@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { askTheBoss } from "../../lib/conversation/askTheBoss";
+  import { visit } from "../../lib/pageMove/visit";
   /** HTML of an agent or an author, live on the card and sealed from Regular Staff.
    *  lib/proposalCard/frame.ts says what it can send. */
   import { repeatOnReturn } from "../../lib/repeatedReads";
@@ -423,6 +425,7 @@
     const target = frameLink(href, home);
     if (!target) return;
     if (!link) return;
+    if (target.kind === "page" && askTheBoss(target.href, visit)) return;
     if (target.kind === "page" && openInApp) return openInApp(new URL(target.href, location.href));
     link.href = target.href;
     if (target.kind === "outside") link.target = "_blank";

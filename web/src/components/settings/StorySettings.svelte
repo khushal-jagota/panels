@@ -20,7 +20,7 @@
 {#if story}
   <section class="story" style:color-scheme={appearance.theme}>
     <PageLine facts={[{ label: "Stories", href: settingsHref("stories") }, story.title]} />
-    <ManagedHtmlDocument href={`/files/stories/${story.id}/index.html`} label={story.title} />
+    <ManagedHtmlDocument focusOnOpen href={`/files/stories/${story.id}/index.html`} label={story.title} />
   </section>
 {:else}
   <SettingsPage title="Stories">
