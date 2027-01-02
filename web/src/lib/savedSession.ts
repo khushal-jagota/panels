@@ -32,6 +32,7 @@ type SavedSession = {
 };
 
 type IncrementalWrite = {
+  clearStore: boolean;
   meta?: SavedSessionMeta;
   navigation?: NavigationPublication | null;
   writeNavigation: boolean;
@@ -146,7 +147,11 @@ async function writeIncremental(patch: IncrementalWrite): Promise<void> {
         resolve();
       };
       transaction.oncomplete = done;
-      transaction.onerror = () => reject(transaction.error);
+      transaction.onerror = () => reject(transaction.error ?? new Error("Saved session write failed"));
+      transaction.onabort = () => reject(transaction.error ?? new Error("Saved session write aborted"));
+      if (patch.clearStore && typeof store.clear === "function") {
+        store.clear();
+      }
       for (const { hash, value } of patch.queries) {
         store.put(value, QUERY_RECORD_PREFIX + hash);
       }
@@ -191,6 +196,9 @@ const removedQueries = new Set<string>();
 const savedHashes = new Set<string>();
 let navigationDirty = false;
 let metaWritten = false;
+let needsClear = true;
+let writeInFlight = false;
+let writeSessionToken = 0;
 
 function cancelIdle(): void {
   if (idleHandle === undefined) return;
@@ -250,59 +258,100 @@ function saveNow(): void {
   saveTimer = undefined;
   cancelIdle();
   if (!client || !dirty) return;
+  if (writeInFlight) return;
   dirty = false;
   firstDirtyAt = null;
 
-  const queriesToWrite: Array<{ hash: string; value: DehydratedState["queries"][number] }> = [];
-  const hashesToRemove: string[] = [];
-  let metaChanged = !metaWritten;
-
-  if (dirtyQueries.size > 0) {
-    const batch = new Set(dirtyQueries);
-    dirtyQueries.clear();
-    const dehydrated = dehydrate(client, {
-      shouldDehydrateQuery: (query) => batch.has(query.queryHash) && savedForNextLaunch(query),
-    });
-    const written = new Set<string>();
-    for (const entry of dehydrated.queries) {
-      written.add(entry.queryHash);
-      queriesToWrite.push({ hash: entry.queryHash, value: entry });
-      if (!savedHashes.has(entry.queryHash)) {
-        savedHashes.add(entry.queryHash);
-        metaChanged = true;
-      }
-    }
-    for (const hash of batch) {
-      if (!written.has(hash) && savedHashes.delete(hash)) {
-        hashesToRemove.push(hash);
-        metaChanged = true;
-      }
-    }
-  }
-
-  if (removedQueries.size > 0) {
-    for (const hash of removedQueries) {
-      if (savedHashes.delete(hash)) {
-        hashesToRemove.push(hash);
-        metaChanged = true;
-      }
-    }
-    removedQueries.clear();
-  }
-
-  const writeNavigation = navigationDirty;
+  const clearStore = needsClear;
+  const dirtySnapshot = new Set(dirtyQueries);
+  const removedSnapshot = new Set(removedQueries);
+  const navSnapshot = navigationDirty;
+  dirtyQueries.clear();
+  removedQueries.clear();
   navigationDirty = false;
 
-  if (queriesToWrite.length === 0 && hashesToRemove.length === 0 && !writeNavigation && !metaChanged) return;
-  if (metaChanged) metaWritten = true;
+  const queriesToWrite: Array<{ hash: string; value: DehydratedState["queries"][number] }> = [];
+  const hashesToRemove: string[] = [];
+  let nextHashes: Set<string>;
+  let metaChanged: boolean;
+  let writeNavigation: boolean;
 
+  if (clearStore) {
+    const dehydrated = dehydrate(client, { shouldDehydrateQuery: savedForNextLaunch });
+    nextHashes = new Set<string>();
+    for (const entry of dehydrated.queries) {
+      nextHashes.add(entry.queryHash);
+      queriesToWrite.push({ hash: entry.queryHash, value: entry });
+    }
+    metaChanged = true;
+    writeNavigation = true;
+  } else {
+    nextHashes = new Set(savedHashes);
+    metaChanged = !metaWritten;
+    if (dirtySnapshot.size > 0) {
+      const dehydrated = dehydrate(client, {
+        shouldDehydrateQuery: (query) => dirtySnapshot.has(query.queryHash) && savedForNextLaunch(query),
+      });
+      const written = new Set<string>();
+      for (const entry of dehydrated.queries) {
+        written.add(entry.queryHash);
+        queriesToWrite.push({ hash: entry.queryHash, value: entry });
+        if (!nextHashes.has(entry.queryHash)) {
+          nextHashes.add(entry.queryHash);
+          metaChanged = true;
+        }
+      }
+      for (const hash of dirtySnapshot) {
+        if (!written.has(hash) && nextHashes.delete(hash)) {
+          hashesToRemove.push(hash);
+          metaChanged = true;
+        }
+      }
+    }
+    if (removedSnapshot.size > 0) {
+      for (const hash of removedSnapshot) {
+        if (nextHashes.delete(hash)) {
+          hashesToRemove.push(hash);
+          metaChanged = true;
+        }
+      }
+    }
+    writeNavigation = navSnapshot;
+  }
+
+  if (!clearStore && queriesToWrite.length === 0 && hashesToRemove.length === 0 && !writeNavigation && !metaChanged) return;
+
+  const token = writeSessionToken;
+  writeInFlight = true;
   void writeIncremental({
-    meta: metaChanged ? { build: SCREENS_BUILD, queryHashes: [...savedHashes] } : undefined,
+    clearStore,
+    meta: metaChanged ? { build: SCREENS_BUILD, queryHashes: [...nextHashes] } : undefined,
     navigation: writeNavigation ? latestNavigation : undefined,
     writeNavigation,
     queries: queriesToWrite,
     removedHashes: hashesToRemove,
-  }).catch(() => undefined);
+  })
+    .then(() => {
+      if (token !== writeSessionToken) return;
+      savedHashes.clear();
+      for (const hash of nextHashes) savedHashes.add(hash);
+      if (metaChanged) metaWritten = true;
+      needsClear = false;
+      writeInFlight = false;
+      if (dirty && !saveTimer && idleHandle === undefined) saveNow();
+    })
+    .catch(() => {
+      if (token !== writeSessionToken) return;
+      for (const hash of dirtySnapshot) {
+        if (!removedQueries.has(hash)) dirtyQueries.add(hash);
+      }
+      for (const hash of removedSnapshot) {
+        if (!dirtyQueries.has(hash)) removedQueries.add(hash);
+      }
+      if (navSnapshot) navigationDirty = true;
+      dirty = true;
+      writeInFlight = false;
+    });
 }
 
 function followRestoredReads(queryClient: QueryClient): void {
@@ -331,6 +380,9 @@ export function stopSavingSession(): void {
   savedHashes.clear();
   navigationDirty = false;
   metaWritten = false;
+  needsClear = true;
+  writeInFlight = false;
+  writeSessionToken += 1;
   detachLifecycle?.();
   unsubscribeCache?.();
   unsubscribeCache = undefined;
@@ -341,6 +393,16 @@ export function stopSavingSession(): void {
 /** Call before the screens mount. */
 export async function restoreSavedSession(queryClient: QueryClient): Promise<void> {
   if (!inDesktopApp() && !installedOnPhone()) return;
+  writeSessionToken += 1;
+  writeInFlight = false;
+  dirty = false;
+  firstDirtyAt = null;
+  dirtyQueries.clear();
+  removedQueries.clear();
+  savedHashes.clear();
+  navigationDirty = false;
+  metaWritten = false;
+  needsClear = true;
   client = queryClient;
   attachLifecycleFlush();
   const limit = new Promise<null>((resolve) => setTimeout(() => resolve(null), READ_LIMIT_MS));
@@ -357,7 +419,10 @@ export async function restoreSavedSession(queryClient: QueryClient): Promise<voi
         if (loaded?.incremental) savedHashes.add(queryHash);
         else dirtyQueries.add(queryHash);
       }
-      if (loaded?.incremental) metaWritten = true;
+      if (loaded?.incremental) {
+        metaWritten = true;
+        needsClear = false;
+      }
       followRestoredReads(queryClient);
       if (saved.navigation) {
         savedNavigation = Object.freeze({ ...saved.navigation, publicationId: 0, admissionToken: "saved-session" });
@@ -375,10 +440,9 @@ export async function restoreSavedSession(queryClient: QueryClient): Promise<voi
       dirtyQueries.add(event.query.queryHash);
       removedQueries.delete(event.query.queryHash);
       scheduleSave();
-    } else if (event.type === "removed" && savedHashes.has(event.query.queryHash)) {
+    } else if (event.type === "removed") {
       dirtyQueries.delete(event.query.queryHash);
-      removedQueries.add(event.query.queryHash);
-      scheduleSave();
+      if (savedHashes.has(event.query.queryHash)) removedQueries.add(event.query.queryHash);
     }
   });
 }
