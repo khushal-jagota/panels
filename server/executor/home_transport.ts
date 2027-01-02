@@ -186,8 +186,7 @@ export class HomeExecutor {
     this.inbox.agent_writes.app = app;
     this.write_admission = write_admission;
     this.mailbox.start_admission = conversations.start_admission;
-    this.presence.returned = async () => {
-      this.catalog.connected();
+    const resume_work = () => {
       this.deliver_held_messages(conversations);
       // A server start skips the recovery of a Ticket whose machine is away. When the machine
       // connects, for example the server's own machine code after the switch, it runs now.
@@ -196,6 +195,13 @@ export class HomeExecutor {
           console.error(`Recovery for machine ${this.machine_id} failed`, error);
       });
     };
+    this.presence.returned = () => {
+      this.catalog.connected();
+      resume_work();
+    };
+    write_admission?.on_computer_released((machine_id) => {
+      if (machine_id === this.machine_id && !this.closed) resume_work();
+    });
   }
   /** Messages accepted while this machine was away wait in order. Its return delivers them. */
   private deliver_held_messages(conversations: SqliteProcessConversationSystem): void {

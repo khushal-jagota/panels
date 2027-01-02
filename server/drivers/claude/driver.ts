@@ -28,6 +28,9 @@ export const claude_driver: AgentDriver<null> = {
     const { create_claude_instance } = await import('./runtime/instance.ts');
     return create_claude_instance(input, host);
   },
+  async saved_paths() {
+    return (await import('./saved_paths.ts')).claude_saved_paths;
+  },
   async executor() {
     return (await import('./executor.ts')).claude_executor;
   },

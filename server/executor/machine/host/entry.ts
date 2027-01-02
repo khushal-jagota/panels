@@ -1,6 +1,10 @@
 import type { ShellCommands } from '../../../drivers/core/executor.ts';
 import { shell_commands } from '../staff.ts';
 import { MachineServerLink } from '../../../server_link/machine.ts';
+import {
+  move_agent_programs,
+  moves_agent_programs,
+} from '../../../conversation/snapshot/account_folder.ts';
 import { backend_executable_path } from '../../../conversation/snapshot/environment.ts';
 import { SHUTDOWN_GRACE_SECONDS, SHUTDOWN_HARD_SECONDS } from '../../../lifecycle/configuration.ts';
 import { create_machine_adapter_host, load_executor_drivers } from '../adapters.ts';
@@ -12,6 +16,7 @@ import { failure_detail } from '../failure_detail.ts';
 import { note_failed_start } from '../transport/failures.ts';
 import { MachineHostService } from './service.ts';
 import { mkdirSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { BUILT_IN_DRIVERS } from '../../../drivers/built_in.ts';
 import type { TranscriptDirectory } from '../../../conversation/usage/contracts.ts';
@@ -27,8 +32,12 @@ export function production_bindings(
 ): MachineHostBindings {
   return {
     staff_command: commands?.staff_command,
-    adapters: (owners) =>
-      create_machine_adapter_host({
+    adapters: (owners) => {
+      const account_home = environment.HOME ?? homedir();
+      const { paths, panels_server_url } = configuration;
+      if (moves_agent_programs(paths.root, account_home, panels_server_url))
+        move_agent_programs(join(account_home, '.local'));
+      return create_machine_adapter_host({
         shell_commands: commands,
         ...owners,
         drivers,
@@ -39,7 +48,8 @@ export function production_bindings(
         },
         environment,
         executable_path: (name) => backend_executable_path(name, environment),
-      }),
+      });
+    },
     catalog: (host, owners, on_failure, client) =>
       create_machine_catalog({
         host,

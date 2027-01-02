@@ -27,19 +27,16 @@ import {
 
 const MACHINE = machine_lease_request().identity.executor_incarnation;
 
-// Risk: a removal takes the wrong account, leaves a program without a default, or lets an agent
+// Risk: a removal takes the wrong account, changes a saved choice, or lets an agent
 // keep its rights.
-test('home removes only an added account, names a new default and tells how it ended', () => {
+test('home removes only an added account, keeps saved choices and tells how it ended', () => {
   const database = fixture();
   const agent_stops = vi.fn(async () => {});
   const conversations = { force_stop: agent_stops } as unknown as ConversationSystem;
   const add = (program: string, name: string) =>
     database.write((tx) => add_account(tx, { program, name, now })).account_id;
-  const remove = (account_id: string, new_default: string | null = null) =>
-    remove_account(
-      { database, conversations },
-      { account_id, new_default, principal: OWNER, now: now + 5 },
-    );
+  const remove = (account_id: string) =>
+    remove_account({ database, conversations }, { account_id, principal: OWNER, now: now + 5 });
   const use = (account_id: string) => database.read((sql) => account_use(sql, account_id));
   const accounts = () => database.read((sql) => sql.all('SELECT * FROM agent_accounts'));
   const defaults = (program: string) =>
@@ -72,18 +69,12 @@ test('home removes only an added account, names a new default and tells how it e
 
   // Each refusal leaves every account as it was.
   const before = accounts();
-  for (const [account_id, new_default, message] of [
-    ['claude', null, 'The first account cannot be removed.'],
-    ['claude', work, 'The first account cannot be removed.'],
-    ['', null, 'This account does not exist.'],
-    ['acc_unknown', null, 'This account does not exist.'],
-    [work, null, 'Choose another account'],
-    [work, work, 'Choose another account'],
-    [work, other, 'Choose another account'],
-    [work, gone, 'Choose another account'],
-    [team, 'claude', 'needs no new default'],
+  for (const [account_id, message] of [
+    ['claude', 'The first account cannot be removed.'],
+    ['', 'This account does not exist.'],
+    ['acc_unknown', 'This account does not exist.'],
   ] as const)
-    expect(() => remove(account_id, new_default)).toThrow(message);
+    expect(() => remove(account_id)).toThrow(message);
   expect(() => use('claude')).toThrow('The first account cannot be removed.');
   expect(accounts()).toEqual(before);
 
@@ -157,10 +148,7 @@ test('home removes only an added account, names a new default and tells how it e
     open_ticket_count: 2,
     schedule_count: 2,
     reviewing_agent_count: 1,
-    new_default_choices: [
-      { account_id: 'claude', name: 'Personal' },
-      { account_id: team, name: 'Team' },
-    ],
+    new_default_choices: [],
     can_sign_out: true,
   });
 
@@ -228,10 +216,10 @@ test('home removes only an added account, names a new default and tells how it e
   );
   expect.soft(use(work).reviewing_agent_count - open, 'saved Worker type').toBe(1);
 
-  remove(work, team);
+  remove(work);
   // The answer of the first call can be lost, so the same call comes again.
-  remove(work, team);
-  expect(defaults('claude')).toEqual([team]);
+  remove(work);
+  expect(defaults('claude')).toEqual(['claude']);
   const { decision } = decide_after_fail(read(database, checks.id), 'Check failed')!;
   const repair = decision.stage_reviewers[decision.stage]!;
   expect(repair).toEqual(reviewer(work));

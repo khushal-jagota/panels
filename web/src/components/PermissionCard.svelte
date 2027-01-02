@@ -48,7 +48,7 @@
   <div class="card" class:done>
     <div class="top">
       <div class="head">
-        {#if request}<button type="button" class="toggle" aria-label={title} aria-expanded={open} onclick={() => open = !open}></button>{/if}
+        {#if request}<button type="button" class="toggle card-line disclosure-row" aria-label={title} aria-expanded={open} onclick={() => open = !open}></button>{/if}
         {@render heading()}
       </div>
       {@render aside?.()}
@@ -70,22 +70,21 @@
 
 <style>
   .permission-card { container-type:inline-size; min-width:0; width:100%; color:var(--tone-primary); font:400 13.5px/20px var(--cv-font); overflow-wrap:anywhere; }
-  .card { padding:20px; border-radius:12px; background:var(--page-card-fill); box-shadow:var(--page-card-lift); transition:padding .25s, background .25s, box-shadow .25s; }
+  .card { padding:20px; border-radius:12px; background:var(--page-card-fill); box-shadow:var(--page-card-lift); transition:padding var(--timing-move-duration), background var(--timing-move-duration), box-shadow var(--timing-move-duration); }
   .head,.top,.actions { display:flex; gap:12px; align-items:center; min-width:0; }
   .head { flex:1; text-align:left; color:var(--tone-secondary); }
   button { background:none; border:0; font:inherit; cursor:pointer; }
   .toggle { position:absolute; inset:-8px; border-radius:10px; }
   .head { position:relative; }
   .head :global(a) { position:relative; }
-  .head:has(.toggle:hover) { background:color-mix(in srgb,var(--surface-recessed) 55%,transparent); }
   .tile { flex:none; width:36px; height:36px; border-radius:10px; display:grid; place-items:center; background:var(--surface-recessed); }
   .words { min-width:0; flex:1; }
   strong { color:var(--tone-strong); font:600 15px/22px var(--cv-font); }
   .sub { display:block; font-size:12.5px; line-height:18px; white-space:pre-wrap; }
-  .chevron { flex:none; color:var(--tone-tertiary); transition:transform .25s; }
+  .chevron { flex:none; color:var(--tone-tertiary); transition:transform var(--timing-move-duration); }
   [aria-expanded=true] ~ .chevron { transform:rotate(90deg); }
-  .fold { display:grid; grid-template-rows:0fr; transition:grid-template-rows .25s; }
-  .fold>div { min-height:0; overflow:hidden; visibility:hidden; transition:visibility .25s; }
+  .fold { display:grid; grid-template-rows:0fr; transition:grid-template-rows var(--timing-move-duration); }
+  .fold>div { min-height:0; overflow:hidden; visibility:hidden; transition:visibility var(--timing-move-duration); }
   .fold.open { grid-template-rows:1fr; }
   .open>div { visibility:visible; }
   .well { margin-top:16px; border-radius:10px; background:var(--surface-recessed); overflow:hidden; }

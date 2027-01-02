@@ -144,7 +144,6 @@ final class WorkerScreenTests: XCTestCase {
         XCTAssertEqual(one.lines.last, "Its login and settings are deleted.")
         let codex = try use(#"{"running_agents":[],"managers":[],"open_ticket_count":0,"reviewing_agent_count":0,"new_default_choices":[],"can_sign_out":true,"sign_out_warning":"This can also sign you out of Codex on your other computers."}"#)
         XCTAssertEqual(codex.lines.last, "Its login and settings are deleted. This can also sign you out of Codex on your other computers.")
-        XCTAssertFalse(one.needsChoice, "The only account left becomes the default")
         let notices = try APIClient.decoder().decode(AgentAccounts.self, from: Data(#"{"accounts":[],"removal_notices":[{"notice_id":"n1","program":"claude","account_name":"Work","machine_name":"Mac 1","text":"The sign-out failed."},{"notice_id":"n2","program":"claude","account_name":"Work","machine_name":"Gone Mac","text":"The sign-out failed."}]}"#.utf8))
         XCTAssertEqual(notices.removalNotices?.first.map { [$0.noticeId, $0.machineName, $0.text] }, ["n1", "Mac 1", "The sign-out failed."])
         // A removed machine has no page, so its notice shows on the page of each other machine.
@@ -155,11 +154,9 @@ final class WorkerScreenTests: XCTestCase {
         XCTAssertEqual(busy.stops?.names, "Fix login and Write docs.")
         XCTAssertEqual(busy.lines.first, "Website, 3 tasks, 1 schedule and 1 reviewing agent use this account and cannot start until you choose another.")
         XCTAssertEqual(busy.lines.last, "Its login and settings are deleted. The provider can still list the login.")
-        XCTAssertTrue(busy.needsChoice)
         let idle = try use(#"{"running_agents":[],"managers":[],"open_ticket_count":0,"reviewing_agent_count":0,"new_default_choices":[]}"#)
         XCTAssertNil(idle.stops)
         XCTAssertEqual(idle.lines.count, 2)
-        XCTAssertFalse(idle.needsChoice)
     }
 
     /// Risk: the page says that an open conversation changes its account.
@@ -362,8 +359,7 @@ final class WorkerScreenTests: XCTestCase {
         // Undo to the default account sends null, because a missing field keeps the saved one.
         try await api.saveNextConversation(.init(employeeBackend: "claude", employeeLaunchModel: "opus", employeeLaunchReasoningEffort: nil), for: "boss")
         // Risk: a removal names a new default that nobody chose, or closes another notice.
-        try await api.removeAccount("acc_w", newDefault: nil)
-        try await api.removeAccount("acc_d", newDefault: "claude")
+        try await api.removeAccount("acc_w")
         try await api.closeRemovalNotice("n1")
         let use = try await api.accountUse("acc_w")
         XCTAssertEqual(use.openTicketCount, 0)
@@ -423,7 +419,7 @@ private final class WorkerScreenMockProtocol: URLProtocol, @unchecked Sendable {
                 data = Data(#"{"running_agents":[],"managers":[],"open_ticket_count":0,"reviewing_agent_count":0,"new_default_choices":[]}"#.utf8)
             } else if url.path.hasPrefix("/api/agent-accounts/") {
                 let object = try XCTUnwrap(try bodyObject() as? [String: String])
-                let expected = ["/api/agent-accounts/acc_w/remove": [:], "/api/agent-accounts/acc_d/remove": ["new_default": "claude"],
+                let expected = ["/api/agent-accounts/acc_w/remove": [:],
                                 "/api/agent-accounts/removal-notices/n1/close": [:]] as [String: [String: String]]
                 guard request.httpMethod == "POST", object == expected[url.path] else { throw URLError(.badServerResponse) }
                 data = Data("{}".utf8)

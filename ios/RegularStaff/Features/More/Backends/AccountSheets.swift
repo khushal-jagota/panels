@@ -59,21 +59,18 @@ private struct AccountNameTaken: View {
     var body: some View { Text("Another account has this name.").foregroundStyle(RegularStaffTheme.error).accessibilityIdentifier("account.name-taken") }
 }
 
-/// What the removal does, and the new default when a person must choose it.
+/// What the removal does.
 struct RemoveAccountSheet: View {
     let account: AgentAccounts.Account
-    /// How much each account has left, for the list of the new default.
-    let left: (String) -> String?
     let removed: () -> Void
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var use: AccountUse?
     @State private var readError: String?
-    @State private var newDefault: String?
     @State private var action = SheetAction()
 
     var body: some View {
-        SheetForm(title: "Remove \(account.name)?", confirmTitle: "Remove", canConfirm: use != nil && (use?.needsChoice != true || newDefault != nil),
+        SheetForm(title: "Remove \(account.name)?", confirmTitle: "Remove", canConfirm: use != nil,
                   confirmColor: RegularStaffTheme.error, action: action, confirm: remove) {
             if let use {
                 Section {
@@ -81,18 +78,9 @@ struct RemoveAccountSheet: View {
                         (Text(stops.bold).fontWeight(.semibold) + Text(" " + stops.names)).foregroundStyle(RegularStaffTheme.text)
                     }
                     ForEach(use.lines, id: \.self) { Text($0) }
-                    if use.newDefaultChoices.count == 1 { Text("\(use.newDefaultChoices[0].name) becomes the default.") }
                 }
                 .foregroundStyle(RegularStaffTheme.muted).textSelection(.enabled)
                 .listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
-                if use.needsChoice {
-                    Section {
-                        ForEach(use.newDefaultChoices) { choice in
-                            CheckRow(label: choice.name, detail: left(choice.accountId), selected: newDefault == choice.accountId) { newDefault = choice.accountId }
-                                .accessibilityIdentifier("account.new-default.\(choice.accountId)")
-                        }
-                    } header: { SettingsHeading("New default") }
-                }
             } else {
                 ReadPlaceholder(label: "Reading what uses it…", error: readError) { await read() }
             }
@@ -108,8 +96,8 @@ struct RemoveAccountSheet: View {
     }
 
     private func remove() {
-        let client = store.client, id = account.accountId, choice = use?.needsChoice == true ? newDefault : nil
-        action.start({ try await client.removeAccount(id, newDefault: choice) }, onSuccess: {
+        let client = store.client, id = account.accountId
+        action.start({ try await client.removeAccount(id) }, onSuccess: {
             Task { await store.refreshAgentAccounts(); removed() }
             dismiss()
         })

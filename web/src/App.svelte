@@ -35,6 +35,7 @@
   import { offerStickers, stickerOfferShown } from "./lib/stickers/offer";
   import { offerWrapped, openMonth } from "./lib/wrapped/month.svelte";
   import { agentProgramCard } from "./lib/updates/agentPrograms.svelte";
+  import { homeMove, keptFolderCard, lostSignInCard, movingHomeCard, watchHomeMove } from "./lib/updates/movedFolder.svelte";
   import { releasePageCard } from "./lib/updates/releasePage.svelte";
   import { stories } from "../../server/sidebar/stories";
   import { storyTurn } from "./lib/sidebarStories";
@@ -386,15 +387,16 @@
     const ticket = presented?.ticketsById.get(ticketId);
     return ticket ? ticket.awaiting_approval || ticket.awaiting_agent_approval : "not_shown";
   }
+  $effect(() => { if (update.state === "unreachable") return watchHomeMove(); });
   $effect(() => {
     const cards: SidebarCard[] = [];
     const state = update.state;
     const health = navigation.state.health?.state ?? ($savedSessionOnScreen ? "saved_session" : null);
     if (state === "unreachable" || state === "offline") {
-      connectionCard = updateCard(state, updates.data);
+      connectionCard = movingHomeCard(updateCard(state, updates.data));
       const address = $movedAddress;
       if (address && state === "unreachable") connectionCard = movedServerCard(() => openMovedServer(address), $waitingDecisions.length ? leftBehindLine($waitingDecisions) : null);
-      else if ($waitingDecisions.length) connectionCard.line = waitingLine($waitingDecisions);
+      else if ($waitingDecisions.length && !homeMove.now) connectionCard.line = waitingLine($waitingDecisions);
       decisions.dropped($waitingDecisions);
     } else if (shellBlocked || (state && state !== "check_unavailable")) {
       connectionCard = null;
@@ -406,7 +408,11 @@
     }
     if (connectionCard) cards.push(connectionCard);
     const programs = agentProgramCard(updates.data);
-    if (programs && !(route.name === "settings" && route.params.section === "backends")) cards.push(programs);
+    const lost = lostSignInCard(updates.data);
+    for (const card of [lost, programs])
+      if (card && !(route.name === "settings" && route.params.section === "backends")) cards.push(card);
+    const kept = keptFolderCard(updates.data);
+    if (kept) cards.push(kept);
     const news = releasePageCard(updates.data, state);
     if (news) cards.push(news);
     else if (state && state !== "offline" && state !== "unreachable") cards.push(updateCard(state, updates.data, desktopVersion, $updateStarting !== null));

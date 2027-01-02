@@ -43,7 +43,7 @@ import { configure_conversation_start } from '../runtime/conversation_start.ts';
 import { worker_conversation_role_materials } from '../runtime/logic/conversation_start_resolution.ts';
 import { canonical_ticket_execution_refusal } from '../tickets/execution_admission.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
-import { conversation_machine_refusal } from '../machines/conversation_machine.ts';
+import { start_refusals } from '../lifecycle/production_bindings.ts';
 import { seed_machine_lease } from '../machines/fixture.ts';
 import {
   reconcile,
@@ -990,11 +990,11 @@ test('a non-Ticket recovery waits while its machine is away and runs once it ret
   const f = setup();
   try {
     await f.start();
+    const admission = f.core.write_admission;
     configure_conversation_start(f.database, {
       db_path: f.database_path,
       workspace_root: null,
-      execution_refusal: canonical_ticket_execution_refusal,
-      conversation_refusal: conversation_machine_refusal,
+      ...start_refusals(admission),
     });
     f.database.write((tx) => {
       tx.run('DELETE FROM machine_presence WHERE machine_id=?', [HOME_MACHINE_ID]);
@@ -1007,7 +1007,15 @@ test('a non-Ticket recovery waits while its machine is away and runs once it ret
     expect(f.children).toHaveLength(0);
     const references = f.database.read(select_recoveries).get('core')!;
     const identity = recovery_message_identity(references.map((ref) => ref.interruption_id));
+    // A home that goes to its new folder holds its own computer, and no other one.
+    admission.hold_computer(HOME_MACHINE_ID);
     f.database.write((tx) => seed_machine_lease(tx, HOME_MACHINE_ID));
+    await recover_conversations(f.core, f.database, { conversation_ids: ['core'] });
+    await recover_conversations(f.core, f.database, { startup: true });
+    expect(f.children).toHaveLength(0);
+    expect(f.database.read(select_recoveries).get('core')).toEqual(references);
+    expect(admission.holds_computer(ORIGINAL_MAC_MACHINE_ID)).toBe(false);
+    admission.release_computer();
     await recover_conversations(f.core, f.database, { conversation_ids: ['core'] });
     const before = f.store.read_events_after('core', 0);
     expect(

@@ -33,6 +33,7 @@ export function create_test_environment_operations(
             current_app_sha: null,
             messages_helper: async () => unavailable(),
             machine_states: () => [],
+            home_may_stop: unavailable,
             retry_machine: unavailable,
             for_machine: unavailable,
             settled: () => Promise.resolve(),

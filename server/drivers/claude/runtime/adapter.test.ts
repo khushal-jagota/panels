@@ -1154,6 +1154,20 @@ it('ends a turn without a prompt id, and a cancelled turn, on a result that name
     error_summary: 'Claude needs a new key.',
     sign_in_needed: true,
   });
+  // The words of Claude Code name a command that Regular Staff does not have.
+  await child.write_prompt({ ...token, turn_number: 4 }, content, {
+    sender_label: 'Owner',
+    sender_content: content,
+    mode: 'send_now',
+    selection_change: null,
+    automatic_compaction: true,
+  });
+  result('no-login', [], { is_error: true, result: 'Not logged in · Please run /login' });
+  await vi.waitFor(() => expect(turn_endings).toHaveLength(4));
+  expect(turn_endings[3]).toMatchObject({
+    error_summary: 'Claude is not signed in. Sign in to Claude from Regular Staff.',
+    sign_in_needed: true,
+  });
   await child.stop();
 });
 

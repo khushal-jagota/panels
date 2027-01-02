@@ -9,11 +9,12 @@ import {
   MAC_RUNTIME_LAUNCHER_APP,
   mac_installation_paths,
 } from '../../../executor/machine/platform.ts';
+import { OUR_APP_IDS } from '../../../executor/machine/runtime/launcher_trial.ts';
+import { INSTALLED_NAMES } from '../../../installation/names.ts';
 import { mac_launcher_program } from '../../../installation/service_definition.ts';
 import { digest_machine_build } from '../machine_identity.ts';
 
 const execute = promisify(execFile);
-const bundleId = 'com.panels.executor.typescript.app';
 const run = (file: string, argv: string[]) => execute(file, argv, { timeout: 30_000 });
 const developer_id = (app: string) =>
   run('/usr/bin/codesign', [
@@ -25,13 +26,7 @@ const developer_id = (app: string) =>
   ]);
 
 async function inspect(app: string) {
-  await run('/usr/bin/codesign', [
-    '--verify',
-    '--strict',
-    '-R',
-    '=identifier "' + bundleId + '"',
-    app,
-  ]);
+  await run('/usr/bin/codesign', ['--verify', '--strict', '-R', '=' + OUR_APP_IDS, app]);
   const { stderr } = await run('/usr/bin/codesign', ['-dv', '--verbose=4', app]);
   const binary = mac_launcher_program(app);
   // otool prints section contents without addresses or headers when run with -X.
@@ -43,6 +38,7 @@ async function inspect(app: string) {
     .replace(/\s/g, '');
   assert.match(bytes, /^(?:[\da-f]{2}){16,}$/i);
   return {
+    id: /^Identifier=(.+)$/m.exec(stderr)?.[1] ?? '',
     bundle_sha256: await digest_machine_build(app),
     code_sha256: createHash('sha256').update(Buffer.from(bytes, 'hex')).digest('hex'),
     info_sha256: createHash('sha256')
@@ -109,7 +105,14 @@ export async function installed_mac_launcher(
     try {
       const adapted = join(temporary, basename(paths.app));
       await run('/usr/bin/ditto', [paths.app, adapted]);
-      await run('/usr/bin/codesign', ['--force', '--sign', '-', '--identifier', bundleId, adapted]);
+      await run('/usr/bin/codesign', [
+        '--force',
+        '--sign',
+        '-',
+        '--identifier',
+        original.id,
+        adapted,
+      ]);
       const signature = await inspect(adapted);
       assert.equal(signature.adhoc, true);
       assert.equal(signature.code_sha256, original.code_sha256);
@@ -151,6 +154,7 @@ export async function installed_mac_launcher(
         candidate.bundle_sha256,
         await digest_machine_build(join(runtime, MAC_RUNTIME_LAUNCHER_APP)),
       );
+      assert.equal(candidate.id, INSTALLED_NAMES.mac_joined_machine_app_identifier.newest);
       if (mode === 'developer-id') {
         await developer_id(paths.app);
         assert.equal(joined.bundle_sha256, original.bundle_sha256);

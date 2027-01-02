@@ -88,14 +88,26 @@ export function atomic_write_json(path: string, payload: Record<string, unknown>
 export function replace_existing_json(path: string, payload: Record<string, unknown>): void {
   replace_file(path, JSON.stringify(payload) + '\n', RECORD_MODE);
 }
-/** The file keeps its mode, for example that of a program. A new one is only for its owner. */
-export function replace_existing_text(path: string, text: string): void {
+/**
+ * The file keeps its mode, for example that of a program. A new one is only for its owner. With
+ * `expected`, it changes nothing and gives false if another program wrote the file since.
+ */
+export function replace_existing_text(
+  path: string,
+  text: string | Buffer,
+  expected?: string,
+): boolean {
   const mode = statSync(path, { throwIfNoEntry: false })?.mode ?? RECORD_MODE;
-  replace_file(path, text, mode & 0o777);
+  return replace_file(path, text, mode & 0o777, expected);
 }
-function replace_file(path: string, text: string, mode: number): void {
+function replace_file(
+  path: string,
+  text: string | Buffer,
+  mode: number,
+  expected?: string,
+): boolean {
   const parent = dirname(path);
-  const encoded = Buffer.from(text);
+  const encoded = Buffer.from(text as string);
   const temporary = join(parent, `.${basename(path)}.${randomUUID()}.tmp`);
   let descriptor: number | undefined;
   try {
@@ -106,6 +118,10 @@ function replace_file(path: string, text: string, mode: number): void {
     fsyncSync(descriptor);
     closeSync(descriptor);
     descriptor = undefined;
+    if (expected !== undefined && readFileSync(path, 'utf8') !== expected) {
+      unlinkSync(temporary);
+      return false;
+    }
     renameSync(temporary, path);
   } catch (error) {
     if (descriptor !== undefined) closeSync(descriptor);
@@ -117,6 +133,7 @@ function replace_file(path: string, text: string, mode: number): void {
     throw error;
   }
   fsync_directory_sync(parent);
+  return true;
 }
 export class FileUpdateAttemptStore {
   readonly path: string;
