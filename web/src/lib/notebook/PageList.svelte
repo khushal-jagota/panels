@@ -109,7 +109,7 @@
       [{ id: "bin", label: "Move to the Bin", destructive: true, run: () => bin(pageThing(page.id)) }],
     ];
   }
-  
+
   function listMenu(list: ShownList): PageMenuEntry[][] {
     const thing = { kind: "list", id: list.id } as const;
     return list.problem !== null
