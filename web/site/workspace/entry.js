@@ -78,7 +78,7 @@ let display;
 const hide = () => display?.postMessage("workspace-hidden");
 const screen = () =>
   document.querySelector(
-    "[data-review-final-status], [data-review-card], .ticket-head, .manager-column, .settings-screen",
+    "[data-review-final-status], [data-review-card], .ticket-head, .manager-column, .settings-screen, .board-workspace-empty-inspector",
   );
 addEventListener("pagehide", hide);
 function checkScreen() {

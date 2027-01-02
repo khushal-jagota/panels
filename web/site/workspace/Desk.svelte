@@ -18,7 +18,11 @@
   import ConversationComposer from "../../src/components/conversation/ConversationComposer.svelte";
   import HolderPageHeader from "../../src/components/pageHeader/HolderPageHeader.svelte";
   import TicketLifecycleControls from "../../src/components/TicketLifecycleControls.svelte";
-  import { installKeyboardLayer, registerShortcut } from "../../src/lib/keyboard/layer.svelte";
+  import CommandMenu from "../../src/components/keyboard/CommandMenu.svelte";
+  import ShortcutSheet from "../../src/components/keyboard/ShortcutSheet.svelte";
+  import HeldKeys from "../../src/components/keyboard/HeldKeys.svelte";
+  import { installWorkspaceKeys } from "../../src/lib/keyboard/workspace";
+  import { registerShortcut, registerEscapeCloser } from "../../src/lib/keyboard/layer.svelte";
   import { pageBox, pressDecision } from "../../src/lib/keyboard/pageBox";
   import { enterSidebar } from "../../src/lib/keyboard/sidebar";
   import AddIPhone from "../../src/components/AddIPhone.svelte";
@@ -349,10 +353,11 @@
     opened = true;
   }
   function destination(route) {
-    if (route.name !== "review") {
-      queue = [];
+    // A keyboard round trip restores the card. Clicking Review starts at its summary.
+    if (route.name !== "review" && locationPage.name === "review") {
+      if (page === "review") queue.unshift(task);
+      else queue = [];
       trail = [];
-      reviewingSkipped = false;
     }
     locationPage = route;
     const dest = route.workspace?.selection;
@@ -363,7 +368,10 @@
     } else if (dest?.kind === "manager" || dest?.kind === "chief") {
       manager = team.find((m) => m.id === dest.id) || team[0];
       go("manager");
+    } else if (dest?.kind === "none") {
+      go("empty");
     } else if (route.name === "review") {
+      queue = queue.filter((t) => t.state === "new" || t.state === "skipped");
       if (queue.length) next();
       else go("home");
     } else {
@@ -392,26 +400,64 @@
       document.querySelector("[data-deck-item]:not([data-deck-leaving]) " + selector);
     const keysFree = () => !button('[data-reviewer-heading][aria-expanded="true"]');
     const active = () => page === "review" && keysFree() && !tooEarly();
+    const open = {
+      available: () => (page === "manager" || page === "task") && !opened,
+      run: () => {
+        opened = true;
+        void tick().then(() => pageBox()?.focus({ preventScroll: true }));
+      },
+    };
     const stops = [
-      installKeyboardLayer(),
+      installWorkspaceKeys(
+        () => locationPage,
+        () => false,
+      ),
+      registerEscapeCloser(() => {
+        if (!opened) return false;
+        opened = false;
+        void tick().then(() =>
+          document
+            .querySelector(".local-dock [data-conversation-state-control]")
+            ?.focus({ preventScroll: true }),
+        );
+        return true;
+      }),
+      registerShortcut({ id: "conversation", ...open }),
+      registerShortcut({ id: "go", ...open }),
       registerShortcut({
         id: "box",
-        available: () => !!pageBox(),
+        available: () => locationPage.name === "review" && keysFree() && !!pageBox(),
         run: () => pageBox()?.focus({ preventScroll: true }),
       }),
       registerShortcut({
         id: "go",
-        available: (from) => !from?.matches("textarea,input"),
+        available: () => locationPage.name === "review" && keysFree(),
         run: () => {
           if (page === "home") (reviewNew ?? reviewSkipped)?.run();
           else if (active()) button("[data-accept]")?.focus({ preventScroll: true });
-          else if (page === "task" || page === "manager") opened = true;
         },
       }),
-      registerShortcut({ id: "previous", available: keysFree, run: previous }),
+      registerShortcut({
+        id: "previous",
+        available: () => locationPage.name === "review" && keysFree(),
+        run: previous,
+      }),
+      registerShortcut({
+        id: "reviewNew",
+        available: () =>
+          locationPage.name === "review" &&
+          keysFree() &&
+          (page === "home" || reviewingSkipped) &&
+          !!reviewNew,
+        run: () => reviewNew.run(),
+      }),
       registerShortcut({
         id: "reviewSkipped",
-        available: () => page === "home" && !!reviewSkipped,
+        available: () =>
+          locationPage.name === "review" &&
+          keysFree() &&
+          (page === "home" || !reviewingSkipped) &&
+          !!reviewSkipped,
         run: () => reviewSkipped.run(),
       }),
       registerShortcut({ id: "skip", available: active, run: skip }),
@@ -426,7 +472,9 @@
       ].map(([id, selector]) =>
         registerShortcut({
           id,
-          available: () => active() && !!button(selector),
+          target: () => button(selector),
+          available: () => active() && !!button(selector) && !button('[data-accept][aria-expanded="true"]'),
+          detail: () => (id === "approve" ? task.title : ""),
           run: () => pressDecision(button(selector)),
         }),
       ),
@@ -451,114 +499,117 @@
         onReview={locationPage.name === "review"}
         {selectReview}
         settingsSection={locationPage.name === "settings" ? locationPage.params.section : null}
-      >
-        {#snippet externalPane(settled)}
-          {#if page === "settings"}
-            {#key locationPage.key}
-              <div
-                class="destination-pane destination-pane--settings"
-                class:destination-pane--document={!(
-                  locationPage.params.section === "stories" && locationPage.params.detail
-                ) &&
-                  !(
-                    locationPage.params.section === "self-improving" && locationPage.params.detail === "setup"
-                  )}
-              >
-                {#if !wideLayout.current && locationPage.params.chosen !== "true"}
-                  <SettingsSectionList section={null} page />
-                {:else}
-                  <SettingsRoute
-                    {settled}
-                    section={locationPage.params.section}
-                    detail={locationPage.params.detail ?? null}
-                  />
-                {/if}
-              </div>
-            {/key}
-          {:else}
-            <div class="sample" data-review-outgoing-replies>
-              {#if page === "home" || page === "review"}
-                <div class="review-root" data-review-root>
-                  <section class="review-pages" data-screen="review">
-                    <ReviewDeck {deck} view={page === "home" ? "final" : task.id} final={page === "home"}>
-                      {#snippet character()}
-                        {#if page === "home"}<ReviewFinalSquare {avatars} {finalPage} />
-                        {:else}<ReviewCount left={queue.length + 1} view={seams} />{/if}
-                      {/snippet}
-                      {#if page === "home"}
-                        <ReviewFinalState
-                          bind:element={finalPage}
-                          summary={{ new: fresh.length, skipped: skipped.length }}
-                          runningWorkerCount={40}
-                          {reviewNew}
-                          {reviewSkipped}
-                          cards={[]}
-                        >
-                          {#snippet message()}{@render composer("the Boss")}{/snippet}
-                        </ReviewFinalState>
-                      {:else if card}
-                        <ReviewTicketCard
-                          item={{
-                            review_item_type: "page",
-                            parts: [{ review_item_type: "proposal" }],
-                            owner_kind: "ticket",
-                            owner_id: task.id,
-                            conversation_id: null,
-                            title: task.title,
-                            recap: "",
-                          }}
-                          onSkip={skip}
-                          onSaveTitle={async (title) => {
-                            task.title = title;
-                            update();
-                          }}
-                        >
-                          <div data-deck-part={task.id}>
-                            <div class="modern-review-content" data-review-card data-ticket-id={task.id}>
-                              <WorkerProposalCard
-                                {...card}
-                                choices={task.id === "t3" ? venues : undefined}
-                                bind:revisionUploads
-                                bind:attachmentReadBusy
-                                holdDecisions={voice.state.phase !== "idle"}
-                              >
-                                {#snippet revisionEditor(flashDecisions, askingForNote, note, answersTile)}
-                                  <div class="review-revise" data-review-revision>
-                                    <DraftComposer
-                                      draftKey={proposalNoteKey(task.id, task.proposal)}
-                                      uploadDestination={{
-                                        kind: "ticket",
-                                        id: task.id,
-                                        expected_conversation_id: null,
-                                      }}
-                                      bind:uploads={revisionUploads}
-                                      bind:value={note.text}
-                                      bind:intakeBusy={attachmentReadBusy}
-                                      beforeAttachments={answersTile}
-                                      placeholder={askingForNote ? "Add a note to send back" : "Add a note…"}
-                                      inputAttributes={{ "data-review-revision-input": "" }}
-                                      onsubmit={flashDecisions}
-                                      {voice}
-                                    />
-                                  </div>
-                                {/snippet}
-                              </WorkerProposalCard>
-                            </div>
-                            <HandHints kind="proposal" canGoBack={!!cardBefore} />
-                          </div>
-                        </ReviewTicketCard>
-                      {/if}
-                    </ReviewDeck>
-                  </section>
-                </div>
+        externalPane={page === "empty" ? undefined : destinationPane}
+      />
+      {#snippet destinationPane(settled)}
+        {#if page === "settings"}
+          {#key locationPage.key}
+            <div
+              class="destination-pane destination-pane--settings"
+              class:destination-pane--document={!(
+                locationPage.params.section === "stories" && locationPage.params.detail
+              ) &&
+                !(locationPage.params.section === "self-improving" && locationPage.params.detail === "setup")}
+            >
+              {#if !wideLayout.current && locationPage.params.chosen !== "true"}
+                <SettingsSectionList section={null} page />
               {:else}
-                {#key page + task.id + manager.id}{@render body()}{/key}
+                <SettingsRoute
+                  {settled}
+                  section={locationPage.params.section}
+                  detail={locationPage.params.detail ?? null}
+                />
               {/if}
             </div>
-          {/if}{/snippet}
-      </BoardRoute>
+          {/key}
+        {:else}
+          <div class="sample" data-review-outgoing-replies>
+            {#if page === "home" || page === "review"}
+              <div class="review-root" data-review-root>
+                <section class="review-pages" data-screen="review">
+                  <ReviewDeck {deck} view={page === "home" ? "final" : task.id} final={page === "home"}>
+                    {#snippet character()}
+                      {#if page === "home"}<ReviewFinalSquare {avatars} {finalPage} />
+                      {:else}<ReviewCount left={queue.length + 1} view={seams} />{/if}
+                    {/snippet}
+                    {#if page === "home"}
+                      <ReviewFinalState
+                        bind:element={finalPage}
+                        summary={{ new: fresh.length, skipped: skipped.length }}
+                        runningWorkerCount={40}
+                        {reviewNew}
+                        {reviewSkipped}
+                        cards={[]}
+                      >
+                        {#snippet message()}{@render composer("the Boss")}{/snippet}
+                      </ReviewFinalState>
+                    {:else if card}
+                      <ReviewTicketCard
+                        item={{
+                          review_item_type: "page",
+                          parts: [{ review_item_type: "proposal" }],
+                          owner_kind: "ticket",
+                          owner_id: task.id,
+                          conversation_id: null,
+                          title: task.title,
+                          recap: "",
+                        }}
+                        onSkip={skip}
+                        onSaveTitle={async (title) => {
+                          task.title = title;
+                          update();
+                        }}
+                      >
+                        <div data-deck-part={task.id}>
+                          <div class="modern-review-content" data-review-card data-ticket-id={task.id}>
+                            <WorkerProposalCard
+                              {...card}
+                              choices={task.id === "t3" ? venues : undefined}
+                              bind:revisionUploads
+                              bind:attachmentReadBusy
+                              holdDecisions={voice.state.phase !== "idle"}
+                            >
+                              {#snippet revisionEditor(flashDecisions, askingForNote, note, answersTile)}
+                                <div class="review-revise" data-review-revision>
+                                  <DraftComposer
+                                    draftKey={proposalNoteKey(task.id, task.proposal)}
+                                    uploadDestination={{
+                                      kind: "ticket",
+                                      id: task.id,
+                                      expected_conversation_id: null,
+                                    }}
+                                    bind:uploads={revisionUploads}
+                                    bind:value={note.text}
+                                    bind:intakeBusy={attachmentReadBusy}
+                                    beforeAttachments={answersTile}
+                                    placeholder={askingForNote ? "Add a note to send back" : "Add a note…"}
+                                    inputAttributes={{ "data-review-revision-input": "" }}
+                                    onsubmit={flashDecisions}
+                                    {voice}
+                                  />
+                                </div>
+                              {/snippet}
+                            </WorkerProposalCard>
+                          </div>
+                          <HandHints kind="proposal" canGoBack={!!cardBefore} />
+                        </div>
+                      </ReviewTicketCard>
+                    {/if}
+                  </ReviewDeck>
+                </section>
+              </div>
+            {:else}
+              {#key page + task.id + manager.id}{@render body()}{/key}
+            {/if}
+          </div>
+        {/if}{/snippet}
     </main>
   </div>
+  <CommandMenu
+    place={locationPage.name === "review" ? "review" : page === "settings" ? "settings" : "other"}
+  />
+  <ShortcutSheet />
+  <HeldKeys />
   <Tooltip />
 </QueryClientProvider>
 {#snippet body()}
