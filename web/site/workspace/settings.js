@@ -24,7 +24,7 @@ export const coding = {
   added_manager_id: null,
   author_manager_id: null,
 };
-export function sampleSettings(client) {
+export function sampleSettings(client, projects) {
   function seed(query, body) {
     client.setQueryData(query.queryKey, { body });
   }
@@ -46,7 +46,7 @@ export function sampleSettings(client) {
   seed(queries.schedules(), []);
   seed(queries.watches(), { groups: [], reads: [] });
   seed(queries.archivedManagers(), { managers: [] });
-  seed(queries.projects(), { projects: [] });
+  seed(queries.projects(), { projects });
   seed(queries.packages(), {
     packages: [{ ...coding, ticket_types: coding.ticket_types.map((item) => item.definition.label) }],
     list_enabled: false,

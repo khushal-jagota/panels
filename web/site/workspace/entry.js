@@ -7,6 +7,11 @@ import Desk from "./Desk.svelte";
 import { queryClient } from "../../src/lib/queryClient";
 import { queries } from "../../src/lib/queryCatalogue";
 import { followKeyPresses } from "../../src/lib/keyPress";
+const projects = ["Launch", "Offsite", "Support", "Hiring"].map((name) => ({
+  id: name.toLowerCase(),
+  name,
+  repositories: [],
+}));
 const team = [
   "The Boss",
   "Run the spring launch",
@@ -15,6 +20,8 @@ const team = [
   "Hire a designer",
 ].map((title, i) => ({
   title,
+  project: projects[i - 1] ?? null,
+  machine_id: "home",
   run: i ? managers[i - 1] : boss,
   id: i ? "m" + i : "chief",
   avatar: {
@@ -23,8 +30,9 @@ const team = [
   },
   colour: i ? "colour-" + [0, 1, 2, 4, 6][i] : "colour-steel",
 }));
+// These records are the entire sample database. Keep them through idle tabs.
 queryClient.setDefaultOptions({
-  queries: { enabled: false, retry: false, staleTime: Infinity, refetchOnMount: false },
+  queries: { enabled: false, retry: false, staleTime: Infinity, gcTime: Infinity, refetchOnMount: false },
 });
 queryClient.setQueryData(queries.avatars().queryKey, { body: { chief: team[0], managers: team.slice(1) } });
 queryClient.setQueryData(["drivers"], { drivers });
@@ -36,8 +44,22 @@ team.forEach((m, i) => {
     "Refund requests and the help page are with staff.",
     "The first portfolio review is underway.",
   ][i];
+  const start = i ? queries.managerConversationStartValues(m.id) : queries.chiefConversationStartValues();
+  queryClient.setQueryData(start.queryKey, {
+    body: {
+      workspace_folder: null,
+      backend_key: m.run.backendKey,
+      model: m.run.model,
+      reasoning_effort: m.run.reasoningEffort,
+    },
+  });
   queryClient.setQueryData(queries.managerWorkspaceContent(m.id).queryKey, {
-    body: { ...m, project: null, conversation_id: null },
+    body: {
+      ...m,
+      project: m.project?.name ?? null,
+      project_id: m.project?.id ?? null,
+      conversation_id: null,
+    },
   });
 });
 queryClient.setQueryData(queries.chiefSettings().queryKey, {
@@ -45,7 +67,7 @@ queryClient.setQueryData(queries.chiefSettings().queryKey, {
 });
 queryClient.setQueryData(queries.reviewFinalPage().queryKey, { body: { page: null } });
 setAppearance("light");
-sampleSettings(queryClient);
+sampleSettings(queryClient, projects);
 followKeyPresses(document);
 mount(Desk, { target: document.getElementById("app"), props: { team, client: queryClient } });
 

@@ -1,3 +1,5 @@
+import { queries } from "../../src/lib/queryCatalogue";
+import { queryClient } from "../../src/lib/queryClient";
 import { coding } from "./settings";
 import { CODING_PACKAGE } from "../../../server/packages/coding/package";
 import { backends } from "./models";
@@ -9,6 +11,15 @@ window.fetch = async (url, options) => {
   if (String(url).includes("/api/artifact-catalog/"))
     return Response.json({ files: 0, entries: [], total: 0, offset: 0, directory: "", revision: "1" });
   const { pathname, searchParams } = new URL(url, location.href);
+  // The app warms pages again after ten seconds. Serve the same local records
+  // on a second read, so a failed refresh cannot dismiss the sidebar menu.
+  if (pathname === "/api/cloud-computers") return Response.json({ on: false, computers: [] });
+  if (/^\/api\/managers\/[^/]+\/page$/.test(pathname)) return Response.json({ page: null, page_revision: 0 });
+  const manager = pathname.match(/^\/api\/managers\/([^/]+)\/conversation\/start-values$/);
+  if (manager)
+    return Response.json(
+      queryClient.getQueryData(queries.managerConversationStartValues(manager[1]).queryKey).body,
+    );
   if (pathname === "/api/packages/coding") return Response.json({ ...coding, package: CODING_PACKAGE });
   if (pathname.startsWith("/api/sidebar/stories/")) return Response.json({});
   const key = searchParams.get("key");
@@ -26,6 +37,13 @@ window.fetch = async (url, options) => {
       revision: "1",
       body: { held: true, summary, machines: [] },
     });
+  }
+  if (pathname === "/api/resource-body" && key) {
+    const record = queryClient
+      .getQueryCache()
+      .find({ predicate: (query) => query.meta?.resourceKey === key });
+    if (record?.state.data)
+      return Response.json({ key, epoch: "sample", revision: "1", body: record.state.data.body });
   }
   if (pathname.startsWith("/api/conversation/usage/")) return Response.json({});
   if (pathname === "/api/personal-skills") return Response.json({ mine: [], found: [], away: [] });

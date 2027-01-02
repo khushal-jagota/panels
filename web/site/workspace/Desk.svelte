@@ -1,6 +1,8 @@
 <script>
-  import { onDestroy, onMount } from "svelte";
-  import { Deck } from "../../src/lib/review/deckMotion";
+  import { onDestroy, onMount, tick } from "svelte";
+  import Tooltip from "../../src/components/Tooltip.svelte";
+  import { offerLeftDrag } from "../../src/lib/phone/leftDrag";
+  import { Deck, swipeCard } from "../../src/lib/review/deckMotion";
   import { startPhoneTravel, closeSidebar } from "../../src/lib/pageMove/travel.svelte";
   import { backends, workers, launchDefaults } from "./models";
   import { queries } from "../../src/lib/queryCatalogue";
@@ -54,7 +56,7 @@
   import TicketStageSection from "../../src/components/TicketStageSection.svelte";
 
   import { setContext } from "svelte";
-  import { REVIEW_PLACE_CONTEXT } from "../../src/lib/review/pass";
+  import { REVIEW_PASS_CONTEXT, REVIEW_PLACE_CONTEXT } from "../../src/lib/review/pass";
   import { stagePackageColour, wideLayout } from "../../src/lib/stage/frame.svelte";
   const deck = new Deck();
   const empty = { selection: { kind: "none" }, openFile: null };
@@ -157,6 +159,8 @@
     opened = $state(false),
     finalPage = $state(null),
     queue = $state([]),
+    trail = $state([]),
+    reviewingSkipped = $state(false),
     messages = $state({}),
     draft = $state("");
   let revisionUploads = $state([]);
@@ -175,6 +179,10 @@
       ? { label: SKIPPED_RETURN_LABEL, shortcut: "reviewSkipped", run: () => begin(skipped) }
       : null,
   );
+  setContext(REVIEW_PASS_CONTEXT, {
+    action: () => (reviewingSkipped ? reviewNew : null),
+    refresh: () => null,
+  });
   const avatars = { chief: team[0], managers: team.slice(1) };
   const houses = ["Whitstable", "Rye", "Deal"];
   function choose(i) {
@@ -226,15 +234,29 @@
   function show(m) {
     visit(workspaceAddress(owner(m)));
   }
-  function next() {
-    const t = queue.shift();
+  function next(t = queue.shift()) {
     if (t) {
       task = t;
       manager = mgr(t);
       go("review");
     } else go("home");
   }
+  // Only skipped cards can come back. Decisions leave the pass permanently.
+  const cardBefore = $derived(
+    trail.findLast((t) => t.state === "skipped" && (page === "home" || t !== task)),
+  );
+  function previous() {
+    if (!cardBefore || (page !== "review" && page !== "home")) return enterSidebar();
+    const before = cardBefore;
+    trail = trail.filter((t) => t !== before);
+    queue = queue.filter((t) => t !== before);
+    if (page === "review") queue.unshift(task);
+    deck.back = true;
+    next(before);
+    void tick().then(() => (deck.back = false));
+  }
   function begin(rows) {
+    reviewingSkipped = rows === skipped;
     queue = [...rows].reverse();
     if (locationPage.name !== "review") {
       visit("#/review");
@@ -246,9 +268,16 @@
     window.dispatchEvent(new Event("sample-update"));
   }
   function skip() {
+    trail = [...trail.filter((t) => t !== task), task];
     task.state = "skipped";
     next();
   }
+  $effect(() =>
+    offerLeftDrag(() => {
+      const card = document.querySelector("[data-deck-item]:not([data-deck-leaving])");
+      return page === "review" && card ? swipeCard(card, deck, skip) : null;
+    }),
+  );
   const detail = $derived({
     id: task.id,
     manager_id: manager.id,
@@ -320,6 +349,11 @@
     opened = true;
   }
   function destination(route) {
+    if (route.name !== "review") {
+      queue = [];
+      trail = [];
+      reviewingSkipped = false;
+    }
     locationPage = route;
     const dest = route.workspace?.selection;
     if (dest?.kind === "ticket") {
@@ -356,7 +390,8 @@
   onMount(() => {
     const button = (selector) =>
       document.querySelector("[data-deck-item]:not([data-deck-leaving]) " + selector);
-    const active = () => page === "review" && !tooEarly();
+    const keysFree = () => !button('[data-reviewer-heading][aria-expanded="true"]');
+    const active = () => page === "review" && keysFree() && !tooEarly();
     const stops = [
       installKeyboardLayer(),
       registerShortcut({
@@ -373,7 +408,7 @@
           else if (page === "task" || page === "manager") opened = true;
         },
       }),
-      registerShortcut({ id: "previous", run: enterSidebar }),
+      registerShortcut({ id: "previous", available: keysFree, run: previous }),
       registerShortcut({
         id: "reviewSkipped",
         available: () => page === "home" && !!reviewSkipped,
@@ -509,7 +544,7 @@
                                 {/snippet}
                               </WorkerProposalCard>
                             </div>
-                            <HandHints kind="proposal" canGoBack={false} />
+                            <HandHints kind="proposal" canGoBack={!!cardBefore} />
                           </div>
                         </ReviewTicketCard>
                       {/if}
@@ -524,6 +559,7 @@
       </BoardRoute>
     </main>
   </div>
+  <Tooltip />
 </QueryClientProvider>
 {#snippet body()}
   <div class="pane">
@@ -535,7 +571,8 @@
               <HolderPageHeader
                 owner={owner(manager)}
                 name={manager.title}
-                place={manager.id === "chief" ? "The Boss" : ""}
+                place={manager.project?.name ?? "The Boss"}
+                machineId={manager.machine_id}
                 recap={{ text: manager.recap, updatedAt: null, requestedAt: null }}
               >
                 {#snippet title()}{manager.title}{/snippet}

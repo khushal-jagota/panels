@@ -44,12 +44,13 @@ export function sampleTransport(team, tickets, labels) {
     });
     const records = [
       { kind: "chief", id: "chief", value: { label: "The Boss", conversation_id: null } },
+      ...team.slice(1).map(({ project }) => ({ kind: "project", id: project.id, value: project })),
       ...team.slice(1).map((m, i) => ({
         kind: "manager",
         id: m.id,
         value: {
           title: m.title,
-          project_id: null,
+          project_id: m.project.id,
           conversation_id: null,
           created_at: now - i,
           updated_at: now - i,
@@ -89,7 +90,7 @@ export function sampleTransport(team, tickets, labels) {
           conversation_id: null,
           manager_kind: "manager",
           manager_id: t.manager,
-          project_id: null,
+          project_id: team.find((m) => m.id === t.manager).project.id,
           created_at: now - i,
           updated_at: now - i,
         },
