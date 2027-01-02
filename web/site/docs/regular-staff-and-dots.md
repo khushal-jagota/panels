@@ -7,7 +7,7 @@ A quick task comes back in one piece. A project does not: it has a hundred small
 
 ## You decide at the right moments
 
-Say you have a recipe site, and people want to cook a recipe for more or fewer guests. With the [[Packages|Coding package]], you keep two [[Stages|steps]] of the job for yourself.
+Say you have a recipe site, and people want to cook a recipe for more or fewer guests. With the [[Managers to hire|Coding Manager]], you keep two [[Stages|steps]] of the job for yourself.
 
 1. **The plan.** The [[Workers|Worker]] wants to replace the amounts on the page with new ones. You send it back: "Keep the original amounts visible." Nothing is built yet.
 2. **The result.** The Worker builds it, and the [[Managers|Manager]] checks it first. For one person, a recipe says "half an egg", so the Manager sends it back. What you see says "1 small egg".

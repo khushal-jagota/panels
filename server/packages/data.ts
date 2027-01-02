@@ -89,7 +89,7 @@ export function prepare_publish(
   revision: unknown,
 ): { id: string; key: string; package: Package } {
   const { draft, draft_revision } = manager_draft(tx, manager_id);
-  if (!draft) throw new PlannerError('validation', 'This Manager has no draft of a package.');
+  if (!draft) throw new PlannerError('validation', 'This Manager has no draft to publish.');
   if (revision !== draft_revision)
     throw new PlannerError(
       'revision_conflict',

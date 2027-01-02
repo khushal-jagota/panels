@@ -1,7 +1,7 @@
 ---
 description: No. You choose what waits for your yes.
 ---
-No. You choose what waits for your yes. With the Coding [[Packages|package]], your agents add finished work to your code and are told to leave the release to you.
+No. You choose what waits for your yes. With the [[Managers to hire|Coding Manager]], your agents add finished work to your code and are told to leave the release to you.
 
 Say you ask for a button on your website that copies the link of a page. A [[Workers|Worker]] builds it and puts it into your project's code. This is called a merge. There it stops. Your visitors get the button when you release it.
 
@@ -13,4 +13,4 @@ In some projects, a merge publishes by itself: the code goes in, and the website
 - **See each change before it goes in.** Tell The Boss: "Show me the finished change before you merge it." The change then comes to [[Review]] and waits for your yes.
 - **If a merge publishes, tell The Boss.** An agent needs no release key to merge, so this is where your yes belongs. In [[Connections]], you can also set GitHub to **Ask before changes**. The merge of a Worker in [[Claude's cloud and Codex Cloud|Claude's cloud or Codex Cloud]] then waits for your yes too.
 
-When you add the Coding package, its Manager asks what must always wait for you. That is a good time to say all this.
+When you hire the Coding Manager, it asks what must always wait for you. That is a good time to say all this.

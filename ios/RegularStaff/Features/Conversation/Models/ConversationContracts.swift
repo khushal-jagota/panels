@@ -149,6 +149,18 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var workerStep: WorkerStep? = nil
     /// Regular Staff added this text from the memory, with so many pages.
     var memoryPages: Int? = nil
+    struct MemoryActivity: Equatable, Codable, Sendable {
+        struct Step: Equatable, Codable, Sendable {
+            let label, preview: String
+            let lines: [String]
+            let slug, ended: String?
+            let running, failed: Bool?
+        }
+        let label, preview: String
+        let running: Bool
+        let steps: [Step]
+    }
+    var memory: MemoryActivity? = nil
     var answerFate: String? = nil
     var toOwner: Bool? = nil
     var deliveryFailure: String? = nil

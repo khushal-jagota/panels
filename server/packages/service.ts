@@ -171,13 +171,13 @@ async function add_one(
     added_manager_id,
   } = await read_package(services, id);
   if (added_manager_id !== null)
-    throw new PlannerError('validation', 'You already have the Manager of this package.', {
+    throw new PlannerError('validation', 'You already hired this Manager.', {
       manager_id: added_manager_id,
     });
   if (read_hash !== undefined && read_hash !== content_hash)
     throw new PlannerError(
       'revision_conflict',
-      'This package changed. Read it again before you add it.',
+      'This Manager’s details changed. Read them again before you hire it.',
     );
   const { fitted: renamed, reused } = database.read((sql) => fit_names(source, home_names(sql)));
   // Renaming a reference can make two choices or column names identical.

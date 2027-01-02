@@ -7,7 +7,7 @@ Many people start with one good agent and then add to it: a prompt for plans, a 
 
 ## One wish, from start to finish
 
-Your restaurant has a website. You ask: "Let people see which dishes are vegetarian." With the [[Packages|Coding package]], you keep the plan and the finished change for yourself.
+Your restaurant has a website. You ask: "Let people see which dishes are vegetarian." With the [[Managers to hire|Coding Manager]], you keep the plan and the finished change for yourself.
 
 1. A [[Workers|Worker]] hands in a plan: a switch that hides all the other dishes. That is what you asked, but not what you meant. You press **Send back** and write: "Keep the whole menu. Put a small leaf next to those dishes."
 2. You approve the new plan, and the Worker builds it.

@@ -89,7 +89,7 @@ const MANAGER_CARD: Card = [
   ['Create and steer', STEER],
   STRUCTURES,
   ['Your own record', ['recap', 'manager set', 'page show', 'page edit', 'manager artifact write']],
-  ['Turn yourself into a package', ['package guide', 'package draft']],
+  ['Prepare a Manager for others to hire', ['manager ready guide', 'manager ready draft']],
   [
     'Talk',
     [
@@ -136,7 +136,7 @@ const CHIEF_CARD: Card = [
       'service connect',
       'machine remove',
       'personal-skill list',
-      'package publish',
+      'manager ready publish',
       'worker-type configure',
       'chief changes',
     ],

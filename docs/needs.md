@@ -16,7 +16,7 @@ The rule set derives step openers, review notices, error alerts and memory notic
 - an agent's message that its record settles as discarded or refused, to its sender, once. Owner messages and Regular Staff's own notices have no such notice;
 - a Ticket that moves to another Manager or the Chief, to the new one, unless it made the move. The old one is not told;
 - a change of approval holder, to the previous Chief or Manager unless they made the change. The notice names the mover, the new holder, the Ticket and the stage, even before a proposal arrives;
-- the first message of a new Manager from a [package](managers.md#packages). It goes alone;
+- the first message of a Manager hired from the [list](managers.md#packages). It goes alone;
 - a result of the [checks of a pull request](github.md#wait-for-checks), to the agent that waits for it. A new wait takes back a result that did not go out yet;
 - a Ticket that enters its final Stage, to its Manager or the Chief, unless that agent approved the final proposal.
 
