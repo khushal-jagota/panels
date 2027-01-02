@@ -40,6 +40,8 @@ const live = scenario === 'public' ? await published(process.env.PUBLIC_TARGET!,
 const automatic = !!live || scenario === 'between';
 const earlier = automatic || scenario === 'by-hand';
 const old = live?.rehearsal || scenario === 'by-hand';
+const firstData = old ? join(support, 'Panels') : resources;
+if (live) assert(!existsSync(firstData), 'The published app needs a fresh data folder.');
 const oldExecutable = join(bundle, 'Contents', 'MacOS', 'Panels');
 const rightsCheck = fileURLToPath(new URL('../../../desktop/scripts/check_app_rights.sh', import.meta.url));
 
@@ -101,7 +103,7 @@ const peer = createServer((request, response) => {
   const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
   if (path === '/api/meta') {
     const identity = JSON.parse(String(request.headers['x-regular-staff-client'] ?? request.headers['x-panels-client'] ?? '{}'));
-    if (identity.version && !runningVersions.has(identity.version)) {
+    if (identity.kind === 'desktop' && identity.version && !runningVersions.has(identity.version)) {
       runningVersions.add(identity.version);
       log(`running Mac reported ${identity.version}`);
     }
@@ -244,8 +246,10 @@ proof: try {
   execFileSync('/bin/mv', [join(extracted, old ? 'Panels.app' : productName + '.app'), bundle]);
   execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
   assert.equal(installedVersion(), first.version);
-  if (live) signature(bundle, log, old);
-  const firstData = old ? join(support, 'Panels') : resources;
+  if (live) {
+    log(`Installed starting version ${installedVersion()} at ${bundle}`);
+    signature(bundle, log, old);
+  }
   mkdirSync(firstData, { recursive: true });
   writeFileSync(join(firstData, 'server.json'), JSON.stringify({ address: 'http://127.0.0.1:18769' }));
   if (earlier) writeFileSync(join(firstData, 'window.json'), JSON.stringify({
@@ -295,6 +299,7 @@ proof: try {
     };
     const place = () => page.evaluate(() => [screenX, screenY, outerWidth, outerHeight]);
     const firstPlace = await place();
+    if (live) log(`Starting window bounds: ${firstPlace.join(', ')}`);
     let offeredHash: string | undefined;
     if (automatic) {
       await until(() => output().includes(`verified ${target}`), 'verified ' + target, 180_000);
@@ -321,10 +326,9 @@ proof: try {
         captureScreen('offer');
       }
       await dialog.getByRole('button', { name: 'Update', exact: true }).click();
-      await until(() => runningVersions.has(target), 'a relaunch as A', 150_000);
+      await until(() => runningVersions.has(target), 'a relaunch as ' + target, 150_000);
       await delay(5_000);
       assert.equal(processIds().length, 1);
-      // The native installer controls the relaunch arguments. Open A again with the debugging port.
       if (live) {
         captureScreen('automatic-relaunch');
         const pid = processIds()[0]!;
@@ -334,6 +338,7 @@ proof: try {
         assert.deepEqual(launches, [`launch ${pid} ${executable}`]);
         assert.deepEqual([...runningVersions], [first.version, target]);
       }
+      // The native installer controls the relaunch arguments. Open again with the debugging port.
       await close(processIds()[0]!);
     } else {
       await close(app.pid!);
@@ -354,7 +359,9 @@ proof: try {
     await waitForHomeScreens(page, home!);
     await checkUnsentWork(page, ticket);
     assert.equal(await page.evaluate(() => localStorage.getItem('panels.appearance')), 'dark');
-    assert.deepEqual(await place(), firstPlace);
+    const finalPlace = await place();
+    if (live) log(`Final window bounds: ${finalPlace.join(', ')}`);
+    assert.deepEqual(finalPlace, firstPlace);
     assert(!existsSync(join(support, 'Panels')), 'The old data folder must be gone.');
     assert.deepEqual(readdirSync(dirname(bundle)).filter(name => /Regular Staff|Panels/.test(name)), [basename(bundle)]);
     if (scenario === 'between') assert.match(
@@ -597,7 +604,9 @@ proof: try {
   if (home) await fixture!.stopServer(home);
   if (live) {
     await until(() => processIds().length === 0, 'app cleanup');
-    execFileSync('/bin/rm', ['-rf', bundle, builds, resources]);
+    const paths = [...new Set([bundle, join(process.env.RUNNER_TEMP!, 'proof-builds'), resources, firstData])];
+    execFileSync('/bin/rm', ['-rf', ...paths]);
+    assert(!paths.some(path => existsSync(path)));
     log('Test home stopped, no running app, test install, downloads and data removed.');
   }
   console.log(readFileSync(logPath, 'utf8'));
