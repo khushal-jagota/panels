@@ -73,6 +73,10 @@ export function missed_reminders(sql: ReadSql): NotificationIntent[] {
     .map(intent);
 }
 
+export function desktop_reminders(sql: ReadSql, replay: boolean) {
+  return { tags: reminder_tags(sql), missed: replay ? missed_reminders(sql) : [] };
+}
+
 export function reminder_status(sql: ReadSql, tag: string) {
   return sql.get<{ shown: number }>(
     'SELECT shown FROM notification_reminders WHERE recipient_id=? AND tag=?',

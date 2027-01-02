@@ -8,12 +8,14 @@ import { read_ticket_list } from '../tickets/list_read.ts';
 import { read_manager_workspace } from '../managers/views.ts';
 import { personal_skills } from '../skills/personal.ts';
 import { read_skill_view } from '../skills/service.ts';
+import { desktop_reminders } from '../notifications/reminders.ts';
 import { read_schedules } from '../schedules/read.ts';
 import { read_idle_agents } from '../watches/idle_agents.ts';
 import { count_month } from '../wrapped/data.ts';
 import { read_versions } from '../resource_versions/read.ts';
 
 const reads = {
+  desktop_reminders,
   schedules: read_schedules,
   skills: read_skill_view,
   personal_skills,

@@ -10,7 +10,8 @@ import {
 } from './contracts.ts';
 import type { APNsDevice, LiveActivityReport } from './contracts.ts';
 import { iphone_push_way, type PhoneWayConfig } from './phone_sender.ts';
-import { missed_reminders, reminder_shown, reminder_status, reminder_tags } from './reminders.ts';
+import { read_answer } from '../database_readers/index.ts';
+import { type desktop_reminders, reminder_shown, reminder_status } from './reminders.ts';
 import * as data from './data.ts';
 import * as apns_data from './apns_data.ts';
 import * as live_activity_data from './live_activity_data.ts';
@@ -77,6 +78,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     '/notifications/desktop/reminders/:tag',
     async (request, reply) => {
       reply.header('cache-control', 'no-store');
+      // Short read: the tag is the primary key and returns one display flag.
       const row = services.database.read((sql) => reminder_status(sql, request.params.tag));
       return { active: !!row, shown: !!row?.shown };
     },
@@ -119,16 +121,27 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       if (!stream.destroyed && !finished()) stream.push(`data: ${JSON.stringify(value)}\n\n`);
     };
     let previous: string | undefined;
-    function sync() {
-      const tags = services.database.read(reminder_tags);
+    // A live send can arrive while the reader prepares the initial replay.
+    let live_during_replay: Set<string> | undefined = new Set();
+    let revision = 0;
+    async function sync() {
+      const current = ++revision;
+      const body = await read_answer(services, 'desktop_reminders', !!live_during_replay, 'long');
+      if (current !== revision || stream.destroyed) return;
+      const { tags, missed }: ReturnType<typeof desktop_reminders> = JSON.parse(body.toString());
       const key = JSON.stringify(tags);
       if (previous !== key) send({ reminder_tags: tags });
       previous = key;
+      for (const reminder of missed) if (!live_during_replay?.has(reminder.tag)) send(reminder);
+      live_during_replay = undefined;
     }
-    sync();
-    const stop_sync = streams.watch_reminders(sync);
-    const stop_listening = streams.listen(send);
-    for (const reminder of services.database.read(missed_reminders)) send(reminder);
+    const refresh = () => void sync().catch(() => stream.destroy());
+    const stop_sync = streams.watch_reminders(refresh);
+    const stop_listening = streams.listen((notification) => {
+      live_during_replay?.add(notification.tag);
+      send(notification);
+    });
+    refresh();
     const timer = setInterval(() => {
       if (!stream.destroyed && !finished()) stream.push(': keep-alive\n\n');
     }, LIVE_HEARTBEAT_MS);
