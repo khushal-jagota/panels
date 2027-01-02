@@ -23,7 +23,7 @@ These leave when you use them:
 - **Your connected services.** What an agent sends through [[Connections]] goes to that service.
 - **Voice input.** What you record goes to Groq, with your key, to become text.
 - **Browser notifications.** They go through the notification service of your browser's maker, encrypted on the way.
-- **A package that you publish.** Its text goes to our list, and everyone can read it.
+- **A Manager you publish for others to hire.** Its text goes to our list, and everyone can read it.
 
 Regular Staff also checks GitHub for updates and downloads them from there.
 
@@ -31,11 +31,11 @@ Regular Staff also checks GitHub for updates and downloads them from there.
 
 Very little. Regular Staff and the Mac app send us no usage reports.
 
-- **When you open the list of packages,** your Regular Staff asks our list for them. The list is hosted at Cloudflare, which processes your network address.
-- **When you publish a package,** we get its text. We also save the network address that sent it, to limit how many packages one sender can publish. We delete it within about a day, and the restore history of our database can hold it for up to 30 days more.
+- **When you open the list of ready Managers,** your Regular Staff asks our list for them. The list is hosted at Cloudflare, which processes your network address.
+- **When you publish a Manager for others to hire,** we get its text. We also save the network address that sent it, to limit how many Managers one sender can publish. We delete it within about a day, and the restore history of our database can hold it for up to 30 days more.
 - **When you use the iPhone beta,** Apple gives us crash reports and usage statistics. If you send feedback, we get what you put in it.
 
-Our [privacy page](/privacy) covers the iPhone app, the packages and the website.
+Our [privacy page](/privacy) covers the iPhone app, ready Managers and the website.
 
 ## Who can open it
 

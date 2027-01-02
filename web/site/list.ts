@@ -31,7 +31,7 @@ export const example_cards: readonly Card[] = EXAMPLES.map((example) => ({
 }));
 async function answer<Body>(url: string, wait_ms: number): Promise<Body> {
   const response = await fetch(url, { signal: AbortSignal.timeout(wait_ms) });
-  if (!response.ok) throw new Error(`The list of packages answered ${response.status}`);
+  if (!response.ok) throw new Error(`The list of ready Managers answered ${response.status}`);
   return await response.json() as Body;
 }
 const can_draw = ({ avatar, colour }: ListedPackage) =>
@@ -65,7 +65,7 @@ function inside_example(example: Example): Inside {
   };
 }
 function text(value: unknown): string {
-  if (typeof value !== "string") throw new Error("A part of this package is not text");
+  if (typeof value !== "string") throw new Error("Part of this Manager’s description is not text");
   return value;
 }
 const optional_text = (value: unknown) => value === undefined || value === null ? "" : text(value);
@@ -87,7 +87,7 @@ export function inside_package(source: Package): Inside {
     workers: source.ticket_types.map(({ line, definition }) => {
       const { default_model, default_reasoning_effort } = definition.profile as Record<string, unknown>;
       const model = optional_text(default_model), stages = (definition.stages as unknown as LiveStage[]).map(live_stage);
-      if (!stages.length) throw new Error("A worker of this package has no stages");
+      if (!stages.length) throw new Error("One of this Manager’s Worker types has no stages");
       return {
         name: text(definition.label), line: text(line), guidance: optional_text(definition.guidance), stages,
         model: model && [model, optional_text(default_reasoning_effort)].filter(Boolean).join(" "),

@@ -52,7 +52,7 @@ const fail = (message: string, detail: Record<string, unknown> = {}): never => {
 };
 const unknown_part = (part: string, place: string): never =>
   fail(
-    `This Regular Staff installation cannot use the part "${part}" of a package, in ${place}. Nothing was dropped or changed. A newer Regular Staff can know it.`,
+    `This Regular Staff installation cannot use the part "${part}" of a ready Manager, in ${place}. Nothing was dropped or changed. A newer version can support this part.`,
     { part },
   );
 function parts(raw: unknown, keys: readonly string[], place: string): Record<string, unknown> {
@@ -111,7 +111,7 @@ function check_proposal(stage: Record<string, unknown>, place: string, official:
   if (!is_record(stage.design)) return;
   if ('html' in stage.design && !official)
     fail(
-      `In the package copy of ${place}, remove the custom HTML design from the stage "${name}" to keep its proposal parts and use the standard card.`,
+      `In the draft copy of ${place}, remove the custom HTML design from the stage "${name}" to keep its proposal parts and use the standard card.`,
     );
   const layout = stage.design.layout;
   if (!Array.isArray(layout)) return;
@@ -200,7 +200,7 @@ function ticket_type(raw: unknown, index: number, official: boolean): PackageTic
 }
 function unique(names: string[], what: string): void {
   const twice = names.find((name, index) => names.indexOf(name) !== index);
-  if (twice !== undefined) fail(`The package has two ${what} with the name "${twice}".`);
+  if (twice !== undefined) fail(`The ready Manager has two ${what} with the name "${twice}".`);
 }
 function text_parts(value: Record<string, unknown>, official: boolean): PackageText {
   const instructions = list(value.instructions, 'instructions').map((raw, index) => {
@@ -220,7 +220,9 @@ function text_parts(value: Record<string, unknown>, official: boolean): PackageT
   });
   const types = list(value.ticket_types, 'ticket_types');
   if (types.length > PACKAGE_MAX_TICKET_TYPES)
-    fail(`The package has ${types.length} Worker types. The limit is ${PACKAGE_MAX_TICKET_TYPES}.`);
+    fail(
+      `The ready Manager has ${types.length} Worker types. The limit is ${PACKAGE_MAX_TICKET_TYPES}.`,
+    );
   const ticket_types = types.map((type, index) => ticket_type(type, index, official));
   if (instructions.some((part) => part.path === SETUP_FILE))
     fail(`The path "${SETUP_FILE}" is for the questions. Use another name.`);
@@ -253,31 +255,31 @@ function require_seen_characters(value: unknown): void {
     const unseen = UNSEEN_CHARACTER.exec(value);
     if (unseen)
       fail(
-        `The package has a character that nobody can see, U+${unseen[0].codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}, near "${value.slice(Math.max(0, unseen.index - 20), unseen.index)}". Remove it.`,
+        `The ready Manager’s text has an invisible character, U+${unseen[0].codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}, near "${value.slice(Math.max(0, unseen.index - 20), unseen.index)}". Remove it.`,
       );
   } else if (typeof value === 'object' && value !== null)
     Object.entries(value).forEach((entry) => entry.forEach(require_seen_characters));
 }
 function require_size(value: unknown): void {
-  if (is_nested_too_deep(value)) fail('The package has too many levels inside each other.');
+  if (is_nested_too_deep(value)) fail('The ready Manager’s data has too many nested levels.');
   const bytes = Buffer.byteLength(JSON.stringify(value) ?? '');
   if (bytes > PACKAGE_MAX_BYTES)
     fail(
-      `The package has ${Math.ceil(bytes / 1024)} KB. The limit is ${PACKAGE_MAX_BYTES / 1024} KB.`,
+      `The ready Manager’s data uses ${Math.ceil(bytes / 1024)} KB. The limit is ${PACKAGE_MAX_BYTES / 1024} KB.`,
     );
 }
 export function parse_package_text(raw: unknown): PackageText {
   require_size(raw);
   require_seen_characters(raw);
-  return text_parts(parts(raw, TEXT_KEYS, 'the package'), false);
+  return text_parts(parts(raw, TEXT_KEYS, 'the ready Manager'), false);
 }
 /** Only an official package can hold a card with its own HTML. */
 export function parse_package(raw: unknown, official = false): Package {
   require_size(raw);
   require_seen_characters(raw);
-  const value = parts(raw, [...TEXT_KEYS, 'avatar', 'colour'], 'the package');
+  const value = parts(raw, [...TEXT_KEYS, 'avatar', 'colour'], 'the ready Manager');
   const avatar = parse_avatar_choice(value.avatar);
   const colour = parse_colour(value.colour);
-  if (!avatar || !colour) return fail('The package needs an avatar and a colour.');
+  if (!avatar || !colour) return fail('The ready Manager needs an avatar and a color.');
   return { ...text_parts(value, official), avatar, colour };
 }

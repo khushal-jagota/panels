@@ -7,7 +7,7 @@ You want the work done. Running the ones who do it can become a job of its own, 
 
 ## From one sentence to finished work
 
-You have a shop on the web, and people order things that are gone. On a Mac, you download the app, sign in with the AI account that you have, and add the [[Packages|Coding package]]. Then you write to [[The Boss]]:
+You have a shop on the web, and people order things that are gone. On a Mac, you download the app, sign in with the AI account that you have, and hire the [[Managers to hire|Coding Manager]]. Then you write to [[The Boss]]:
 
 > People order things that are sold out. Fix that. Show me the plan, and show me the finished change.
 
@@ -32,7 +32,7 @@ You see what you kept for yourself, one card at a time in [[Review]]. And you se
 | --- | --- | --- |
 | **You begin with** | A company and its CEO | One sentence to The Boss |
 | **You look after** | Goals, agents and budgets | What you want, and the steps that you kept |
-| **A plan before the work** | [Plan mode](https://docs.paperclip.ing/guides/day-to-day/work-modes/), when you choose it | A step of each job with the Coding package |
+| **A plan before the work** | [Plan mode](https://docs.paperclip.ing/guides/day-to-day/work-modes/), when you choose it | A step of each job with the Coding Manager |
 
 **Choose Paperclip** if you want to design a company of agents and run it.
 

@@ -15,7 +15,7 @@ It also helps the agent. If a Worker has to start again, the new chat begins fro
 
 You do not fill in a form. You say what you want to [[The Boss]] or to a [[Managers|Manager]], and it makes the Ticket and starts the Worker.
 
-This example uses the Coding package. You write to the Manager of your app:
+This example uses the Coding Manager. You write to the Manager of your app:
 
 > Show on each invoice when it was last changed. People ask us if they have the newest one. Do not change the printed invoice. Show me What Changes, and the Implementation before you merge it.
 

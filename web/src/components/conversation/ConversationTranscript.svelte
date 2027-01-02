@@ -82,7 +82,7 @@
     {:else if item.row.kind === "prompt_uncertain" && item.row.workerStep}
       <WorkerStepMessage opener={item.row.workerStep} {lens} {conversationId} />
     {:else if isPromptRow(item.row)}
-      <UserMessage presentationRowKey={item.key} row={item.row} {conversationId} {ownSenderLabel}/>
+      <UserMessage full={lens === "full"} presentationRowKey={item.key} row={item.row} {conversationId} {ownSenderLabel}/>
     {:else if item.row.kind === "agent_turn_started"}
       <ConversationItem icon="clock" label="Turn started" preview={item.row.reason} data-conversation-row="agent_turn_started"/>
     {:else if item.row.kind === "background_task_started" || item.row.kind === "background_task_ended"}

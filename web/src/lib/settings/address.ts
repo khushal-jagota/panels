@@ -34,7 +34,7 @@ export type SettingsSectionDefinition = { key: SettingsSection; label: string };
 export const SETTINGS_GROUPS: readonly (readonly SettingsSectionDefinition[])[] = [
   [{ key: "settled", label: "Settled" }, { key: "usage", label: "Usage" }],
   [{ key: "appearance", label: "Appearance" }, { key: "notifications", label: "Notifications" }],
-  [{ key: "agents", label: "Managers and staff" }, { key: "projects", label: "Projects" }, { key: "workers", label: "Task types" }, { key: "packages", label: "Packages" }, { key: "wrapped", label: "Wrapped" }, ...(stories.length ? [{ key: "stories" as const, label: "Stories" }] : []), { key: "schedules", label: "Schedules" }, { key: "archived", label: "Archived" }, { key: "self-improving", label: "Self-improving staff" }],
+  [{ key: "agents", label: "Managers and staff" }, { key: "projects", label: "Projects" }, { key: "workers", label: "Task types" }, { key: "packages", label: "Managers to hire" }, { key: "wrapped", label: "Wrapped" }, ...(stories.length ? [{ key: "stories" as const, label: "Stories" }] : []), { key: "schedules", label: "Schedules" }, { key: "archived", label: "Archived" }, { key: "self-improving", label: "Self-improving staff" }],
   [{ key: "devices", label: "Devices" }, { key: "machines", label: "Machines" }, { key: "backends", label: "Backends" }, { key: "connections", label: "Skills and connections" }, { key: "diagnostics", label: "Diagnostics" }]
 ];
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** Packages are added at Continue, so a second press on Add takes the choice back. */
+  /** Managers are hired at Continue, so a second press on Hire takes the choice back. */
   import { createQuery } from "../../lib/createQuery";
   import { queries } from "../../lib/queryCatalogue";
   import { errorMessage } from "../../lib/ui";
@@ -24,16 +24,16 @@
   }
 </script>
 
-<OfficeStep name="packages" title="Add packages." lead="Ready-made setups for one kind of work. Each one brings a Manager who already knows how to do it." {onback} wide>
+<OfficeStep name="packages" title="Hire Managers." lead="Each Manager knows one kind of work. Choose who to hire, then press Continue." {onback} wide>
   <div class="packages" class:one={shown.length === 1}>
     {#each shown as entry (entry.id)}
       {@const added = entry.added_manager_id !== null}
       {@const on = added || chosen.includes(entry.id)}
       <PackageCard id={entry.id} {entry} official added={on}>
         {#snippet action()}
-          <Button aria-pressed={on} aria-label={`${on ? "Added" : "Add"} ${entry.title}`} disabled={added || continuing}
+          <Button aria-pressed={on} aria-label={`${added ? "Hired" : on ? "Selected" : "Hire"} ${entry.title}`} disabled={added || continuing}
             onclick={() => { chosen = on ? chosen.filter(id => id !== entry.id) : [...chosen, entry.id]; }}>
-            {#if on}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5.5 12.5 4 4 9-9" /></svg>Added{:else}Add{/if}
+            {#if on}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5.5 12.5 4 4 9-9" /></svg>{added ? "Hired" : "Selected"}{:else}Hire{/if}
           </Button>
         {/snippet}
       </PackageCard>
