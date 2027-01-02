@@ -36,7 +36,7 @@
 <div class="notebook-row" class:landed class:here class:in={drop === "in"} class:before={drop === "before"} style:padding-left={`${4 + depth * 14}px`} role="presentation"
   oncontextmenu={rightClick} ondragover={drag?.over} ondragleave={drag?.leave} ondrop={drag?.drop}>
   {#if open !== undefined}
-    <button type="button" class="sign fold" class:open tabindex="-1" data-fold aria-label={open ? "Close" : "Show the pages inside"} onclick={fold}>
+    <button type="button" class="sign fold notebook-key" class:open tabindex="-1" data-fold aria-label={open ? "Close" : "Show the pages inside"} onclick={fold}>
       <span class="rest"><Icon name={landed ? "check" : icon} /></span><span class="turn"><Icon name="chevron" size={13} /></span>
     </button>
   {:else}<span class="sign"><Icon name={landed ? "check" : icon} /></span>{/if}
@@ -44,7 +44,7 @@
     use:titleWhenCut={name} ondragstart={drag?.start} ondragend={drag?.end} onkeydown={spaceOpensRow}
     onclick={(event) => { if (event.defaultPrevented || !opensInPlace(event) || event.currentTarget.closest("[data-phone-drawer]")) return; event.preventDefault(); visit(href); }}><span class="page-name">{name}</span></a>
   {#if problem}<span class="problem" role="img" aria-label={`Not saved. ${problem}`} title={`Not saved. ${problem}`}>!</span>{/if}
-  {#if add}<button type="button" class="plus" tabindex="-1" aria-label={`New page inside ${name}`} title="New page inside" onclick={add}><Icon name="plus" size={14} /></button>{/if}
+  {#if add}<button type="button" class="plus notebook-key" tabindex="-1" aria-label={`New page inside ${name}`} title="New page inside" onclick={add}><Icon name="plus" size={14} /></button>{/if}
 </div>
 
 <style>
@@ -69,7 +69,6 @@
   .notebook-row:hover .rest { opacity:0; }
   .notebook-row:hover .turn { opacity:1; }
   .notebook-row:hover .plus { display:grid; }
-  .fold:hover, .plus:hover { background:var(--state-step); color:var(--tone-strong); }
   @media (hover:none) { .rest { opacity:0; } .turn { opacity:1; } .plus { display:grid; } }
   @media (prefers-reduced-motion: reduce) { .turn { transition:none; } }
 </style>

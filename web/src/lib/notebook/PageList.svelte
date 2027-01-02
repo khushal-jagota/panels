@@ -154,7 +154,7 @@
 </script>
 
 {#snippet head(name: string, add: string, run: () => void)}
-  <h2>{name}<button type="button" aria-label={add} title={add} onclick={run}><Icon name="plus" size={14} /></button></h2>
+  <h2>{name}<button type="button" class="notebook-key" aria-label={add} title={add} onclick={run}><Icon name="plus" size={14} /></button></h2>
 {/snippet}
 {#snippet stopped(id: string)}{#if stoppedAt.id === id}<p class="stopped" role="status">{stoppedAt.why}</p>{/if}{/snippet}
 {#snippet pageRow(page: ShownPage, depth: number)}
@@ -170,7 +170,7 @@
 <div class="page-list" class:nothing-yet={nothingYet} data-page-list>
   <div class="tools">
     <button type="button" class="find" {...shortcutAttributes("commands")} onclick={() => runShortcut("commands")}><Icon name="find" /><span>Find</span><kbd>{shortcutCaps("commands").join(" ")}</kbd></button>
-    <button type="button" class="new" aria-label="New page" title="New page" onclick={newPage}><Icon name="plus" size={16} /></button>
+    <button type="button" class="new notebook-key" aria-label="New page" title="New page" onclick={newPage}><Icon name="plus" size={16} /></button>
   </div>
   <!-- A page that is dropped beside the rows goes to the end of the top. -->
   <div class="stage-drawer-scroll" role="tree" tabindex="-1" aria-label="Docs and files" ondragover={(event) => { if (dragged) event.preventDefault(); }}
@@ -201,6 +201,7 @@
   .page-list { display:flex; flex-direction:column; min-height:0; }
   .tools { flex:none; display:flex; align-items:center; gap:var(--space-1); }
   button { border:0; background:none; color:var(--tone-tertiary); font-family:inherit; cursor:pointer; }
+  :is(.new, h2 button) { position:relative; }
   .find { flex:1; display:flex; align-items:center; gap:var(--space-2); height:32px; padding:0 9px 0 8px; border-radius:var(--radius-md); background:var(--surface-recessed); font-size:var(--type-row); text-align:start; }
   .find span { flex:1; }
   kbd { font-family:inherit; font-size:11px; font-weight:450; }
@@ -210,7 +211,6 @@
   h2 button { display:grid; place-items:center; width:20px; height:20px; padding:0; border-radius:var(--radius-sm); opacity:0; }
   .stage-drawer-scroll:hover h2 button, .nothing-yet h2 button, h2 button:focus-visible { opacity:1; }
   :is(.find, .new, h2 button):hover { color:var(--tone-strong); }
-  :is(.new, h2 button):hover { background:var(--state-step); }
   .stopped { margin:0 9px 4px 30px; color:var(--tone-tertiary); font-size:var(--type-small); }
   @media (hover:none) { h2 button { opacity:1; } }
 </style>
